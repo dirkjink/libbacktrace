@@ -1083,21 +1083,24 @@ backtrace_initialize (struct backtrace_state *state,
 #endif
 
 #ifdef HAVE_WINDOWS_H
-  nt_dll_handle = GetModuleHandleW (L"ntdll.dll");
-  if (nt_dll_handle)
+  if ((uintptr_t) GetModuleHandle (NULL) == module_handle)
     {
-      LDR_REGISTER_FUNCTION register_func;
-      const char register_name[] = "LdrRegisterDllNotification";
-      register_func = (void*) GetProcAddress (nt_dll_handle,
-					      register_name);
-
-      if (register_func)
+      nt_dll_handle = GetModuleHandleW (L"ntdll.dll");
+      if (nt_dll_handle)
 	{
-	  PVOID cookie;
+	  LDR_REGISTER_FUNCTION register_func;
+	  const char register_name[] = "LdrRegisterDllNotification";
+	  register_func = (void*) GetProcAddress (nt_dll_handle,
+						  register_name);
 
-	  /* Don't pass ERROR_CALLBACK and DATA: they are only valid during
-	     this call.  */
-	  register_func (0, &dll_notification, state, &cookie);
+	  if (register_func)
+	    {
+	      PVOID cookie;
+
+	      /* Don't pass ERROR_CALLBACK and DATA: they are only valid
+		 during this call.  */
+	      register_func (0, &dll_notification, state, &cookie);
+	    }
 	}
     }
 #endif /* defined(HAVE_WINDOWS_H) */

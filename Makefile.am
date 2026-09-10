@@ -496,11 +496,11 @@ if HAVE_OBJCOPY_DEBUGLINK
 
 MAKETESTS += btest_gnudebuglink btest_gnudebuglinkfull
 
-%_gnudebuglink: %
+%_gnudebuglink: %$(EXEEXT)
 	$(OBJCOPY) --only-keep-debug $< $@.debug
 	$(OBJCOPY) --strip-debug --add-gnu-debuglink=$@.debug $< $@
 
-%_gnudebuglinkfull: %
+%_gnudebuglinkfull: %$(EXEEXT)
 	$(OBJCOPY) --only-keep-debug $< $@.debug
 	$(OBJCOPY) --strip-all --add-gnu-debuglink=$@.debug $< $@
 

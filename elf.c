@@ -180,6 +180,7 @@ dl_iterate_phdr (int (*callback) (struct dl_phdr_info *,
 #undef SHT_STRTAB
 #undef SHT_DYNSYM
 #undef SHF_COMPRESSED
+#undef SHF_ALLOC
 #undef STT_OBJECT
 #undef STT_FUNC
 #undef NT_GNU_BUILD_ID
@@ -279,6 +280,7 @@ typedef struct {
 #define SHT_STRTAB 3
 #define SHT_DYNSYM 11
 
+#define SHF_ALLOC 0x2
 #define SHF_COMPRESSED 0x800
 
 #if BACKTRACE_ELF_SIZE == 32
@@ -655,6 +657,40 @@ elf_symbol_search (const void *vkey, const void *ventry)
     return 0;
 }
 
+/* Return non-zero if SYM should be included in the syminfo symbol
+   table: a function or object defined in an allocated section.
+   Symbols from non-allocated sections (e.g. LLVM coverage records in
+   __llvm_covfun) have an st_value that is an offset within the
+   section rather than a runtime address, and would shadow real
+   symbols in backtrace_syminfo().  Special st_shndx values such as
+   SHN_ABS and SHN_COMMON (st_shndx >= shnum) are dropped as well:
+   absolute linker labels have no size, and the rest have no runtime
+   address at all, so neither can bound a lookup.  SHN_XINDEX (0xffff)
+   is preserved so symbols in binaries with >= 65,280 sections remain
+   available.
+
+   Note that SHDRS has no entry for section index zero: elf_add reads
+   the section headers skipping the first (NULL) one, so ELF section
+   N lives at SHDRS[N-1] and the st_shndx >= shnum check below is
+   what keeps that index in bounds.  */
+
+static int
+elf_is_syminfo_symbol (const b_elf_sym *sym, const b_elf_shdr *shdrs,
+		       unsigned int shnum)
+{
+  int info = sym->st_info & 0xf;
+
+  if (info != STT_FUNC && info != STT_OBJECT)
+    return 0;
+  if (sym->st_shndx == SHN_UNDEF)
+    return 0;
+  if (sym->st_shndx == SHN_XINDEX)
+    return 1;
+  if (sym->st_shndx >= shnum)
+    return 0;
+  return (shdrs[sym->st_shndx - 1].sh_flags & SHF_ALLOC) != 0;
+}
+
 /* Initialize the symbol table info for elf_syminfo.  */
 
 static int
@@ -662,6 +698,7 @@ elf_initialize_syminfo (struct backtrace_state *state,
 			struct libbacktrace_base_address base_address,
 			const unsigned char *symtab_data, size_t symtab_size,
 			const unsigned char *strtab, size_t strtab_size,
+			const b_elf_shdr *shdrs, unsigned int shnum,
 			backtrace_error_callback error_callback,
 			void *data, struct elf_syminfo_data *sdata,
 			struct elf_ppc64_opd_data *opd)
@@ -681,11 +718,7 @@ elf_initialize_syminfo (struct backtrace_state *state,
   elf_symbol_count = 0;
   for (i = 0; i < sym_count; ++i, ++sym)
     {
-      int info;
-
-      info = sym->st_info & 0xf;
-      if ((info == STT_FUNC || info == STT_OBJECT)
-	  && sym->st_shndx != SHN_UNDEF)
+      if (elf_is_syminfo_symbol (sym, shdrs, shnum))
 	++elf_symbol_count;
     }
 
@@ -700,13 +733,18 @@ elf_initialize_syminfo (struct backtrace_state *state,
   j = 0;
   for (i = 0; i < sym_count; ++i, ++sym)
     {
-      int info;
-
-      info = sym->st_info & 0xf;
-      if (info != STT_FUNC && info != STT_OBJECT)
+      if (!elf_is_syminfo_symbol (sym, shdrs, shnum))
 	continue;
-      if (sym->st_shndx == SHN_UNDEF)
-	continue;
+      /* The array was allocated for elf_symbol_count entries computed
+	 by the same predicate above; guard against a mismatch between
+	 the two passes to avoid overflowing the allocation.  */
+      if (j >= elf_symbol_count)
+	{
+	  error_callback (data, "internal error: symbol count mismatch", 0);
+	  backtrace_free (state, elf_symbols, elf_symbol_size, error_callback,
+			  data);
+	  return 0;
+	}
       if (sym->st_name >= strtab_size)
 	{
 	  error_callback (data, "symbol string index out of range", 0);
@@ -7040,6 +7078,7 @@ elf_add (struct backtrace_state *state, const char *filename, int descriptor,
       if (!elf_initialize_syminfo (state, base_address,
 				   symtab_view.view.data, symtab_shdr->sh_size,
 				   strtab_view.view.data, strtab_shdr->sh_size,
+				   shdrs, shnum,
 				   error_callback, data, sdata, opd))
 	{
 	  backtrace_free (state, sdata, sizeof *sdata, error_callback, data);

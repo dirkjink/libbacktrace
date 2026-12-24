@@ -124,7 +124,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # x86-64: upstream issue #173; arm64: upstream issue #174
+          # External debug files are not supported for PE: upstream issue #173
           - msystem: UCRT64
             runner: windows-2025
             cc: gcc
@@ -133,7 +133,7 @@ jobs:
           - msystem: CLANGARM64
             runner: windows-11-arm
             cc: clang
-            xfail: edtest.exe edtest_alloc.exe
+            xfail: btest_gnudebuglink btest_gnudebuglinkfull
     env:
       CC: ${{ matrix.cc }}
       XFAIL: ${{ matrix.xfail }}

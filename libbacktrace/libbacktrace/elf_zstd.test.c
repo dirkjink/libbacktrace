@@ -387,13 +387,13 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
     }
     // The file is one of the test data.
     // NOLINTNEXTLINE(clang-analyzer-optin.taint.TaintedAlloc)
-    rbuf = malloc(st.st_size);
+    rbuf = malloc((size_t)st.st_size);
     if (rbuf == NULL) {
       perror("malloc");
       fclose(e);
       goto fail;
     }
-    got = fread(rbuf, 1, st.st_size, e);
+    got = fread(rbuf, 1, (size_t)st.st_size, e);
     fclose(e);
     if (got > 0) {
       orig_buf = (unsigned char *)rbuf;
@@ -418,6 +418,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   for (i = 0; i < orig_bufsize; i += chunk_size) {
     size_t chunk_input_size;
     size_t chunk_compressed_size;
+    char *grown_buf;
 
     chunk_input_size = orig_bufsize - i;
     if (chunk_input_size > chunk_size) {
@@ -425,12 +426,13 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
     }
 
     chunk_compressed_size = ZSTD_compressBound(chunk_input_size);
-    compressed_buf =
+    grown_buf =
         realloc(compressed_buf, compressed_size + chunk_compressed_size);
-    if (compressed_buf == NULL) {
+    if (grown_buf == NULL) {
       perror("realloc");
       goto fail;
     }
+    compressed_buf = grown_buf;
 
     r = ZSTD_compress(compressed_buf + compressed_size, chunk_compressed_size,
                       orig_buf + i, chunk_input_size, 3);
@@ -492,8 +494,8 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
       goto done;
     }
 
-    ctime = (ts2.tv_sec - ts1.tv_sec) * 1000000000;
-    ctime += ts2.tv_nsec - ts1.tv_nsec;
+    ctime = (size_t)(ts2.tv_sec - ts1.tv_sec) * 1000000000;
+    ctime += (size_t)(ts2.tv_nsec - ts1.tv_nsec);
     ctimes[i] = ctime;
 
     if (clock_gettime(cid, &ts1) < 0) {
@@ -515,8 +517,8 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
       goto done;
     }
 
-    ztime = (ts2.tv_sec - ts1.tv_sec) * 1000000000;
-    ztime += ts2.tv_nsec - ts1.tv_nsec;
+    ztime = (size_t)(ts2.tv_sec - ts1.tv_sec) * 1000000000;
+    ztime += (size_t)(ts2.tv_nsec - ts1.tv_nsec);
     ztimes[i] = ztime;
   }
 

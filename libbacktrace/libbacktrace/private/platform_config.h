@@ -18,8 +18,8 @@
 // Only what the code needs is here. What a system offers (functions,
 // headers) is found out by the configure checks and is in config.h; an
 // operating system that is not mentioned here is therefore no error.
-#define LIBBACKTRACE_CAT_(a, b) a##b
-#define LIBBACKTRACE_CAT(a, b) LIBBACKTRACE_CAT_(a, b)
+#define LIBBACKTRACE_CAT_IMPL(a, b) a##b
+#define LIBBACKTRACE_CAT(a, b) LIBBACKTRACE_CAT_IMPL(a, b)
 #define LIBBACKTRACE_IS(flag) (LIBBACKTRACE_CAT(LIBBACKTRACE_FLAG_, flag)())
 
 // The code uses attributes and builtin functions of GCC. Clang has them as

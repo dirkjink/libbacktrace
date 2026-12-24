@@ -20,10 +20,22 @@ if(NOT TARGET backtrace::backtrace)
   find_package(libbacktrace 1.0 CONFIG REQUIRED)
 endif()
 
+# On macOS, the debug information is read from a dSYM file.
+if(APPLE)
+  find_program(LIBBACKTRACE_DSYMUTIL dsymutil REQUIRED)
+endif()
+
 foreach(test IN ITEMS basics)
   add_executable(libbacktrace-tests.${test} ${test}/driver.c)
   target_link_libraries(libbacktrace-tests.${test} PRIVATE backtrace::backtrace)
   # The test looks for its own debug information, whatever the build type.
   target_compile_options(libbacktrace-tests.${test} PRIVATE -g)
+  if(APPLE)
+    add_custom_command(
+      TARGET libbacktrace-tests.${test}
+      POST_BUILD
+      COMMAND ${LIBBACKTRACE_DSYMUTIL} $<TARGET_FILE:libbacktrace-tests.${test}>
+      VERBATIM)
+  endif()
   add_test(NAME libbacktrace-tests.${test} COMMAND libbacktrace-tests.${test})
 endforeach()

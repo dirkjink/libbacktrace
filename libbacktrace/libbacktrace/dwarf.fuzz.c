@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
+#include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
 #include <libbacktrace/testing/fuzz_alloc.h>
 

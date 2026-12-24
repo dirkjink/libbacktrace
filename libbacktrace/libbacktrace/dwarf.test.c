@@ -6,6 +6,7 @@
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
+#include <libbacktrace/private/config.h>
 #include <libbacktrace/private/filenames.h>
 #include <libbacktrace/private/internal.h>
 #include <libbacktrace/testing/testlib.h>

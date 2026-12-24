@@ -6,8 +6,8 @@
 
 // This file intentionally written without any #include's
 
-extern int f3(int, int);
-extern int f2(int);
+extern int f3(int x, int line);
+extern int f2(int x);
 
 int f2(int x) {
   // Returning a value here and elsewhere avoids a tailcall which

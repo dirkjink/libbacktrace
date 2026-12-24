@@ -329,33 +329,35 @@ extern void backtrace_syminfo_to_full_callback(void *data, uintptr_t pc,
 // An error callback that corresponds to
 // backtrace_syminfo_to_full_callback.
 
-extern void backtrace_syminfo_to_full_error_callback(void *, const char *, int);
+extern void backtrace_syminfo_to_full_error_callback(void *data,
+                                                     const char *msg,
+                                                     int errnum);
 
 // A test-only hook for elf_uncompress_zdebug.
 
-extern int backtrace_uncompress_zdebug(struct backtrace_state *,
+extern int backtrace_uncompress_zdebug(struct backtrace_state *state,
                                        const unsigned char *compressed,
                                        size_t compressed_size,
-                                       backtrace_error_callback, void *data,
-                                       unsigned char **uncompressed,
+                                       backtrace_error_callback error_callback,
+                                       void *data, unsigned char **uncompressed,
                                        size_t *uncompressed_size);
 
 // A test-only hook for elf_zstd_decompress.
 
-extern int backtrace_uncompress_zstd(struct backtrace_state *,
+extern int backtrace_uncompress_zstd(struct backtrace_state *state,
                                      const unsigned char *compressed,
                                      size_t compressed_size,
-                                     backtrace_error_callback, void *data,
-                                     unsigned char *uncompressed,
+                                     backtrace_error_callback error_callback,
+                                     void *data, unsigned char *uncompressed,
                                      size_t uncompressed_size);
 
 // A test-only hook for elf_uncompress_lzma.
 
-extern int backtrace_uncompress_lzma(struct backtrace_state *,
+extern int backtrace_uncompress_lzma(struct backtrace_state *state,
                                      const unsigned char *compressed,
                                      size_t compressed_size,
-                                     backtrace_error_callback, void *data,
-                                     unsigned char **uncompressed,
+                                     backtrace_error_callback error_callback,
+                                     void *data, unsigned char **uncompressed,
                                      size_t *uncompressed_size);
 
 // Current expected backtrace_moredata version.

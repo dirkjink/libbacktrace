@@ -8,6 +8,7 @@
 // the library never releases a state, so everything an input has allocated is
 // released here before the next one.
 
+#include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
 
 // Returns an empty state that is released with everything else.

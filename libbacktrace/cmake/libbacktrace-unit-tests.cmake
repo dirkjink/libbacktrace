@@ -145,7 +145,7 @@ endif()
 foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
   string(REGEX MATCH "^[a-z]+" base ${format})
   string(REGEX MATCH "[0-9]+$" size ${format})
-  libbacktrace_add_variant(format_${format} ${libbacktrace_unwind_sources} libbacktrace/${base}.c
+  libbacktrace_add_variant(format_${format} ${libbacktrace_unwind_sources} libbacktrace/${base}/${base}.c
     ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})
   if(size)
     string(TOUPPER ${base} macro)
@@ -269,8 +269,8 @@ foreach(test IN ITEMS "zlib;z;ZLIB" "zstd;zstd;ZSTD" "lzma;lzma;LIBLZMA")
     list(APPEND definitions HAVE_${macro}=1)
     set(libraries LIBRARIES ${library})
   endif()
-  libbacktrace_add_unit_test(libbacktrace/elf_${name}.test.c ${definitions} ${libraries})
-  libbacktrace_add_unit_test(libbacktrace/elf_${name}.test.c VARIANT alloc
+  libbacktrace_add_unit_test(libbacktrace/elf/elf_${name}.test.c ${definitions} ${libraries})
+  libbacktrace_add_unit_test(libbacktrace/elf/elf_${name}.test.c VARIANT alloc
     LIBRARY libbacktrace_alloc ${definitions} ${libraries})
 endforeach()
 
@@ -299,7 +299,7 @@ endif()
 # Debug files found by build ID, in a directory of the build tree.
 check_linker_flag(C LINKER:--build-id LIBBACKTRACE_HAVE_BUILD_ID)
 if(LIBBACKTRACE_HAVE_BUILD_ID AND LIBBACKTRACE_READELF)
-  libbacktrace_add_variant(elf_for_test ${libbacktrace_unwind_sources} libbacktrace/elf.c
+  libbacktrace_add_variant(elf_for_test ${libbacktrace_unwind_sources} libbacktrace/elf/elf.c
     ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})
   target_compile_definitions(libbacktrace_elf_for_test PRIVATE
     SYSTEM_BUILD_ID_DIR="${libbacktrace_test_build_id_dir}")

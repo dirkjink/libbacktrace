@@ -17,7 +17,7 @@ endif()
 
 # The library variant releases what an input has allocated
 # (testing/fuzz_alloc.c).
-libbacktrace_add_variant(fuzz ${libbacktrace_unwind_sources} libbacktrace/elf.c
+libbacktrace_add_variant(fuzz ${libbacktrace_unwind_sources} libbacktrace/elf/elf.c
   libbacktrace/read.c libbacktrace/testing/fuzz_alloc.c)
 
 function(libbacktrace_add_fuzz_target source)
@@ -36,6 +36,6 @@ function(libbacktrace_add_fuzz_target source)
 endfunction()
 
 libbacktrace_add_fuzz_target(libbacktrace/dwarf.fuzz.c)
-libbacktrace_add_fuzz_target(libbacktrace/elf_lzma.fuzz.c)
-libbacktrace_add_fuzz_target(libbacktrace/elf_zlib.fuzz.c)
-libbacktrace_add_fuzz_target(libbacktrace/elf_zstd.fuzz.c)
+libbacktrace_add_fuzz_target(libbacktrace/elf/elf_lzma.fuzz.c)
+libbacktrace_add_fuzz_target(libbacktrace/elf/elf_zlib.fuzz.c)
+libbacktrace_add_fuzz_target(libbacktrace/elf/elf_zstd.fuzz.c)

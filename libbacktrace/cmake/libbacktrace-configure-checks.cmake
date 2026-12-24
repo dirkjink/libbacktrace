@@ -55,7 +55,7 @@ if(libbacktrace_format STREQUAL "elf")
 elseif(libbacktrace_format STREQUAL "xcoff")
   set(libbacktrace_xcoff_size ${libbacktrace_bits})
 endif()
-set(libbacktrace_format_sources libbacktrace/${libbacktrace_format}.c)
+set(libbacktrace_format_sources libbacktrace/${libbacktrace_format}/${libbacktrace_format}.c)
 
 # --- Stack unwinding --------------------------------------------------------------
 check_c_source_compiles("

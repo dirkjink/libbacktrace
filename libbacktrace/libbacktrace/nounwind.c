@@ -30,37 +30,29 @@ STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
 IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.  */
 
+#include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
 
 #include <sys/types.h>
-
-#include <libbacktrace/backtrace.h>
-
-#include <libbacktrace/private/internal.h>
 
 /* This source file is compiled if the unwind library is not
    available.  */
 
-int
-backtrace_full (struct backtrace_state *state ATTRIBUTE_UNUSED,
-		int skip ATTRIBUTE_UNUSED,
-		backtrace_full_callback callback ATTRIBUTE_UNUSED,
-		backtrace_error_callback error_callback, void *data)
-{
-  error_callback (data,
-		  "no stack trace because unwind library not available",
-		  0);
+int backtrace_full(struct backtrace_state *state ATTRIBUTE_UNUSED,
+                   int skip ATTRIBUTE_UNUSED,
+                   backtrace_full_callback callback ATTRIBUTE_UNUSED,
+                   backtrace_error_callback error_callback, void *data) {
+  error_callback(data, "no stack trace because unwind library not available",
+                 0);
   return 0;
 }
 
-int
-backtrace_simple (struct backtrace_state *state ATTRIBUTE_UNUSED,
-		  int skip ATTRIBUTE_UNUSED,
-		  backtrace_simple_callback callback ATTRIBUTE_UNUSED,
-		  backtrace_error_callback error_callback, void *data)
-{
-  error_callback (data,
-		  "no stack trace because unwind library not available",
-		  0);
+int backtrace_simple(struct backtrace_state *state ATTRIBUTE_UNUSED,
+                     int skip ATTRIBUTE_UNUSED,
+                     backtrace_simple_callback callback ATTRIBUTE_UNUSED,
+                     backtrace_error_callback error_callback, void *data) {
+  error_callback(data, "no stack trace because unwind library not available",
+                 0);
   return 0;
 }

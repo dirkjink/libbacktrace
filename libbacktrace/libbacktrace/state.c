@@ -30,23 +30,20 @@ STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
 IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.  */
 
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
 
 #include <string.h>
 #include <sys/types.h>
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/internal.h>
-
 /* Create the backtrace state.  This will then be passed to all the
    other routines.  */
 
-struct backtrace_state *
-backtrace_create_state (const char *filename, int flags,
-			backtrace_error_callback error_callback,
-			void *data)
-{
+struct backtrace_state *backtrace_create_state(
+    const char *filename, int flags, backtrace_error_callback error_callback,
+    void *data) {
   int threaded;
   int moredata;
   struct backtrace_state init_state;
@@ -54,29 +51,28 @@ backtrace_create_state (const char *filename, int flags,
 
   threaded = (flags & 1) != 0;
   moredata = (flags & 2) != 0;
-  if ((flags & ~3) != 0)
-    {
-      error_callback (data, "backtrace_create_state: unsupported flag", 0);
-      return NULL;
-    }
+  if ((flags & ~3) != 0) {
+    error_callback(data, "backtrace_create_state: unsupported flag", 0);
+    return NULL;
+  }
 
 #ifndef HAVE_SYNC_FUNCTIONS
-  if (threaded)
-    {
-      error_callback (data, "backtrace library does not support threads", 0);
-      return NULL;
-    }
+  if (threaded) {
+    error_callback(data, "backtrace library does not support threads", 0);
+    return NULL;
+  }
 #endif
 
-  memset (&init_state, 0, sizeof init_state);
+  memset(&init_state, 0, sizeof init_state);
   init_state.filename = filename;
   init_state.threaded = threaded;
   init_state.moredata = moredata;
 
-  state = ((struct backtrace_state *)
-	   backtrace_alloc (&init_state, sizeof *state, error_callback, data));
-  if (state == NULL)
+  state = ((struct backtrace_state *)backtrace_alloc(&init_state, sizeof *state,
+                                                     error_callback, data));
+  if (state == NULL) {
     return NULL;
+  }
   *state = init_state;
 
   return state;

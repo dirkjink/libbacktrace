@@ -32,24 +32,20 @@ POSSIBILITY OF SUCH DAMAGE.  */
 /* This program tests the externally visible interfaces of the
    libbacktrace library.  */
 
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
+#include <libbacktrace/private/filenames.h>
+#include <libbacktrace/testing/testlib.h>
+
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
-#include <libbacktrace/private/filenames.h>
+int main(int argc ATTRIBUTE_UNUSED, char **argv) {
+  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
+                                 error_callback_create, NULL);
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-
-#include <libbacktrace/testing/testlib.h>
-
-int
-main (int argc ATTRIBUTE_UNUSED, char **argv)
-{
-  state = backtrace_create_state (argv[0], BACKTRACE_SUPPORTS_THREADS,
-				  error_callback_create, NULL);
-
-  exit (failures ? EXIT_FAILURE : EXIT_SUCCESS);
+  exit(failures ? EXIT_FAILURE : EXIT_SUCCESS);
 }

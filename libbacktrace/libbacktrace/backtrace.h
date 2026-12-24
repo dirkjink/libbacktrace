@@ -33,11 +33,11 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #ifndef BACKTRACE_H
 #define BACKTRACE_H
 
+#include <libbacktrace/export.h>
+
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
-
-#include <libbacktrace/export.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -65,8 +65,8 @@ struct backtrace_state;
    This may be used as a signal that some other approach should be
    tried.  */
 
-typedef void (*backtrace_error_callback) (void *data, const char *msg,
-					  int errnum);
+typedef void (*backtrace_error_callback)(void *data, const char *msg,
+                                         int errnum);
 
 /* Create state information for the backtrace routines.  This must be
    called before any of the other routines, and its return value must
@@ -112,9 +112,9 @@ typedef void (*backtrace_error_callback) (void *data, const char *msg,
    expected to call this function at most once and to save the return
    value for all later calls to backtrace functions.  */
 
-LIBBACKTRACE_EXPORT extern struct backtrace_state *backtrace_create_state (
-    const char *filename, int threaded,
-    backtrace_error_callback error_callback, void *data);
+LIBBACKTRACE_EXPORT extern struct backtrace_state *backtrace_create_state(
+    const char *filename, int threaded, backtrace_error_callback error_callback,
+    void *data);
 
 /* The type of the callback argument to the backtrace_full function.
    DATA is either the argument passed to backtrace_full (if the MOREDATA
@@ -127,31 +127,30 @@ LIBBACKTRACE_EXPORT extern struct backtrace_state *backtrace_create_state (
    and FUNCTION buffers may become invalid after this function
    returns.  */
 
-typedef int (*backtrace_full_callback) (void *data, uintptr_t pc,
-					const char *filename, int lineno,
-					const char *function);
+typedef int (*backtrace_full_callback)(void *data, uintptr_t pc,
+                                       const char *filename, int lineno,
+                                       const char *function);
 
 /* Get a full stack backtrace.  SKIP is the number of frames to skip;
    passing 0 will start the trace with the function calling
    backtrace_full.  A function that was inlined counts as a frame of its
-   own if the debug info describes it.  DATA is passed to the callback routine.  If any
-   call to CALLBACK returns a non-zero value, the stack backtrace
-   stops, and backtrace returns that value; this may be used to limit
-   the number of stack frames desired.  If all calls to CALLBACK
-   return 0, backtrace returns 0.  The backtrace_full function will
-   make at least one call to either CALLBACK or ERROR_CALLBACK.  This
-   function requires debug info for the executable.  */
+   own if the debug info describes it.  DATA is passed to the callback routine.
+   If any call to CALLBACK returns a non-zero value, the stack backtrace stops,
+   and backtrace returns that value; this may be used to limit the number of
+   stack frames desired.  If all calls to CALLBACK return 0, backtrace returns
+   0.  The backtrace_full function will make at least one call to either
+   CALLBACK or ERROR_CALLBACK.  This function requires debug info for the
+   executable.  */
 
-LIBBACKTRACE_EXPORT extern int backtrace_full (struct backtrace_state *state, int skip,
-			   backtrace_full_callback callback,
-			   backtrace_error_callback error_callback,
-			   void *data);
+LIBBACKTRACE_EXPORT extern int backtrace_full(
+    struct backtrace_state *state, int skip, backtrace_full_callback callback,
+    backtrace_error_callback error_callback, void *data);
 
 /* The type of the callback argument to the backtrace_simple function.
    DATA is the argument passed to simple_backtrace.  PC is the program
    counter.  This should return 0 to continue tracing.  */
 
-typedef int (*backtrace_simple_callback) (void *data, uintptr_t pc);
+typedef int (*backtrace_simple_callback)(void *data, uintptr_t pc);
 
 /* Get a simple backtrace.  SKIP is the number of frames to skip, as
    in backtrace.  DATA is passed to the callback routine.  If any call
@@ -161,17 +160,17 @@ typedef int (*backtrace_simple_callback) (void *data, uintptr_t pc);
    make at least one call to either CALLBACK or ERROR_CALLBACK.  This
    function does not require any debug info for the executable.  */
 
-LIBBACKTRACE_EXPORT extern int backtrace_simple (struct backtrace_state *state, int skip,
-			     backtrace_simple_callback callback,
-			     backtrace_error_callback error_callback,
-			     void *data);
+LIBBACKTRACE_EXPORT extern int backtrace_simple(
+    struct backtrace_state *state, int skip, backtrace_simple_callback callback,
+    backtrace_error_callback error_callback, void *data);
 
 /* Print the current backtrace in a user readable format to a FILE.
    SKIP is the number of frames to skip, as in backtrace_full.  Any
    error messages are printed to stderr.  This function requires debug
    info for the executable.  */
 
-LIBBACKTRACE_EXPORT extern void backtrace_print (struct backtrace_state *state, int skip, FILE *);
+LIBBACKTRACE_EXPORT extern void backtrace_print(struct backtrace_state *state,
+                                                int skip, FILE *);
 
 /* Given PC, a program counter in the current program, call the
    callback function with filename, line number, and function name
@@ -182,10 +181,10 @@ LIBBACKTRACE_EXPORT extern void backtrace_print (struct backtrace_state *state, 
    at least one call to either CALLBACK or ERROR_CALLBACK.  This
    returns the first non-zero value returned by CALLBACK, or 0.  */
 
-LIBBACKTRACE_EXPORT extern int backtrace_pcinfo (struct backtrace_state *state, uintptr_t pc,
-			     backtrace_full_callback callback,
-			     backtrace_error_callback error_callback,
-			     void *data);
+LIBBACKTRACE_EXPORT extern int backtrace_pcinfo(
+    struct backtrace_state *state, uintptr_t pc,
+    backtrace_full_callback callback, backtrace_error_callback error_callback,
+    void *data);
 
 /* The type of the callback argument to backtrace_syminfo.  DATA is
    either the argument passed to backtrace_full (if the MOREDATA flag
@@ -196,10 +195,9 @@ LIBBACKTRACE_EXPORT extern int backtrace_pcinfo (struct backtrace_state *state, 
    the symbol.  SYMNAME will be NULL if no error occurred but the symbol
    could not be found.  */
 
-typedef void (*backtrace_syminfo_callback) (void *data, uintptr_t pc,
-					    const char *symname,
-					    uintptr_t symval,
-					    uintptr_t symsize);
+typedef void (*backtrace_syminfo_callback)(void *data, uintptr_t pc,
+                                           const char *symname,
+                                           uintptr_t symval, uintptr_t symsize);
 
 /* Given ADDR, an address or program counter in the current program,
    call the callback information with the symbol name and value
@@ -211,10 +209,10 @@ typedef void (*backtrace_syminfo_callback) (void *data, uintptr_t pc,
    table, CALLBACK will be called with a NULL SYMNAME argument.
    Returns 1 on success, 0 on error.  */
 
-LIBBACKTRACE_EXPORT extern int backtrace_syminfo (struct backtrace_state *state, uintptr_t addr,
-			      backtrace_syminfo_callback callback,
-			      backtrace_error_callback error_callback,
-			      void *data);
+LIBBACKTRACE_EXPORT extern int backtrace_syminfo(
+    struct backtrace_state *state, uintptr_t addr,
+    backtrace_syminfo_callback callback,
+    backtrace_error_callback error_callback, void *data);
 
 /* The type of the value that the DATA argument passed to
    backtrace_full_callback or backtrace_syminfo_callback points to if
@@ -224,8 +222,7 @@ LIBBACKTRACE_EXPORT extern int backtrace_syminfo (struct backtrace_state *state,
    the callback; the callback may copy the data out but must not save
    the pointer it receives.  */
 
-struct backtrace_moredata
-{
+struct backtrace_moredata {
   /* The version of this struct. The current expectation is that the
      version number will be the number of fields in the struct. It's
      possible that future versions of libbacktrace will add new fields

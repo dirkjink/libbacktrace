@@ -36,18 +36,17 @@ POSSIBILITY OF SUCH DAMAGE.  */
    config.h, because it's not wrapped in "#ifndef CONFIG_H\n#define CONFIG_H"
    and "#endif" but that does not seem to be harmful.  */
 
-#include <libbacktrace/private/config.h>
-
-#include <errno.h>
-#include <stdlib.h>
-#include <sys/types.h>
-#include <inttypes.h>
-
 #include <libbacktrace/backtrace.h>
+#include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
 
-extern void *instrumented_malloc (size_t size);
-extern void *instrumented_realloc (void *ptr, size_t size);
+#include <errno.h>
+#include <inttypes.h>
+#include <stdlib.h>
+#include <sys/types.h>
+
+extern void *instrumented_malloc(size_t size);
+extern void *instrumented_realloc(void *ptr, size_t size);
 
 #define malloc instrumented_malloc
 #define realloc instrumented_realloc
@@ -58,57 +57,44 @@ extern void *instrumented_realloc (void *ptr, size_t size);
 static uint64_t nr_allocs = 0;
 static uint64_t fail_at_alloc = 0;
 
-extern int at_fail_alloc_p (void);
-extern uint64_t get_nr_allocs (void);
-extern void set_fail_at_alloc (uint64_t);
+extern int at_fail_alloc_p(void);
+extern uint64_t get_nr_allocs(void);
+extern void set_fail_at_alloc(uint64_t);
 
-void *
-instrumented_malloc (size_t size)
-{
+void *instrumented_malloc(size_t size) {
   void *res;
 
-  if (at_fail_alloc_p ())
+  if (at_fail_alloc_p()) {
     return NULL;
+  }
 
-  res = malloc (size);
-  if (res != NULL)
+  res = malloc(size);
+  if (res != NULL) {
     nr_allocs++;
+  }
 
   return res;
 }
 
-void *
-instrumented_realloc (void *ptr, size_t size)
-{
+void *instrumented_realloc(void *ptr, size_t size) {
   void *res;
 
-  if (size != 0)
-    {
-      if (at_fail_alloc_p ())
-	return NULL;
+  if (size != 0) {
+    if (at_fail_alloc_p()) {
+      return NULL;
     }
+  }
 
-  res = realloc (ptr, size);
-  if (res != NULL)
+  res = realloc(ptr, size);
+  if (res != NULL) {
     nr_allocs++;
+  }
 
   return res;
 }
 
-int
-at_fail_alloc_p (void)
-{
-  return fail_at_alloc == nr_allocs + 1;
-}
+int at_fail_alloc_p(void) { return fail_at_alloc == nr_allocs + 1; }
 
-uint64_t
-get_nr_allocs (void)
-{
-  return nr_allocs;
-}
+uint64_t get_nr_allocs(void) { return nr_allocs; }
 
-void
-set_fail_at_alloc (uint64_t nr)
-{
-  fail_at_alloc = nr;
-}
+void set_fail_at_alloc(uint64_t nr) { fail_at_alloc = nr; }

@@ -33,6 +33,12 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #ifndef BACKTRACE_INTERNAL_H
 #define BACKTRACE_INTERNAL_H
 
+#include <stddef.h>
+#include <stdint.h>
+#include <sys/types.h>
+
+#include <libbacktrace/backtrace.h>
+
 /* We assume that <sys/types.h> and "backtrace.h" have already been
    included.  */
 

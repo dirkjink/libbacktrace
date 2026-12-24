@@ -33,6 +33,9 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #ifndef LIBBACKTRACE_TESTLIB_H
 #define LIBBACKTRACE_TESTLIB_H
 
+#include <stddef.h>
+#include <stdint.h>
+
 /* Portable attribute syntax.  Actually some of these tests probably
    won't work if the attributes are not recognized.  */
 

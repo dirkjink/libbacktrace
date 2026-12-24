@@ -743,6 +743,12 @@ test_files (void)
   set (&file, NAMES, 31, 4);
   expect_error ("names without an end", &file, TEXT + 0x18, 0,
 		"string table is not terminated");
+
+  /* The string table has only its length, and a symbol has no name.  */
+  pecoff_file (&file);
+  set (&file, NAMES, 4, 4);
+  set (&file, SYMBOLS + 18 + 4, 0, 4);
+  expect_symbol ("symbol without a name", &file, TEXT + 0x48, "");
 }
 
 #endif /* defined (TEST_PECOFF) && defined (TEST_FILES) */

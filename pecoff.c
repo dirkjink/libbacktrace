@@ -362,7 +362,8 @@ coff_expand_symbol (b_coff_internal_symbol *isym,
 
       if (off >= strtab_size)
 	return -1;
-      isym->name = (const char *) strtab + off;
+      /* A string table that contains nothing but its length is not read.  */
+      isym->name = strtab == NULL ? "" : (const char *) strtab + off;
     }
   return 0;
 }

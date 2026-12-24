@@ -6422,7 +6422,8 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       debuglink_view_valid = 1;
       debuglink_data = (const char *)debuglink_view.view.data;
       crc_offset = strnlen(debuglink_data, shdr->sh_size);
-      crc_offset = (crc_offset + 3) & ~(size_t)3;
+      // The checksum follows the terminating zero, at a multiple of four.
+      crc_offset = (crc_offset + 4) & ~(size_t)3;
       if (crc_offset + 4 <= shdr->sh_size) {
         debuglink_name = debuglink_data;
         memcpy(&debuglink_crc, debuglink_data + crc_offset,

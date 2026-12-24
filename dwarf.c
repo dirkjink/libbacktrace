@@ -748,6 +748,16 @@ struct dwarf_data
   struct function_vector fvec;
 };
 
+/* Limits for corrupt data, which may refer to itself or be nested as deeply as
+   it has bytes; following it would use up the stack.  Compilers stay far below
+   both.  */
+
+/* How deeply the entries of a unit may be nested.  */
+#define DWARF_MAX_DEPTH 1024
+
+/* How many references to other entries are followed to find one name.  */
+#define DWARF_MAX_REFERENCES 64
+
 /* Report an error for a DWARF buffer.  */
 
 static void
@@ -1110,6 +1120,19 @@ read_attribute (enum dwarf_form form, uint64_t implicit_val,
      conditionally.  */
   memset (val, 0, sizeof *val);
 
+  /* The form may be in the data.  A loop, because a corrupt file may chain as
+     many of them as it has bytes.  */
+  while (form == DW_FORM_indirect)
+    {
+      form = (enum dwarf_form) read_uleb128 (buf);
+      if (form == DW_FORM_implicit_const)
+	{
+	  dwarf_buf_error (buf, "DW_FORM_indirect to DW_FORM_implicit_const",
+			   0);
+	  return 0;
+	}
+    }
+
   switch (form)
     {
     case DW_FORM_addr:
@@ -1220,22 +1243,6 @@ read_attribute (enum dwarf_form form, uint64_t implicit_val,
       val->encoding = ATTR_VAL_REF_UNIT;
       val->u.uint = read_uleb128 (buf);
       return 1;
-    case DW_FORM_indirect:
-      {
-	uint64_t form;
-
-	form = read_uleb128 (buf);
-	if (form == DW_FORM_implicit_const)
-	  {
-	    dwarf_buf_error (buf,
-			     "DW_FORM_indirect to DW_FORM_implicit_const",
-			     0);
-	    return 0;
-	  }
-	return read_attribute ((enum dwarf_form) form, 0, buf, is_dwarf64,
-			       version, addrsize, dwarf_sections, altlink,
-			       val);
-      }
     case DW_FORM_sec_offset:
       val->encoding = ATTR_VAL_REF_SECTION;
       val->u.uint = read_offset (buf, is_dwarf64);
@@ -2647,8 +2654,14 @@ find_address_ranges (struct backtrace_state *state,
 		     int is_bigendian, struct dwarf_data *altlink,
 		     backtrace_error_callback error_callback, void *data,
 		     struct unit *u, struct unit_addrs_vector *addrs,
-		     enum dwarf_tag *unit_tag)
+		     enum dwarf_tag *unit_tag, int depth)
 {
+  if (depth >= DWARF_MAX_DEPTH)
+    {
+      dwarf_buf_error (unit_buf, "DWARF entries nested too deeply", 0);
+      return 0;
+    }
+
   while (unit_buf->left > 0)
     {
       uint64_t code;
@@ -2783,7 +2796,8 @@ find_address_ranges (struct backtrace_state *state,
 	{
 	  if (!find_address_ranges (state, base_address, unit_buf,
 				    dwarf_sections, is_bigendian, altlink,
-				    error_callback, data, u, addrs, NULL))
+				    error_callback, data, u, addrs, NULL,
+				    depth + 1))
 	    return 0;
 	}
     }
@@ -2948,7 +2962,7 @@ build_address_map (struct backtrace_state *state,
 
       if (!find_address_ranges (state, base_address, &unit_buf, dwarf_sections,
 				is_bigendian, altlink, error_callback, data,
-				u, addrs, &unit_tag))
+				u, addrs, &unit_tag, 0))
 	goto fail;
 
       if (unit_buf.reported_underflow)
@@ -3807,18 +3821,27 @@ read_line_info (struct backtrace_state *state, struct dwarf_data *ddata,
 
 static const char *read_referenced_name (struct dwarf_data *, struct unit *,
 					 uint64_t, backtrace_error_callback,
-					 void *, int *);
+					 void *, int *, int *);
 
 /* Read the name of a function from a DIE referenced by ATTR with VAL.
    This sets *DECL_LINENO to the decl_line attribute of the DIE if
-   available.  */
+   available.  *REFERENCES_LEFT is the number of references that may still be
+   followed.  */
 
 static const char *
 read_referenced_name_from_attr (struct dwarf_data *ddata, struct unit *u,
 				struct attr *attr, struct attr_val *val,
 				backtrace_error_callback error_callback,
-				void *data, int *decl_lineno)
+				void *data, int *decl_lineno,
+				int *references_left)
 {
+  if (*references_left <= 0)
+    {
+      error_callback (data, "too many abstract origins or specifications", 0);
+      return NULL;
+    }
+  --*references_left;
+
   switch (attr->name)
     {
     case DW_AT_abstract_origin:
@@ -3841,13 +3864,13 @@ read_referenced_name_from_attr (struct dwarf_data *ddata, struct unit *u,
 
       uint64_t offset = val->u.uint - unit->low_offset;
       return read_referenced_name (ddata, unit, offset, error_callback, data,
-				   decl_lineno);
+				   decl_lineno, references_left);
     }
 
   if (val->encoding == ATTR_VAL_UINT
       || val->encoding == ATTR_VAL_REF_UNIT)
     return read_referenced_name (ddata, u, val->u.uint, error_callback, data,
-				 decl_lineno);
+				 decl_lineno, references_left);
 
   if (val->encoding == ATTR_VAL_REF_ALT_INFO)
     {
@@ -3859,7 +3882,8 @@ read_referenced_name_from_attr (struct dwarf_data *ddata, struct unit *u,
 
       uint64_t offset = val->u.uint - alt_unit->low_offset;
       return read_referenced_name (ddata->altlink, alt_unit, offset,
-				   error_callback, data, decl_lineno);
+				   error_callback, data, decl_lineno,
+				   references_left);
     }
 
   return NULL;
@@ -3874,7 +3898,7 @@ read_referenced_name_from_attr (struct dwarf_data *ddata, struct unit *u,
 static const char *
 read_referenced_name (struct dwarf_data *ddata, struct unit *u,
 		      uint64_t offset, backtrace_error_callback error_callback,
-		      void *data, int *decl_lineno)
+		      void *data, int *decl_lineno, int *references_left)
 {
   struct dwarf_buf unit_buf;
   uint64_t code;
@@ -3971,7 +3995,7 @@ read_referenced_name (struct dwarf_data *ddata, struct unit *u,
 
 	    name = read_referenced_name_from_attr (ddata, u, &abbrev->attrs[i],
 						   &val, error_callback, data,
-						   decl_lineno);
+						   decl_lineno, references_left);
 	    if (name != NULL)
 	      ret = name;
 	  }
@@ -4049,8 +4073,14 @@ read_function_entry (struct backtrace_state *state, struct dwarf_data *ddata,
 		     const struct line_header *lhdr,
 		     backtrace_error_callback error_callback, void *data,
 		     struct function_vector *vec_function,
-		     struct function_vector *vec_inlined)
+		     struct function_vector *vec_inlined, int depth)
 {
+  if (depth >= DWARF_MAX_DEPTH)
+    {
+      dwarf_buf_error (unit_buf, "DWARF entries nested too deeply", 0);
+      return 0;
+    }
+
   while (unit_buf->left > 0)
     {
       uint64_t code;
@@ -4162,12 +4192,15 @@ read_function_entry (struct backtrace_state *state, struct dwarf_data *ddata,
 		    break;
 		  {
 		    const char *name;
+		    int references_left;
 
+		    references_left = DWARF_MAX_REFERENCES;
 		    name
 		      = read_referenced_name_from_attr (ddata, u,
 							&abbrev->attrs[i], &val,
 							error_callback, data,
-							&function->decl_lineno);
+							&function->decl_lineno,
+							&references_left);
 		    if (name != NULL)
 		      function->name = name;
 		  }
@@ -4249,7 +4282,7 @@ read_function_entry (struct backtrace_state *state, struct dwarf_data *ddata,
 	    {
 	      if (!read_function_entry (state, ddata, u, base, unit_buf, lhdr,
 					error_callback, data, vec_function,
-					vec_inlined))
+					vec_inlined, depth + 1))
 		return 0;
 	    }
 	  else
@@ -4263,7 +4296,7 @@ read_function_entry (struct backtrace_state *state, struct dwarf_data *ddata,
 
 	      if (!read_function_entry (state, ddata, u, base, unit_buf, lhdr,
 					error_callback, data, vec_function,
-					&fvec))
+					&fvec, depth + 1))
 		return 0;
 
 	      if (fvec.count > 0)
@@ -4343,7 +4376,7 @@ read_function_info (struct backtrace_state *state, struct dwarf_data *ddata,
   while (unit_buf.left > 0)
     {
       if (!read_function_entry (state, ddata, u, 0, &unit_buf, lhdr,
-				error_callback, data, pfvec, pfvec))
+				error_callback, data, pfvec, pfvec, 0))
 	return;
     }
 

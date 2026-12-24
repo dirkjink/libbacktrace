@@ -552,6 +552,70 @@ test_corrupt_offsets (void)
   test5 ("string without an end", &sections, 1);
 }
 
+/* Test entries that are nested too deeply, or refer to themselves.  */
+
+static void
+test_corrupt_nesting (void)
+{
+  static const unsigned char block_abbrev[] =
+    {
+      1, 0x0b, 1,	/* DW_TAG_lexical_block, with children */
+      0, 0, 0
+    };
+  static const unsigned char unit4[] = { 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 4 };
+  static const unsigned char self_abbrev[] =
+    {
+      1, 0x11, 1,	/* DW_TAG_compile_unit, with children */
+      0x11, 0x01,	/* DW_AT_low_pc, DW_FORM_addr */
+      0x12, 0x06,	/* DW_AT_high_pc, DW_FORM_data4 */
+      0x10, 0x17,	/* DW_AT_stmt_list, DW_FORM_sec_offset */
+      0, 0,
+      2, 0x2e, 0,	/* DW_TAG_subprogram, no children */
+      0x31, 0x13,	/* DW_AT_abstract_origin, DW_FORM_ref4 */
+      0x11, 0x01,	/* DW_AT_low_pc, DW_FORM_addr */
+      0x12, 0x06,	/* DW_AT_high_pc, DW_FORM_data4 */
+      0, 0, 0
+    };
+  static const unsigned char self_die[] =
+    {
+      1, 0, 0x10, 0, 0, 0x20, 0, 0, 0, 0, 0, 0, 0,
+      2, 24, 0, 0, 0, 0, 0x10, 0, 0, 0x20, 0, 0, 0,	/* at offset 24 */
+      0
+    };
+  const size_t nested_len = 100000;
+  struct section info;
+  struct section line;
+  struct dwarf_sections sections;
+  unsigned char *nested;
+
+  nested = (unsigned char *) malloc (nested_len);
+  assert (nested != NULL);
+  memset (nested, 1, nested_len);
+  memcpy (nested, unit4, sizeof unit4);
+  set_u32 (nested, nested_len - 4);
+  memset (&sections, 0, sizeof sections);
+  sections.data[DEBUG_INFO] = nested;
+  sections.size[DEBUG_INFO] = nested_len;
+  sections.data[DEBUG_ABBREV] = block_abbrev;
+  sections.size[DEBUG_ABBREV] = sizeof block_abbrev;
+  test5 ("deeply nested entries", &sections, 1);
+  free (nested);
+
+  build_line_test (4, "/build", &info, &line);
+  memset (&info, 0, sizeof info);
+  add_bytes (&info, unit4, sizeof unit4);
+  add_bytes (&info, self_die, sizeof self_die);
+  set_u32 (info.buf, info.len - 4);
+  memset (&sections, 0, sizeof sections);
+  sections.data[DEBUG_INFO] = info.buf;
+  sections.size[DEBUG_INFO] = info.len;
+  sections.data[DEBUG_ABBREV] = self_abbrev;
+  sections.size[DEBUG_ABBREV] = sizeof self_abbrev;
+  sections.data[DEBUG_LINE] = line.buf;
+  sections.size[DEBUG_LINE] = line.len;
+  test5 ("reference to itself", &sections, 1);
+}
+
 int
 main (int argc ATTRIBUTE_UNUSED, char **argv)
 {
@@ -575,6 +639,7 @@ main (int argc ATTRIBUTE_UNUSED, char **argv)
     }
   test_corrupt_lines ();
   test_corrupt_offsets ();
+  test_corrupt_nesting ();
 
   exit (failures ? EXIT_FAILURE : EXIT_SUCCESS);
 }

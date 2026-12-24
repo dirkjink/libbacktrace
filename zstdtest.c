@@ -254,6 +254,64 @@ static const struct zstd_test tests[] =
   },
 };
 
+/* Corrupt data, found by fuzzing.  UNCOMPRESSED_LEN is the size of the output
+   buffer.  */
+
+static const struct zstd_test corrupt_tests[] =
+{
+  {
+    "missing bits",
+    NULL,
+    61,
+    "\x28\xb5\x2f\xfd\x00\xee\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    "\x00\x00\x00\x00\xcd\x01\x00\x22\x02\x04\x04\x00\x00\xff\xff\xff"
+    "\xff\xff\xff\xf7\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"
+    "\xff\xff\xff\x67\x72\x00\xa9\x00\x9f\xe7\x68\xd1\xd1\xd1\xd1\xd1"
+    "\xd1\xd1\xd1\xd1\xd1\xa9\x33\xa9\x00\x9f\xe7\xa9\x33\x10\x54\x19",
+    192,
+  },
+  {
+    "bad sequence",
+    NULL,
+    195,
+    "\x28\xb5\x2f\xfd\x00\x68\xcd\x01\x00\xe4\x02\x74\x68\x65\x20\x71"
+    "\x75\x69\x63\x6b\x20\x62\x72\x6f\x77\x6e\x20\x66\x6f\x78\x20\x6a"
+    "\x75\x6d\x70\x73\x20\x6f\x56\x76\x65\x72\x20\x74\x68\x65\x20\x6c"
+    "\x61\x7a\x79\x20\x64\x6f\x67\x2c\x20\x0a\x02\x00\x9f\x08\xa9\x28"
+    "\x4c\x54\x19",
+    67,
+  },
+  {
+    "bad weights",
+    NULL,
+    195,
+    "\x28\xb5\x2f\xfd\x00\x68\xcd\x03\x00\xe4\x02\x1e\x0e\x3f\xc0\x25"
+    "\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4"
+    "\xa4\xa4\xa4\xa4\xa4\xa4\x30\xa4\xa4\xa4\xa4\xa4\xa4\x84\xa4\xa4"
+    "\xa4\xa4\xa4\xa4\xa4\x24\xa4\x31\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4"
+    "\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4\xa4"
+    "\x68\x02\xfd\x2f\x28\xb5\x00\x68\x65\x08\x00\x04\x10\x00\x01\x9c"
+    "\x02\x6d\x04\x05\x06\x07\xf8\xf6\xf5\xf4\x3c\xa4\xa4\xa4\xa4\xa4"
+    "\xa4\xa4\x6e\x00\x00\x7e\x68\x65\x20\x71\x75\x69\x90\x63\x78\x20"
+    "\x6a\x75\x6d",
+    131,
+  },
+  {
+    "no sequence count",
+    NULL,
+    16,
+    "\x28\xb5\x2f\xfd\x00\xa3\x14\x00\x00\x29\xed",
+    11,
+  },
+};
+
 /* Uncompress TEST from a buffer that is OFFSET bytes away from an aligned one:
    the decoder reads aligned words.  */
 
@@ -308,6 +366,63 @@ test_sample (struct backtrace_state *state, const struct zstd_test *test,
 
   free (compressed);
   free (uncompressed);
+}
+
+/* Error callback for corrupt data.  */
+
+static void
+error_callback_corrupt (void *vdata ATTRIBUTE_UNUSED,
+			const char *msg ATTRIBUTE_UNUSED,
+			int errnum ATTRIBUTE_UNUSED)
+{
+}
+
+/* Corrupt data must be rejected, without a crash or an endless loop.  The
+   buffers have the exact size, so that memory checkers notice an access
+   outside of them.  The decoder reads aligned words, so that the effect may
+   depend on the alignment.  */
+
+static void
+test_corrupt (struct backtrace_state *state)
+{
+  size_t i;
+  size_t offset;
+
+  for (i = 0; i < sizeof corrupt_tests / sizeof corrupt_tests[0]; ++i)
+    for (offset = 0; offset < 4; ++offset)
+      {
+	const struct zstd_test *test;
+	unsigned char *compressed;
+	unsigned char *uncompressed;
+
+	test = &corrupt_tests[i];
+	compressed = (unsigned char *) malloc (offset + test->compressed_len);
+	uncompressed = (unsigned char *) malloc (test->uncompressed_len);
+	if (compressed == NULL || uncompressed == NULL)
+	  {
+	    perror ("malloc");
+	    ++failures;
+	  }
+	else
+	  {
+	    memcpy (compressed + offset, test->compressed,
+		    test->compressed_len);
+	    if (backtrace_uncompress_zstd (state, compressed + offset,
+					   test->compressed_len,
+					   error_callback_corrupt, NULL,
+					   uncompressed,
+					   test->uncompressed_len))
+	      {
+		fprintf (stderr, "FAIL: corrupt %s at offset %zu: not rejected\n",
+			 test->name, offset);
+		++failures;
+	      }
+	    else
+	      printf ("PASS: corrupt %s at offset %zu\n", test->name, offset);
+	  }
+	free (compressed);
+	free (uncompressed);
+      }
 }
 
 /* Test the hand coded samples.  */
@@ -613,6 +728,7 @@ main (int argc ATTRIBUTE_UNUSED, char **argv)
 				  error_callback_create, NULL);
 
   test_samples (state);
+  test_corrupt (state);
   test_large (state);
 
   exit (failures != 0 ? EXIT_FAILURE : EXIT_SUCCESS);

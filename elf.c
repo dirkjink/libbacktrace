@@ -1327,6 +1327,34 @@ elf_fetch_bits_backward (const unsigned char **ppin,
   return 1;
 }
 
+/* Read NEED bits, at most 16, from a bitstream that is read backward, as with
+   elf_fetch_bits_backward, and store them in *PRESULT.  Returns 1 on success,
+   0 if fewer bits are left, which happens only if the data is corrupt.
+   Always inline: a call for every value makes the decoder a tenth slower.  */
+
+static inline int elf_zstd_read_bits (const unsigned char **,
+				      const unsigned char *, uint64_t *,
+				      unsigned int *, unsigned int,
+				      uint32_t *)
+  __attribute__ ((always_inline));
+
+static inline int
+elf_zstd_read_bits (const unsigned char **ppin, const unsigned char *pinend,
+		    uint64_t *pval, unsigned int *pbits, unsigned int need,
+		    uint32_t *presult)
+{
+  if (!elf_fetch_bits_backward (ppin, pinend, pval, pbits))
+    return 0;
+  if (unlikely (*pbits < need))
+    {
+      elf_uncompress_failed ();
+      return 0;
+    }
+  *pbits -= need;
+  *presult = (*pval >> *pbits) & ((1U << need) - 1);
+  return 1;
+}
+
 /* Initialize backward fetching when the bitstream starts with a 1 bit in the
    last byte in memory (which is the first one that we read).  This is used by
    zstd decompression.  Returns 1 on success, 0 on error.  */
@@ -1342,6 +1370,12 @@ elf_fetch_backward_init (const unsigned char **ppin,
   unsigned int bits;
 
   pin = *ppin;
+  if (unlikely (pin < pinend))
+    {
+      /* The stream is empty.  */
+      elf_uncompress_failed ();
+      return 0;
+    }
   stream_start = (unsigned int)*pin;
   if (unlikely (stream_start == 0))
     {
@@ -3610,10 +3644,11 @@ elf_zstd_read_huff (const unsigned char **ppin, const unsigned char *pinend,
       if (!elf_fetch_backward_init (&pback, pfse, &val, &bits))
 	return 0;
 
-      bits -= fse_table_bits;
-      state1 = (val >> bits) & ((1U << fse_table_bits) - 1);
-      bits -= fse_table_bits;
-      state2 = (val >> bits) & ((1U << fse_table_bits) - 1);
+      if (!elf_zstd_read_bits (&pback, pfse, &val, &bits, fse_table_bits,
+			       &state1)
+	  || !elf_zstd_read_bits (&pback, pfse, &val, &bits, fse_table_bits,
+				  &state2))
+	return 0;
 
       /* There are two independent FSE streams, tracked by STATE1 and STATE2.
 	 We decode them alternately.  */
@@ -3622,7 +3657,7 @@ elf_zstd_read_huff (const unsigned char **ppin, const unsigned char *pinend,
       while (1)
 	{
 	  struct elf_zstd_fse_entry *pt;
-	  uint64_t v;
+	  uint32_t v;
 
 	  pt = &fse_table[state1];
 
@@ -3641,14 +3676,9 @@ elf_zstd_read_huff (const unsigned char **ppin, const unsigned char *pinend,
 
 	  if (unlikely (pt->bits == 0))
 	    v = 0;
-	  else
-	    {
-	      if (!elf_fetch_bits_backward (&pback, pfse, &val, &bits))
-		return 0;
-
-	      bits -= pt->bits;
-	      v = (val >> bits) & (((uint64_t)1 << pt->bits) - 1);
-	    }
+	  else if (!elf_zstd_read_bits (&pback, pfse, &val, &bits, pt->bits,
+					&v))
+	    return 0;
 
 	  state1 = pt->base + v;
 
@@ -3678,14 +3708,9 @@ elf_zstd_read_huff (const unsigned char **ppin, const unsigned char *pinend,
 
 	  if (unlikely (pt->bits == 0))
 	    v = 0;
-	  else
-	    {
-	      if (!elf_fetch_bits_backward (&pback, pfse, &val, &bits))
-		return 0;
-
-	      bits -= pt->bits;
-	      v = (val >> bits) & (((uint64_t)1 << pt->bits) - 1);
-	    }
+	  else if (!elf_zstd_read_bits (&pback, pfse, &val, &bits, pt->bits,
+					&v))
+	    return 0;
 
 	  state2 = pt->base + v;
 
@@ -4157,6 +4182,14 @@ elf_zstd_read_literals (const unsigned char **ppin,
     uint32_t i;
     uint32_t limit;
 
+    /* Four streams have at least 6 bytes; with less, the size of the fourth
+       stream computed below would be negative.  */
+    if (unlikely (regenerated_size < 6))
+      {
+	elf_uncompress_failed ();
+	return 0;
+      }
+
     /* Read jump table.  */
     if (unlikely (pin + 5 >= pinend))
       {
@@ -4223,6 +4256,11 @@ elf_zstd_read_literals (const unsigned char **ppin,
 	  return 0;
 	if (!elf_fetch_bits_backward (&pback4, pbackend4, &val4, &bits4))
 	  return 0;
+
+	/* At the end of a stream, let the loop below check every step.  */
+	if (unlikely (bits1 <= 11 || bits2 <= 11 || bits3 <= 11
+		      || bits4 <= 11))
+	  break;
 
 	/* We can't subtract more than 11 bits at a time.  */
 
@@ -4717,6 +4755,11 @@ elf_zstd_decompress_frame (const unsigned char **ppin,
 	    plit = plitstack;
 	    literal_count = poutend - plit;
 
+	    if (unlikely (pin >= pblockend))
+	      {
+		elf_uncompress_failed ();
+		return 0;
+	      }
 	    seq_hdr = *pin;
 	    pin++;
 	    if (seq_hdr < 128)
@@ -4791,21 +4834,16 @@ elf_zstd_decompress_frame (const unsigned char **ppin,
 		if (!elf_fetch_backward_init (&pback, pin, &val, &bits))
 		  return 0;
 
-		bits -= literal_decode.table_bits;
-		literal_state = ((val >> bits)
-				 & ((1U << literal_decode.table_bits) - 1));
-
-		if (!elf_fetch_bits_backward (&pback, pin, &val, &bits))
+		if (!elf_zstd_read_bits (&pback, pin, &val, &bits,
+					 literal_decode.table_bits,
+					 &literal_state)
+		    || !elf_zstd_read_bits (&pback, pin, &val, &bits,
+					    offset_decode.table_bits,
+					    &offset_state)
+		    || !elf_zstd_read_bits (&pback, pin, &val, &bits,
+					    match_decode.table_bits,
+					    &match_state))
 		  return 0;
-		bits -= offset_decode.table_bits;
-		offset_state = ((val >> bits)
-				& ((1U << offset_decode.table_bits) - 1));
-
-		if (!elf_fetch_bits_backward (&pback, pin, &val, &bits))
-		  return 0;
-		bits -= match_decode.table_bits;
-		match_state = ((val >> bits)
-			       & ((1U << match_decode.table_bits) - 1));
 	      }
 
 	    seq = 0;
@@ -4874,19 +4912,19 @@ elf_zstd_decompress_frame (const unsigned char **ppin,
 		add = 0;
 		if (unlikely (need > 16))
 		  {
-		    if (!elf_fetch_bits_backward (&pback, pin, &val, &bits))
+		    if (!elf_zstd_read_bits (&pback, pin, &val, &bits, 16, &add))
 		      return 0;
-		    bits -= 16;
-		    add = (val >> bits) & ((1U << 16) - 1);
 		    need -= 16;
 		    add <<= need;
 		  }
 		if (need > 0)
 		  {
-		    if (!elf_fetch_bits_backward (&pback, pin, &val, &bits))
+		    uint32_t low;
+
+		    if (!elf_zstd_read_bits (&pback, pin, &val, &bits, need,
+					     &low))
 		      return 0;
-		    bits -= need;
-		    add += (val >> bits) & ((1U << need) - 1);
+		    add += low;
 		  }
 
 		offset = offset_baseline + add;
@@ -4898,13 +4936,10 @@ elf_zstd_decompress_frame (const unsigned char **ppin,
 		match_base = pt->base;
 
 		add = 0;
-		if (need > 0)
-		  {
-		    if (!elf_fetch_bits_backward (&pback, pin, &val, &bits))
-		      return 0;
-		    bits -= need;
-		    add = (val >> bits) & ((1U << need) - 1);
-		  }
+		if (need > 0
+		    && !elf_zstd_read_bits (&pback, pin, &val, &bits, need,
+					    &add))
+		  return 0;
 
 		match = match_baseline + add;
 
@@ -4915,13 +4950,10 @@ elf_zstd_decompress_frame (const unsigned char **ppin,
 		literal_base = pt->base;
 
 		add = 0;
-		if (need > 0)
-		  {
-		    if (!elf_fetch_bits_backward (&pback, pin, &val, &bits))
-		      return 0;
-		    bits -= need;
-		    add = (val >> bits) & ((1U << need) - 1);
-		  }
+		if (need > 0
+		    && !elf_zstd_read_bits (&pback, pin, &val, &bits, need,
+					    &add))
+		  return 0;
 
 		literal = literal_baseline + add;
 
@@ -4968,31 +5000,19 @@ elf_zstd_decompress_frame (const unsigned char **ppin,
 
 		    /* Update the three states.  */
 
-		    if (!elf_fetch_bits_backward (&pback, pin, &val, &bits))
+		    if (!elf_zstd_read_bits (&pback, pin, &val, &bits,
+					     literal_bits, &v))
 		      return 0;
-
-		    need = literal_bits;
-		    bits -= need;
-		    v = (val >> bits) & (((uint32_t)1 << need) - 1);
-
 		    literal_state = literal_base + v;
 
-		    if (!elf_fetch_bits_backward (&pback, pin, &val, &bits))
+		    if (!elf_zstd_read_bits (&pback, pin, &val, &bits,
+					     match_bits, &v))
 		      return 0;
-
-		    need = match_bits;
-		    bits -= need;
-		    v = (val >> bits) & (((uint32_t)1 << need) - 1);
-
 		    match_state = match_base + v;
 
-		    if (!elf_fetch_bits_backward (&pback, pin, &val, &bits))
+		    if (!elf_zstd_read_bits (&pback, pin, &val, &bits,
+					     offset_bits, &v))
 		      return 0;
-
-		    need = offset_bits;
-		    bits -= need;
-		    v = (val >> bits) & (((uint32_t)1 << need) - 1);
-
 		    offset_state = offset_base + v;
 		  }
 
@@ -5051,6 +5071,12 @@ elf_zstd_decompress_frame (const unsigned char **ppin,
 			uint32_t move;
 
 			move = plit - pout;
+			if (unlikely (move == 0))
+			  {
+			    /* No room is left for the match.  */
+			    elf_uncompress_failed ();
+			    return 0;
+			  }
 			while (literal > move)
 			  {
 			    memcpy (pout, plit, move);
@@ -5069,13 +5095,19 @@ elf_zstd_decompress_frame (const unsigned char **ppin,
 		  {
 		    /* Copy MATCH bytes from the decoded output at OFFSET.  */
 
-		    if (unlikely ((size_t)(poutend - pout) < match))
+		    /* The literals that are left come after the match, and are
+		       stored at the end of the output: a match that reaches
+		       them is too long.  */
+		    if (unlikely ((size_t)(plit - pout) < match))
 		      {
 			elf_uncompress_failed ();
 			return 0;
 		      }
 
-		    if (unlikely ((size_t)(pout - poutstart) < offset))
+		    /* An offset of 0 is invalid, and would copy nothing
+		       forever.  */
+		    if (unlikely (offset == 0
+				  || (size_t)(pout - poutstart) < offset))
 		      {
 			elf_uncompress_failed ();
 			return 0;

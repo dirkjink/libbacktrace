@@ -6914,6 +6914,11 @@ elf_add (struct backtrace_state *state, const char *filename, int descriptor,
     goto fail;
   names_view_valid = 1;
   names = (const char *) names_view.view.data;
+  if (shstr_size > 0 && names[shstr_size - 1] != '\0')
+    {
+      error_callback (data, "ELF section names are not terminated", 0);
+      goto fail;
+    }
 
   symtab_shndx = 0;
   dynsym_shndx = 0;
@@ -7125,6 +7130,13 @@ elf_add (struct backtrace_state *state, const char *filename, int descriptor,
 			 error_callback, data, &strtab_view))
 	goto fail;
       strtab_view_valid = 1;
+      if (strtab_shdr->sh_size > 0
+	  && (((const char *) strtab_view.view.data)[strtab_shdr->sh_size - 1]
+	      != '\0'))
+	{
+	  error_callback (data, "ELF symbol names are not terminated", 0);
+	  goto fail;
+	}
 
       sdata = ((struct elf_syminfo_data *)
 	       backtrace_alloc (state, sizeof *sdata, error_callback, data));

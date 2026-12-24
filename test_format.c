@@ -379,6 +379,13 @@ elf_end (struct elf_builder *elf)
   put_bytes (&elf->file, elf->headers.data, elf->headers.size);
 }
 
+/* The offset of the header of section INDEX in the file.  */
+
+static size_t
+elf_header (const struct elf_builder *elf, unsigned int index)
+{
+  return elf->file.size - (elf->count - index) * SHDR_SIZE;
+}
 
 static void
 elf_symbol (struct image *symbols, unsigned int name, uint64_t value)
@@ -481,6 +488,23 @@ test_debuglink (void)
     }
 }
 
+/* String tables that have no zero byte at the end.  */
+
+static void
+test_unterminated_names (void)
+{
+  static struct elf_builder elf;
+
+  elf_symbol_file (&elf);
+  set (&elf.file, elf_header (&elf, 4) + SH_SIZE, elf.names.size - 1, WORD);
+  expect_error ("section names without an end", &elf.file, TEXT + 0x18, 0,
+		"section names are not terminated");
+  elf_symbol_file (&elf);
+  set (&elf.file, elf_header (&elf, 3) + SH_SIZE, 13, WORD);
+  expect_error ("symbol names without an end", &elf.file, TEXT + 0x18, 0,
+		"symbol names are not terminated");
+}
+
 static void
 test_files (void)
 {
@@ -492,6 +516,7 @@ test_files (void)
   elf.file.data[0] = 0;
   expect_error ("foreign file", &elf.file, TEXT + 0x18, 0, "not ELF");
   test_debuglink ();
+  test_unterminated_names ();
 }
 
 #endif /* defined (TEST_ELF) */

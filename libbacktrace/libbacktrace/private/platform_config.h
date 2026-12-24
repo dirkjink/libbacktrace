@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2012-2026 Free Software Foundation, Inc.
 // SPDX-FileCopyrightText: 2026 dirkjink
 //
 // SPDX-License-Identifier: BSD-3-Clause

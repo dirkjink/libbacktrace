@@ -63,6 +63,9 @@ branch and for pull requests:
 The unmodified upstream code has these known failures too, and more on macOS and Windows. The workflow lists them; any other failure makes it fail, and so
 does a known failure that no longer occurs. A fix for one of them therefore also removes its entry.
 
+GitHub often has no free macOS runner and cancels that job. The run can then still succeed, but it shows the warning
+"macOS was not tested". Before relying on macOS results, check that the macOS job has really run.
+
 ## Syncing with upstream
 
 First bring `upstream-master` up to date with upstream, then merge it into this branch:

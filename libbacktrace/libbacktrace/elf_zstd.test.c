@@ -9,6 +9,7 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,6 +72,32 @@ static void error_callback_compress(void *vdata ATTRIBUTE_UNUSED,
 }
 
 static const struct zstd_test tests[] = {
+    {
+        // Its Huffman weights are a stream of two bytes, shorter than the four
+        // bytes that the decoder reads at once.
+        "short weights",
+        "3203003300031321032033100233203032023000000133000010330303033012"
+        "0300002120000030033030303303202300200302320001330202023033333300"
+        "0300011202013001103003000312000233330231022310330010333033300103"
+        "3030300030202030033003233023332300000002130302220102230302320312"
+        "2310330330200020033220232120310030301013323303213120233032332030"
+        "0200231000330133010333010303230333032002220223022033100112200233"
+        "0020302320203102000220003312330123300133333330012000312303000030"
+        "3302201002223303322020000303333133302230303313030002300330032203"
+        "0320000031003030313203032330000031033201023003003",
+        0,
+        "\x28\xb5\x2f\xfd\x60\x31\x01\xa5\x04\x00\x16\x23\x24\x06\xf0\x19"
+        "\x03\x52\x7a\x0c\x20\x00\x21\x00\x23\x00\x61\x06\x78\xaf\xaa\x65"
+        "\x66\xe1\x29\x3b\x97\x69\x6d\xeb\x7e\x90\x6f\xb0\xb6\x15\x5f\xf8"
+        "\xcb\xb4\xa9\x8c\x9a\x22\xa1\xd7\x4d\x01\x48\x99\xd4\x79\xd6\x8a"
+        "\x12\x34\x65\x4b\x62\x92\x0d\xf9\x97\x2a\x2b\x5d\x37\xb3\xb7\x15"
+        "\x57\xab\xb8\xa2\x24\xca\xaa\x3c\xe8\x5d\xe0\xe1\x0a\x56\x50\x4f"
+        "\x9e\x68\xa6\x6c\xae\x9c\x00\xa3\x26\x4b\x26\x39\xad\x96\x16\xab"
+        "\x58\x58\x47\x39\x37\x95\x56\x06\x21\xad\x14\x62\x1b\x4d\xdd\x25"
+        "\xa6\xa2\x5f\x69\x13\xda\x46\x3f\x6d\xd2\x75\x79\x43\x6d\xc9\x0a"
+        "\x55\xfb\x4c\x6a\x25\x19\x93\xb5\x6f\x41\x0f\xae\xaa\x00",
+        158,
+    },
     {
         "empty",
         "",
@@ -198,53 +225,67 @@ static const struct zstd_test tests[] = {
     },
 };
 
+// Uncompress TEST from a buffer that is OFFSET bytes away from an aligned one:
+// the decoder reads aligned words.
+
+static void test_sample(struct backtrace_state *state,
+                        const struct zstd_test *test, size_t offset) {
+  unsigned char *compressed;
+  unsigned char *uncompressed;
+  size_t uncompressed_len;
+  size_t j;
+
+  uncompressed_len = test->uncompressed_len;
+  if (uncompressed_len == 0) {
+    uncompressed_len = strlen(test->uncompressed);
+  }
+
+  compressed = (unsigned char *)malloc(offset + test->compressed_len);
+  uncompressed = (unsigned char *)malloc(uncompressed_len + 1);
+  if (compressed == NULL || uncompressed == NULL) {
+    perror("malloc");
+    fprintf(stderr, "test %s: uncompress failed\n", test->name);
+    ++failures;
+    free(compressed);
+    free(uncompressed);
+    return;
+  }
+  memcpy(compressed + offset, test->compressed, test->compressed_len);
+
+  if (!backtrace_uncompress_zstd(state, compressed + offset,
+                                 test->compressed_len, error_callback_compress,
+                                 NULL, uncompressed, uncompressed_len)) {
+    fprintf(stderr, "FAIL: test %s at offset %zu: uncompress failed\n",
+            test->name, offset);
+    ++failures;
+  } else if (memcmp(test->uncompressed, uncompressed, uncompressed_len) != 0) {
+    fprintf(stderr, "FAIL: test %s at offset %zu: uncompressed data mismatch\n",
+            test->name, offset);
+    for (j = 0; j < uncompressed_len; ++j) {
+      if ((unsigned char)test->uncompressed[j] != uncompressed[j]) {
+        fprintf(stderr, "  %zu: got %#x want %#x\n", j, uncompressed[j],
+                test->uncompressed[j]);
+      }
+    }
+    ++failures;
+  } else {
+    printf("PASS: uncompress %s at offset %zu\n", test->name, offset);
+  }
+
+  free(compressed);
+  free(uncompressed);
+}
+
 // Test the hand coded samples.
 
 static void test_samples(struct backtrace_state *state) {
   size_t i;
+  size_t offset;
 
   for (i = 0; i < sizeof tests / sizeof tests[0]; ++i) {
-    unsigned char *uncompressed;
-    size_t uncompressed_len;
-
-    uncompressed_len = tests[i].uncompressed_len;
-    if (uncompressed_len == 0) {
-      uncompressed_len = strlen(tests[i].uncompressed);
+    for (offset = 0; offset < sizeof(uint32_t); ++offset) {
+      test_sample(state, &tests[i], offset);
     }
-
-    uncompressed = (unsigned char *)malloc(uncompressed_len);
-    if (uncompressed == NULL) {
-      perror("malloc");
-      fprintf(stderr, "test %s: uncompress failed\n", tests[i].name);
-      ++failures;
-      continue;
-    }
-
-    if (!backtrace_uncompress_zstd(
-            state, ((const unsigned char *)tests[i].compressed),
-            tests[i].compressed_len, error_callback_compress, NULL,
-            uncompressed, uncompressed_len)) {
-      fprintf(stderr, "FAIL: test %s: uncompress failed\n", tests[i].name);
-      ++failures;
-    } else {
-      if (memcmp(tests[i].uncompressed, uncompressed, uncompressed_len) != 0) {
-        size_t j;
-
-        fprintf(stderr, "FAIL: test %s: uncompressed data mismatch\n",
-                tests[i].name);
-        for (j = 0; j < uncompressed_len; ++j) {
-          if ((unsigned char)tests[i].uncompressed[j] != uncompressed[j]) {
-            fprintf(stderr, "  %zu: got %#x want %#x\n", j, uncompressed[j],
-                    tests[i].uncompressed[j]);
-          }
-        }
-        ++failures;
-      } else {
-        printf("PASS: uncompress %s\n", tests[i].name);
-      }
-    }
-
-    free(uncompressed);
   }
 }
 

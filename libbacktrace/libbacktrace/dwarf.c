@@ -702,6 +702,16 @@ struct dwarf_data {
   struct function_vector fvec;
 };
 
+// Limits for corrupt data, which may refer to itself or be nested as deeply as
+// it has bytes; following it would use up the stack.  Compilers stay far below
+// both.
+
+// How deeply the entries of a unit may be nested.
+#define DWARF_MAX_DEPTH 1024
+
+// How many references to other entries are followed to find one name.
+#define DWARF_MAX_REFERENCES 64
+
 // Report an error for a DWARF buffer.
 
 static void dwarf_buf_error(struct dwarf_buf *buf, const char *msg,
@@ -958,19 +968,6 @@ static int64_t read_sleb128(struct dwarf_buf *buf) {
   return (int64_t)val;
 }
 
-// Return the length of an LEB128 number.
-
-static size_t leb128_len(const unsigned char *p) {
-  size_t ret;
-
-  ret = 1;
-  while ((*p & 0x80) != 0) {
-    ++p;
-    ++ret;
-  }
-  return ret;
-}
-
 // Read initial_length from BUF and advance the appropriate number of bytes.
 
 static uint64_t read_initial_length(struct dwarf_buf *buf, int *is_dwarf64) {
@@ -1041,6 +1038,16 @@ static int read_attribute(enum dwarf_form form, uint64_t implicit_val,
   // occur because the different fields are set and used
   // conditionally.
   memset(val, 0, sizeof *val);
+
+  // The form may be in the data.  A loop, because a corrupt file may chain as
+  // many of them as it has bytes.
+  while (form == DW_FORM_indirect) {
+    form = (enum dwarf_form)read_uleb128(buf);
+    if (form == DW_FORM_implicit_const) {
+      dwarf_buf_error(buf, "DW_FORM_indirect to DW_FORM_implicit_const", 0);
+      return 0;
+    }
+  }
 
   switch (form) {
     case DW_FORM_addr:
@@ -1147,17 +1154,6 @@ static int read_attribute(enum dwarf_form form, uint64_t implicit_val,
       val->encoding = ATTR_VAL_REF_UNIT;
       val->u.uint = read_uleb128(buf);
       return 1;
-    case DW_FORM_indirect: {
-      uint64_t form;
-
-      form = read_uleb128(buf);
-      if (form == DW_FORM_implicit_const) {
-        dwarf_buf_error(buf, "DW_FORM_indirect to DW_FORM_implicit_const", 0);
-        return 0;
-      }
-      return read_attribute((enum dwarf_form)form, 0, buf, is_dwarf64, version,
-                            addrsize, dwarf_sections, altlink, val);
-    }
     case DW_FORM_sec_offset:
       val->encoding = ATTR_VAL_REF_SECTION;
       val->u.uint = read_offset(buf, is_dwarf64);
@@ -1297,6 +1293,22 @@ static int read_attribute(enum dwarf_form form, uint64_t implicit_val,
   }
 }
 
+// Set *OFFSET to the offset of the entry INDEX in a table of entries of
+// ENTRY_SIZE bytes that starts at BASE in a section of SECTION_SIZE bytes.
+// Returns 1 on success, 0 if the entry is not inside the section.  The values
+// come from the file, so that the sum may overflow.
+
+static int table_entry_offset(uint64_t index, unsigned int entry_size,
+                              uint64_t base, size_t section_size,
+                              uint64_t *offset) {
+  if (entry_size == 0 || base > section_size ||
+      index >= (section_size - base) / entry_size) {
+    return 0;
+  }
+  *offset = base + (index * entry_size);
+  return 1;
+}
+
 // If we can determine the value of a string attribute, set *STRING to
 // point to the string.  Return 1 on success, 0 on error.  If we don't
 // know the value, we consider that a success, and we don't change
@@ -1317,9 +1329,9 @@ static int resolve_string(const struct dwarf_sections *dwarf_sections,
       uint64_t offset;
       struct dwarf_buf offset_buf;
 
-      offset = val->u.uint * (is_dwarf64 ? 8 : 4) + str_offsets_base;
-      if (offset + (is_dwarf64 ? 8 : 4) >
-          dwarf_sections->size[DEBUG_STR_OFFSETS]) {
+      if (!table_entry_offset(val->u.uint, is_dwarf64 ? 8 : 4, str_offsets_base,
+                              dwarf_sections->size[DEBUG_STR_OFFSETS],
+                              &offset)) {
         error_callback(data, "DW_FORM_strx value out of range", 0);
         return 0;
       }
@@ -1358,8 +1370,8 @@ static int resolve_addr_index(const struct dwarf_sections *dwarf_sections,
   uint64_t offset;
   struct dwarf_buf addr_buf;
 
-  offset = addr_index * (uint64_t)addrsize + addr_base;
-  if (offset + (uint64_t)addrsize > dwarf_sections->size[DEBUG_ADDR]) {
+  if (!table_entry_offset(addr_index, (unsigned int)addrsize, addr_base,
+                          dwarf_sections->size[DEBUG_ADDR], &offset)) {
     error_callback(data, "DW_FORM_addrx value out of range", 0);
     return 0;
   }
@@ -2070,11 +2082,14 @@ static const struct abbrev *lookup_abbrev(
     return &abbrevs->abbrevs[code - 1];
   }
 
-  // Otherwise we have to search.
+  // Otherwise we have to search.  bsearch must not get a null pointer, not
+  // even for no elements.
   memset(&key, 0, sizeof key);
   key.code = code;
-  p = bsearch(&key, abbrevs->abbrevs, abbrevs->num_abbrevs,
-              sizeof(struct abbrev), abbrev_compare);
+  p = abbrevs->num_abbrevs == 0
+          ? NULL
+          : bsearch(&key, abbrevs->abbrevs, abbrevs->num_abbrevs,
+                    sizeof(struct abbrev), abbrev_compare);
   if (p == NULL) {
     error_callback(data, "invalid abbreviation code", 0);
     return NULL;
@@ -2277,8 +2292,11 @@ static int add_ranges_from_rnglists(
 
   if (!pcrange->ranges_is_index) {
     offset = pcrange->ranges;
-  } else {
-    offset = u->rnglists_base + pcrange->ranges * (u->is_dwarf64 ? 8 : 4);
+  } else if (!table_entry_offset(
+                 pcrange->ranges, u->is_dwarf64 ? 8 : 4, u->rnglists_base,
+                 dwarf_sections->size[DEBUG_RNGLISTS], &offset)) {
+    error_callback(data, "rnglists index out of range", 0);
+    return 0;
   }
   if (offset >= dwarf_sections->size[DEBUG_RNGLISTS]) {
     error_callback(data, "rnglists offset out of range", 0);
@@ -2475,7 +2493,12 @@ static int find_address_ranges(struct backtrace_state *state,
                                backtrace_error_callback error_callback,
                                void *data, struct unit *u,
                                struct unit_addrs_vector *addrs,
-                               enum dwarf_tag *unit_tag) {
+                               enum dwarf_tag *unit_tag, int depth) {
+  if (depth >= DWARF_MAX_DEPTH) {
+    dwarf_buf_error(unit_buf, "DWARF entries nested too deeply", 0);
+    return 0;
+  }
+
   while (unit_buf->left > 0) {
     uint64_t code;
     const struct abbrev *abbrev;
@@ -2614,7 +2637,7 @@ static int find_address_ranges(struct backtrace_state *state,
     if (abbrev->has_children) {
       if (!find_address_ranges(state, base_address, unit_buf, dwarf_sections,
                                is_bigendian, altlink, error_callback, data, u,
-                               addrs, NULL)) {
+                               addrs, NULL, depth + 1)) {
         return 0;
       }
     }
@@ -2780,7 +2803,7 @@ static int build_address_map(struct backtrace_state *state,
 
     if (!find_address_ranges(state, base_address, &unit_buf, dwarf_sections,
                              is_bigendian, altlink, error_callback, data, u,
-                             addrs, &unit_tag)) {
+                             addrs, &unit_tag, 0)) {
       goto fail;
     }
 
@@ -2920,16 +2943,16 @@ static const char *add_comp_dir(struct backtrace_state *state, struct unit *u,
 
 static int read_v2_paths(struct backtrace_state *state, struct unit *u,
                          struct dwarf_buf *hdr_buf, struct line_header *hdr) {
-  const unsigned char *p;
-  const unsigned char *pend;
+  struct dwarf_buf count_buf;
   size_t i;
 
   // Count the number of directory entries.
   hdr->dirs_count = 0;
-  p = hdr_buf->buf;
-  pend = p + hdr_buf->left;
-  while (p < pend && *p != '\0') {
-    p += strnlen((const char *)p, (size_t)(pend - p)) + 1;
+  count_buf = *hdr_buf;
+  while (count_buf.left > 0 && *count_buf.buf != '\0') {
+    if (read_string(&count_buf) == NULL) {
+      return 0;
+    }
     ++hdr->dirs_count;
   }
 
@@ -2946,11 +2969,7 @@ static int read_v2_paths(struct backtrace_state *state, struct unit *u,
 
   hdr->dirs[0] = u->comp_dir;
   i = 1;
-  while (*hdr_buf->buf != '\0') {
-    if (hdr_buf->reported_underflow) {
-      return 0;
-    }
-
+  while (hdr_buf->left > 0 && *hdr_buf->buf != '\0') {
     hdr->dirs[i] = read_string(hdr_buf);
     if (hdr->dirs[i] != NULL) {
       hdr->dirs[i] = add_comp_dir(state, u, hdr->dirs[i],
@@ -2967,13 +2986,18 @@ static int read_v2_paths(struct backtrace_state *state, struct unit *u,
 
   // Count the number of file entries.
   hdr->filenames_count = 0;
-  p = hdr_buf->buf;
-  pend = p + hdr_buf->left;
-  while (p < pend && *p != '\0') {
-    p += strnlen((const char *)p, (size_t)(pend - p)) + 1;
-    p += leb128_len(p);
-    p += leb128_len(p);
-    p += leb128_len(p);
+  count_buf = *hdr_buf;
+  while (count_buf.left > 0 && *count_buf.buf != '\0') {
+    if (read_string(&count_buf) == NULL) {
+      return 0;
+    }
+    // The directory, the modification time and the size.
+    read_uleb128(&count_buf);
+    read_uleb128(&count_buf);
+    read_uleb128(&count_buf);
+    if (count_buf.reported_underflow) {
+      return 0;
+    }
     ++hdr->filenames_count;
   }
 
@@ -2989,13 +3013,9 @@ static int read_v2_paths(struct backtrace_state *state, struct unit *u,
   }
   hdr->filenames[0] = u->filename;
   i = 1;
-  while (*hdr_buf->buf != '\0') {
+  while (hdr_buf->left > 0 && *hdr_buf->buf != '\0') {
     const char *filename;
     uint64_t dir_index;
-
-    if (hdr_buf->reported_underflow) {
-      return 0;
-    }
 
     filename = read_string(hdr_buf);
     if (filename == NULL) {
@@ -3171,6 +3191,13 @@ static int read_line_header_format_entries(
     ret = 1;
     goto exit;
   }
+  if (paths_count > hdr_buf->left) {
+    // Every entry takes one byte at least.
+    dwarf_buf_error(hdr_buf, "too many entries in line number program header",
+                    0);
+    ret = 0;
+    goto exit;
+  }
 
   paths =
       ((const char **)backtrace_alloc(state, paths_count * sizeof(const char *),
@@ -3246,6 +3273,10 @@ static int read_line_header(struct backtrace_state *state,
     hdr->max_ops_per_insn = 1;
   } else {
     hdr->max_ops_per_insn = read_byte(&hdr_buf);
+    if (hdr->max_ops_per_insn == 0) {
+      // Not valid, but harmless when taken as the usual value.
+      hdr->max_ops_per_insn = 1;
+    }
   }
 
   // We don't care about default_is_stmt.
@@ -3253,6 +3284,11 @@ static int read_line_header(struct backtrace_state *state,
 
   hdr->line_base = read_sbyte(&hdr_buf);
   hdr->line_range = read_byte(&hdr_buf);
+  if (hdr->line_range == 0) {
+    dwarf_buf_error(&hdr_buf,
+                    "invalid line range in line number program header", 0);
+    return 0;
+  }
 
   hdr->opcode_base = read_byte(&hdr_buf);
   hdr->opcode_lengths = hdr_buf.buf;
@@ -3281,6 +3317,13 @@ static int read_line_header(struct backtrace_state *state,
   }
 
   return 1;
+}
+
+// Return LINENO + DELTA.  Both may come from a corrupt file, so that the sum
+// wraps around instead of overflowing.
+
+static int add_to_lineno(int lineno, int64_t delta) {
+  return (int)((unsigned int)lineno + (unsigned int)delta);
 }
 
 // Read the line program, adding line mappings to VEC.  Return 1 on
@@ -3321,7 +3364,8 @@ static int read_line_program(struct backtrace_state *state,
       address +=
           (hdr->min_insn_len * (op_index + advance) / hdr->max_ops_per_insn);
       op_index = (unsigned int)((op_index + advance) % hdr->max_ops_per_insn);
-      lineno += hdr->line_base + (int)(op % hdr->line_range);
+      lineno =
+          add_to_lineno(lineno, hdr->line_base + (int)(op % hdr->line_range));
       add_line(state, ddata, address, filename, lineno, (int)disc,
                line_buf->error_callback, line_buf->data, vec);
       disc = 0;
@@ -3373,6 +3417,11 @@ static int read_line_program(struct backtrace_state *state,
                               0);
               return 0;
             }
+            if (dir == NULL) {
+              // The unit has no compilation directory.
+              filename = f;
+              break;
+            }
             dir_len = strlen(dir);
             f_len = strlen(f);
             p = ((char *)backtrace_alloc(state, dir_len + f_len + 2,
@@ -3417,7 +3466,7 @@ static int read_line_program(struct backtrace_state *state,
               (unsigned int)((op_index + advance) % hdr->max_ops_per_insn);
         } break;
         case DW_LNS_advance_line:
-          lineno += (int)read_sleb128(line_buf);
+          lineno = add_to_lineno(lineno, read_sleb128(line_buf));
           break;
         case DW_LNS_set_file: {
           uint64_t fileno;
@@ -3509,6 +3558,9 @@ static int read_line_info(struct backtrace_state *state,
   line_buf.reported_underflow = 0;
 
   len = read_initial_length(&line_buf, &is_dwarf64);
+  if (!require(&line_buf, len)) {
+    goto fail;
+  }
   line_buf.left = len;
 
   if (!read_line_header(state, ddata, u, is_dwarf64, &line_buf, hdr)) {
@@ -3565,16 +3617,24 @@ fail:
 static const char *read_referenced_name(struct dwarf_data *ddata,
                                         struct unit *u, uint64_t offset,
                                         backtrace_error_callback error_callback,
-                                        void *data, int *decl_lineno);
+                                        void *data, int *decl_lineno,
+                                        int *references_left);
 
 // Read the name of a function from a DIE referenced by ATTR with VAL.
 // This sets *DECL_LINENO to the decl_line attribute of the DIE if
-// available.
+// available.  *REFERENCES_LEFT is the number of references that may still be
+// followed.
 
 static const char *read_referenced_name_from_attr(
     struct dwarf_data *ddata, struct unit *u, struct attr *attr,
     struct attr_val *val, backtrace_error_callback error_callback, void *data,
-    int *decl_lineno) {
+    int *decl_lineno, int *references_left) {
+  if (*references_left <= 0) {
+    error_callback(data, "too many abstract origins or specifications", 0);
+    return NULL;
+  }
+  --*references_left;
+
   switch (attr->name) {
     case DW_AT_abstract_origin:
     case DW_AT_specification:
@@ -3596,12 +3656,12 @@ static const char *read_referenced_name_from_attr(
 
     uint64_t offset = val->u.uint - unit->low_offset;
     return read_referenced_name(ddata, unit, offset, error_callback, data,
-                                decl_lineno);
+                                decl_lineno, references_left);
   }
 
   if (val->encoding == ATTR_VAL_UINT || val->encoding == ATTR_VAL_REF_UNIT) {
     return read_referenced_name(ddata, u, val->u.uint, error_callback, data,
-                                decl_lineno);
+                                decl_lineno, references_left);
   }
 
   if (val->encoding == ATTR_VAL_REF_ALT_INFO) {
@@ -3613,7 +3673,8 @@ static const char *read_referenced_name_from_attr(
 
     uint64_t offset = val->u.uint - alt_unit->low_offset;
     return read_referenced_name(ddata->altlink, alt_unit, offset,
-                                error_callback, data, decl_lineno);
+                                error_callback, data, decl_lineno,
+                                references_left);
   }
 
   return NULL;
@@ -3628,7 +3689,8 @@ static const char *read_referenced_name_from_attr(
 static const char *read_referenced_name(struct dwarf_data *ddata,
                                         struct unit *u, uint64_t offset,
                                         backtrace_error_callback error_callback,
-                                        void *data, int *decl_lineno) {
+                                        void *data, int *decl_lineno,
+                                        int *references_left) {
   struct dwarf_buf unit_buf;
   uint64_t code;
   const struct abbrev *abbrev;
@@ -3720,9 +3782,9 @@ static const char *read_referenced_name(struct dwarf_data *ddata,
         {
           const char *name;
 
-          name =
-              read_referenced_name_from_attr(ddata, u, &abbrev->attrs[i], &val,
-                                             error_callback, data, decl_lineno);
+          name = read_referenced_name_from_attr(ddata, u, &abbrev->attrs[i],
+                                                &val, error_callback, data,
+                                                decl_lineno, references_left);
           if (name != NULL) {
             ret = name;
           }
@@ -3799,7 +3861,12 @@ static int read_function_entry(struct backtrace_state *state,
                                const struct line_header *lhdr,
                                backtrace_error_callback error_callback,
                                void *data, struct function_vector *vec_function,
-                               struct function_vector *vec_inlined) {
+                               struct function_vector *vec_inlined, int depth) {
+  if (depth >= DWARF_MAX_DEPTH) {
+    dwarf_buf_error(unit_buf, "DWARF entries nested too deeply", 0);
+    return 0;
+  }
+
   while (unit_buf->left > 0) {
     uint64_t code;
     const struct abbrev *abbrev;
@@ -3909,10 +3976,12 @@ static int read_function_entry(struct backtrace_state *state,
             }
             {
               const char *name;
+              int references_left;
 
-              name = read_referenced_name_from_attr(ddata, u, &abbrev->attrs[i],
-                                                    &val, error_callback, data,
-                                                    &function->decl_lineno);
+              references_left = DWARF_MAX_REFERENCES;
+              name = read_referenced_name_from_attr(
+                  ddata, u, &abbrev->attrs[i], &val, error_callback, data,
+                  &function->decl_lineno, &references_left);
               if (name != NULL) {
                 function->name = name;
               }
@@ -3987,7 +4056,7 @@ static int read_function_entry(struct backtrace_state *state,
       if (!is_function) {
         if (!read_function_entry(state, ddata, u, base, unit_buf, lhdr,
                                  error_callback, data, vec_function,
-                                 vec_inlined)) {
+                                 vec_inlined, depth + 1)) {
           return 0;
         }
       } else {
@@ -3999,7 +4068,8 @@ static int read_function_entry(struct backtrace_state *state,
         memset(&fvec, 0, sizeof fvec);
 
         if (!read_function_entry(state, ddata, u, base, unit_buf, lhdr,
-                                 error_callback, data, vec_function, &fvec)) {
+                                 error_callback, data, vec_function, &fvec,
+                                 depth + 1)) {
           return 0;
         }
 
@@ -4073,7 +4143,7 @@ static void read_function_info(
 
   while (unit_buf.left > 0) {
     if (!read_function_entry(state, ddata, u, 0, &unit_buf, lhdr,
-                             error_callback, data, pfvec, pfvec)) {
+                             error_callback, data, pfvec, pfvec, 0)) {
       return;
     }
   }
@@ -4626,6 +4696,16 @@ static struct dwarf_data *build_dwarf_data(
   return fdata;
 }
 
+// Leave out what follows the last zero byte of the string section INDEX.
+// Every string that starts inside the section then ends inside it.
+
+static void end_strings_in_section(struct dwarf_sections *sections, int index) {
+  while (sections->size[index] > 0 &&
+         sections->data[index][sections->size[index] - 1] != 0) {
+    --sections->size[index];
+  }
+}
+
 // Build our data structures from the DWARF sections for a module.
 // Set FILELINE_FN and STATE->FILELINE_DATA.  Return 1 on success, 0
 // on failure.
@@ -4638,8 +4718,13 @@ int backtrace_dwarf_add(struct backtrace_state *state,
                         fileline *fileline_fn,
                         struct dwarf_data **fileline_entry) {
   struct dwarf_data *fdata;
+  struct dwarf_sections sections;
 
-  fdata = build_dwarf_data(state, base_address, dwarf_sections, is_bigendian,
+  sections = *dwarf_sections;
+  end_strings_in_section(&sections, DEBUG_STR);
+  end_strings_in_section(&sections, DEBUG_LINE_STR);
+
+  fdata = build_dwarf_data(state, base_address, &sections, is_bigendian,
                            fileline_altlink, error_callback, data);
   if (fdata == NULL) {
     return 0;

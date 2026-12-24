@@ -1062,6 +1062,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   sects_view_valid = 0;
   linenos_view_valid = 0;
   syms_view_valid = 0;
+  memset(&str_view, 0, sizeof str_view);
   str_view_valid = 0;
   dwarf_view_valid = 0;
 
@@ -1229,7 +1230,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     if (min_offset == 0 || (off_t)sects[i].s_scnptr < min_offset) {
       min_offset = (off_t)(sects[i].s_scnptr);
     }
-    end = (off_t)(sects[i].s_scnptr + sects[i].s_size);
+    end = (off_t)sects[i].s_scnptr + (off_t)sects[i].s_size;
     if (end > max_offset) {
       max_offset = end;
     }

@@ -111,6 +111,8 @@ int backtrace_vector_release(struct backtrace_state *state ATTRIBUTE_UNUSED,
                              struct backtrace_vector *vec,
                              backtrace_error_callback error_callback,
                              void *data) {
+  void *base;
+
   vec->alc = 0;
 
   if (vec->size == 0) {
@@ -121,11 +123,13 @@ int backtrace_vector_release(struct backtrace_state *state ATTRIBUTE_UNUSED,
     return 1;
   }
 
-  vec->base = realloc(vec->base, vec->size);
-  if (vec->base == NULL) {
+  base = realloc(vec->base, vec->size);
+  if (base == NULL) {
+    // The old block is still valid and stays with VEC.
     error_callback(data, "realloc", errno);
     return 0;
   }
+  vec->base = base;
 
   return 1;
 }

@@ -45,8 +45,12 @@ These issues are addressed in the branch `upstream-fixes`:
 | #174 | `775a311c51eb71e2f122a92b47c3ed0f9cb4f681` | Own fix |
 | #175 | `775a311c51eb71e2f122a92b47c3ed0f9cb4f681`<br>`cdbba4fa9dafb98a0213e7592e25a978ba26f77a` | Own fix |
 
-#173 is only partly fixed: 7 of the 9 failing tests now pass. The two debuglink tests remain. [BRANCH.md](BRANCH.md)
-describes the cause of the `ttest` crash.
+The bugs in #173 are fixed: 7 of the 9 failing tests now pass. The two debuglink tests remain. They need external debug
+files for PE/COFF, which we treat as a new feature, not as a bug; it is deferred. [BRANCH.md](BRANCH.md) describes the
+cause of the `ttest` crash.
+
+#126 stays open for now for lack of resources: a fix has to be tested on macOS, and macOS runners are often not
+available.
 
 #163 was only checked with LTO on x86-64, not on powerpc64. #172 is confirmed by the CI workflow: on Windows, `make check`
 aborts without the fix and runs all tests with it.
@@ -139,8 +143,8 @@ This fits the fact that only the static test functions are missing.
 **#173 – 9 test failures on MSYS2/x86_64.** Three causes:
 - 5 tests (`btest`, `dwarf5`, `mtest` and variants) always find the wrong symbol `register_frame_ctor`. This exactly
   matches the wrong base address under ASLR that **PR #167** fixes.
-- 2 tests need `.gnu_debuglink` for PE, which is missing (starting point: PR #159, reworked). Until then, do not run
-  these tests on PE.
+- 2 tests need `.gnu_debuglink` for PE, which is missing (starting point: PR #159, reworked). This is a new
+  feature, not a bug, and is deferred. Until then, the CI workflow lists these tests as known failures.
 - 2 tests (`ttest`) crash because of a race during the initialization. The bug from #175 is not the cause. Fixed; see
   [BRANCH.md](BRANCH.md).
 
@@ -155,7 +159,8 @@ The bug in the DLL notification code that was suspected at first is a separate o
 **#157 – No information about third-party DLLs.** Solution in two steps: report module names (see #108), then read names
 from the export table as a substitute for missing symbols.
 
-**#126 – dSYM not found for macOS app bundles.** `macho_add_dsym` only searches next to the program file.
+**#126 – dSYM not found for macOS app bundles.** Open for now for lack of resources to test on macOS.
+`macho_add_dsym` only searches next to the program file.
 **Solution:** If nothing is found there, search the path upward for `<Name>.app/Contents/MacOS/` and open
 `<Name>.app.dSYM/Contents/Resources/DWARF/<program>`. Do the same for `.framework`. The existing UUID check prevents
 false matches. The reporter confirmed the target path.

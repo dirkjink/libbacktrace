@@ -61,7 +61,8 @@ branch and for pull requests:
 | Windows arm64 (MSYS2 CLANGARM64, Clang) | `btest_gnudebuglink`, `btest_gnudebuglinkfull` (upstream issue #173) |
 
 The unmodified upstream code has these known failures too, and more on macOS and Windows. The workflow lists them; any other failure makes it fail, and so
-does a known failure that no longer occurs. A fix for one of them therefore also removes its entry.
+does a known failure that no longer occurs. A fix for one of them therefore also removes its entry. The known failures on
+Windows are due to a missing feature that is [deferred](#open-and-deferred).
 
 GitHub often has no free macOS runner and cancels that job. The run can then still succeed, but it shows the warning
 "macOS was not tested". Before relying on macOS results, check that the macOS job has really run.
@@ -115,6 +116,17 @@ Ubuntu 24.04 (GCC 13.3, x86-64). The CI workflow tests the state of the branch o
 | [Issue #175](https://github.com/ianlancetaylor/libbacktrace/issues/175) | Set `syminfo_fn` for an unknown executable format | `cdbba4fa9dafb98a0213e7592e25a978ba26f77a` | open upstream |
 | [Issue #174](https://github.com/ianlancetaylor/libbacktrace/issues/174), [#175](https://github.com/ianlancetaylor/libbacktrace/issues/175) | Recognize PE/COFF object files for arm64 | `775a311c51eb71e2f122a92b47c3ed0f9cb4f681` | open upstream |
 | [PR #147](https://github.com/ianlancetaylor/libbacktrace/pull/147) | Support the use of libbacktrace in a Windows DLL; follow-up: fix finding the module handle | `9ade39b3e717f1407cbe9f4f9e9b59d7084c8ef4`<br>`20da80a5ce0dc7d64ad9a13b74e5c84cc1169a04`<br>`9c1f0bce149447183a57db3951a775a936cc4319`<br>`20168e543b822fc60cc0607e010e616e4988e9c4` | open upstream |
+
+### Open and deferred
+
+As of 2026-12-24:
+
+- **[Issue #126](https://github.com/ianlancetaylor/libbacktrace/issues/126) – open:** libbacktrace
+  does not find the dSYM file of a macOS app bundle. This stays open for now for lack of resources: a fix has to be tested on macOS, and macOS runners are often not available.
+- **Rest of [issue #173](https://github.com/ianlancetaylor/libbacktrace/issues/173) – deferred:** external debug
+  files (`.gnu_debuglink`) on Windows, see [PR #159](https://github.com/ianlancetaylor/libbacktrace/pull/159). libbacktrace
+  has never supported them for PE/COFF, so we treat this as a new feature, not as a bug. The tests `btest_gnudebuglink` and `btest_gnudebuglinkfull` remain known failures on Windows until then. The bugs
+  reported in #173 are fixed.
 
 ### Fixes that are not described upstream
 

@@ -51,6 +51,9 @@ The follow-up to #147 fixes a bug in the PR: normal programs no longer found sym
 
 **Not included yet:** #92 and #100 (changes needed first).
 
+**Deferred:** #159, except for the bug fix mentioned above. External debug files for PE/COFF are a new feature, not a bug
+fix.
+
 ## What was checked
 
 - Descriptions, discussions and diffs of all PRs. Exception: for #19, #106 and #132, the build files were only
@@ -122,7 +125,7 @@ Only worthwhile if such platforms are relevant to this fork.
 
 ## 3. Extract one part only
 
-**#159 – External debug files for PE/COFF.** Do not adopt in this form:
+**#159 – External debug files for PE/COFF.** A new feature; deferred. Do not adopt in this form:
 - Status messages such as "Found .gnu_debuglink" go through the error callback, so applications see errors on success.
 - If reading the debug file fails, its descriptor is closed twice.
 - `.gnu_debugaltlink` is treated as a complete debug file, but it is only a supplement (dwz).

@@ -40,8 +40,10 @@ These issues are addressed in the branch `upstream-fixes`:
 | #163 | `b9226e825b4c7ba7ab44e69cc1d9a412feff69db` | Own fix |
 | #172 | `932a79de44559a51a3bc98d60fc5627242580481` | Patch by Bruno Haible from the issue |
 | #173 (partly) | `47202eb476d9c45769f5a1ee009fe7b433541038`<br>`791deb82a16a0268791b2a1cde2ea9993a043171` | PR #167 |
+| #173 (`ttest`) | `50a55956f67a784c936de7e7bee8089ffd9a22d4` | Own fix |
 
-#173 is only partly fixed: 5 of the 9 failing tests now pass. The two debuglink tests and the `ttest` crash remain.
+#173 is only partly fixed: 7 of the 9 failing tests now pass. The two debuglink tests remain. [BRANCH.md](BRANCH.md)
+describes the cause of the `ttest` crash.
 
 #163 was only checked with LTO on x86-64, not on powerpc64. #172 is confirmed by the CI workflow: on Windows, `make check`
 aborts without the fix and runs all tests with it.
@@ -137,7 +139,8 @@ This fits the fact that only the static test functions are missing.
   matches the wrong base address under ASLR that **PR #167** fixes.
 - 2 tests need `.gnu_debuglink` for PE, which is missing (starting point: PR #159, reworked). Until then, do not run
   these tests on PE.
-- 2 tests (`ttest`) crash, cause unknown. Fix #175 first, then check again.
+- 2 tests (`ttest`) crash because of a race during the initialization. The bug from #175 is not the cause. Fixed; see
+  [BRANCH.md](BRANCH.md).
 
 **#175 – Crash of `backtrace_print` on Windows/arm64.** Cause not confirmed. One candidate is a bug in the DLL
 notification code (`pecoff.c`) that affects all Windows variants:

@@ -45,7 +45,8 @@ The reasons for the selection are documented here:
    remain visible. Adjustments go into a separate commit.
 3. **Tested.** `make check` must pass before every commit. Where possible, add a test for the bug.
 4. **No rewritten history.** No rebase and no force push, because others may build on this branch.
-5. **Maintain the table.** Every fix is listed below.
+5. **Maintain the table.** Every fix is listed below. If no upstream issue or PR describes the bug, describe it under
+   "Fixes that are not described upstream".
 
 ## Continuous integration
 
@@ -56,10 +57,10 @@ branch and for pull requests:
 |---|---|
 | Linux x86-64 (GCC, GCC with `-O0`, Clang), i386 (GCC), arm64 (GCC) | None |
 | macOS arm64 | `mdtest`: the Makefile does not create its dSYM file |
-| Windows x86-64 (MSYS2 UCRT64, GCC) | `btest_gnudebuglink`, `btest_gnudebuglinkfull`; `ttest` and `ttest_alloc` are skipped because they crash only sometimes (upstream issue #173) |
+| Windows x86-64 (MSYS2 UCRT64, GCC) | `btest_gnudebuglink`, `btest_gnudebuglinkfull` (upstream issue #173) |
 | Windows arm64 (MSYS2 CLANGARM64, Clang) | `edtest`, `edtest_alloc` (upstream issue #174) |
 
-The unmodified upstream code has these known failures too. The workflow lists them; any other failure makes it fail, and so
+The unmodified upstream code has these known failures too, and more on Windows. The workflow lists them; any other failure makes it fail, and so
 does a known failure that no longer occurs. A fix for one of them therefore also removes its entry.
 
 ## Syncing with upstream
@@ -103,6 +104,47 @@ Ubuntu 24.04 (GCC 13.3, x86-64). The CI workflow tests the state of the branch o
 | [Issue #72](https://github.com/ianlancetaylor/libbacktrace/issues/72), [#91](https://github.com/ianlancetaylor/libbacktrace/issues/91) | Make relative directories in the line table absolute (with test) | `b31b7732847f8de7dca494163c1363381c661e7f` | open upstream |
 | [Issue #60](https://github.com/ianlancetaylor/libbacktrace/issues/60) | Count inlined functions when skipping frames (with test) | `32d0ce7ccb680f1e247ca0fff42e0685587d6ad9` | open upstream |
 | [PR #167](https://github.com/ianlancetaylor/libbacktrace/pull/167), part of issue #173 | Use the actual load address for symbols on Windows; follow-up: keep the preferred address without `windows.h` | `47202eb476d9c45769f5a1ee009fe7b433541038`<br>`791deb82a16a0268791b2a1cde2ea9993a043171` | open upstream |
+| Part of [issue #173](https://github.com/ianlancetaylor/libbacktrace/issues/173); cause [not described upstream](#fixes-that-are-not-described-upstream) | Do not clear `fileline_fn` when two threads initialize at once | `50a55956f67a784c936de7e7bee8089ffd9a22d4` | not reported upstream |
+
+### Fixes that are not described upstream
+
+As of 2026-12-24, no upstream issue or PR describes the following bugs or their causes.
+
+#### Crash when several threads create the first backtrace
+
+- **Commit:** `50a55956f67a784c936de7e7bee8089ffd9a22d4`
+- **Affected:** `pecoff.c` (Windows) and `xcoff.c` (AIX), with a state created for use by several threads. ELF and Mach-O
+  are not affected.
+- **Symptom:** the program crashes with a jump to address 0 in `backtrace_pcinfo`. Upstream issue #173 only lists the
+  failing tests `ttest` and `ttest_alloc`, without the cause.
+- **Cause:** a race during the initialization, which happens on the first lookup:
+  1. Two threads find that `state->fileline_fn` is NULL, and both read the debug information.
+  2. The first thread finishes and stores the lookup function in `state->fileline_fn`.
+  3. The second thread sees in `backtrace_initialize` that the pointer is already set, and returns without setting
+     `*fileline_fn`. In the caller, `fileline_initialize`, the variable is still NULL.
+  4. The caller stores this NULL in `state->fileline_fn`. The next lookup calls it.
+- **Fix:** `backtrace_initialize` returns the function that is already set, as `elf.c` and `macho.c` do.
+- **Evidence:** on Windows x86-64, `ttest` crashed in 300 of 300 runs before the fix and in none of 300 after it;
+  `ttest_alloc` in 100 of 100 and in none of 100. With only one thread, or after a first backtrace in the main thread, it
+  did not crash without the fix either. The change in `xcoff.c` has been neither compiled nor tested.
+- **Workaround without the fix:** create one backtrace, or call `backtrace_pcinfo` once, before starting other threads.
+
+#### Memory leak in PR #70
+
+- **Commit:** `ce1cb4dbfc102574ea5b964a59d2ffeba942cff1`, follow-up to [PR #70](https://github.com/ianlancetaylor/libbacktrace/pull/70)
+- **Affected:** only the code of the PR (`elf.c`), not upstream `master`.
+- **Cause:** if the debuglink names the file that contains it, `elf_try_debugfile` returns early without freeing the file
+  name it has built.
+- **Fix:** free the name before returning.
+
+#### Wrong symbol addresses in PR #167 without `windows.h`
+
+- **Commit:** `791deb82a16a0268791b2a1cde2ea9993a043171`, follow-up to [PR #167](https://github.com/ianlancetaylor/libbacktrace/pull/167)
+- **Affected:** only the code of the PR (`pecoff.c`), when libbacktrace is built without `windows.h`.
+- **Cause:** the PR uses the module handle as the base address of the symbols. Without `windows.h` the handle is always 0,
+  so all symbol addresses would be too low by the preferred load address.
+- **Fix:** without `windows.h`, keep using the preferred load address, as upstream does. This variant has only been
+  compiled, not run.
 
 ### Changes in behavior
 

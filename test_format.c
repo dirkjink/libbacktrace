@@ -584,6 +584,21 @@ test_debug_section_range (void)
 		1, sizeof (off_t) > WORD ? "" : "debug section out of range");
 }
 
+/* The number of sections is so large that the size of their headers does not
+   fit in 32 bits.  */
+
+static void
+test_table_size (void)
+{
+  static struct elf_builder elf;
+
+  elf_symbol_file (&elf);
+  set (&elf.file, E_SHNUM, 0, 2);
+  set (&elf.file, elf_header (&elf, 0) + SH_SIZE,
+       (((uint64_t) 1 << 32) / (WORD == 8 ? 64 : 8)) + 1, WORD);
+  expect_error ("too many sections", &elf.file, TEXT + 0x18, 0, "");
+}
+
 static void
 test_files (void)
 {
@@ -599,6 +614,7 @@ test_files (void)
   test_function_descriptors ();
   test_unterminated_altlink ();
   test_debug_section_range ();
+  test_table_size ();
 }
 
 #endif /* defined (TEST_ELF) */
@@ -669,6 +685,11 @@ test_files (void)
   set (&file, COMMAND + 20, 20, 4);
   expect_error ("symbol names without an end", &file, TEXT + 0x18, 0,
 		"string table is not terminated");
+
+  /* The size of the symbols does not fit in 32 bits.  */
+  macho_file (&file);
+  set (&file, COMMAND + 12, 0x10000001, 4);
+  expect_error ("too many symbols", &file, TEXT + 0x18, 0, "");
 }
 
 #endif /* defined (TEST_MACHO) && defined (TEST_FILES) */
@@ -765,6 +786,11 @@ test_files (void)
   set (&file, SECTION + 20, 0, 4);
   expect_error ("debug section at the start of the file", &file, TEXT, 1,
 		"debug section out of range");
+
+  /* The size of the symbols does not fit in 32 bits.  */
+  pecoff_file (&file);
+  set (&file, HEADER + 16, 0xe38e38f, 4);
+  expect_error ("too many symbols", &file, TEXT + 0x18, 0, "");
 }
 
 #endif /* defined (TEST_PECOFF) && defined (TEST_FILES) */
@@ -994,6 +1020,11 @@ test_files (void)
   set (&file, NSYMS, 2, 4);
   memmove (file.data + SYMBOLS + 36, file.data + NAMES, 35);
   expect_line ("no functions", &file, TEXT + 0x1c, "(null)", 0);
+
+  /* The size of the symbols does not fit in 32 bits.  */
+  xcoff_file (&file);
+  set (&file, NSYMS, 0xe38e38f, 4);
+  expect_error ("too many symbols", &file, TEXT + 0x18, 0, "");
 }
 
 #endif /* defined (TEST_XCOFF) */

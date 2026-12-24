@@ -667,7 +667,7 @@ coff_add (struct backtrace_state *state, int descriptor,
   off_t str_off;
   struct backtrace_view syms_view;
   off_t syms_off;
-  size_t syms_size;
+  uint64_t syms_size;
   int syms_view_valid;
   unsigned int syms_num;
   unsigned int i;
@@ -789,7 +789,7 @@ coff_add (struct backtrace_state *state, int descriptor,
 	 starts with its length (on 4 bytes).
 	 Map the symbol table and the length of the string table.  */
       syms_off = fhdr.pointer_to_symbol_table;
-      syms_size = syms_num * SYM_SZ;
+      syms_size = (uint64_t) syms_num * SYM_SZ;
 
       if (!backtrace_get_view (state, descriptor, syms_off, syms_size + 4,
 			       error_callback, data, &syms_view))

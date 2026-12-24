@@ -1147,7 +1147,7 @@ xcoff_add (struct backtrace_state *state, int descriptor, off_t offset,
   off_t max_offset;
   struct dwsect_info dwsect[DEBUG_MAX];
   size_t sects_size;
-  size_t syms_size;
+  uint64_t syms_size;
   int32_t str_size;
   int sects_view_valid;
   int linenos_view_valid;
@@ -1251,7 +1251,7 @@ xcoff_add (struct backtrace_state *state, int descriptor, off_t offset,
       /* Symbol table is followed by the string table.  The string table
 	 starts with its length (on 4 bytes).
 	 Map the symbol table and the length of the string table.  */
-      syms_size = fhdr.f_nsyms * sizeof (b_xcoff_syment);
+      syms_size = (uint64_t) fhdr.f_nsyms * sizeof (b_xcoff_syment);
 
       if (!backtrace_get_view (state, descriptor, offset + fhdr.f_symptr,
 			       syms_size + 4, error_callback, data,
@@ -1391,7 +1391,7 @@ xcoff_add (struct backtrace_state *state, int descriptor, off_t offset,
 
   if (!dwarf_view_valid && fhdr.f_symptr != 0 && lnnoptr != 0)
     {
-      size_t linenos_size = (size_t) nlnno * LINESZ;
+      uint64_t linenos_size = (uint64_t) nlnno * LINESZ;
 
       /* We never release this view.  */
       if (!backtrace_get_view (state, descriptor, offset + lnnoptr,

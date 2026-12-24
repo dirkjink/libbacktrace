@@ -540,8 +540,8 @@ macho_add_symtab (struct backtrace_state *state, int descriptor,
   else
     symsize = sizeof (struct macho_nlist);
 
-  if (!backtrace_get_view (state, descriptor, symoff, nsyms * symsize,
-			   error_callback, data, &sym_view))
+  if (!backtrace_get_view (state, descriptor, symoff,
+			   (uint64_t) nsyms * symsize, error_callback, data, &sym_view))
     goto fail;
   sym_view_valid = 1;
 

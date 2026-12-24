@@ -500,6 +500,58 @@ test_corrupt_lines (void)
   free (exact);
 }
 
+/* Test offsets and strings outside of their sections.  */
+
+static void
+test_corrupt_offsets (void)
+{
+  static const unsigned char strx_abbrev[] =
+    {
+      1, 0x11, 0,	/* DW_TAG_compile_unit, no children */
+      0x72, 0x17,	/* DW_AT_str_offsets_base, DW_FORM_sec_offset */
+      0x03, 0x1a,	/* DW_AT_name, DW_FORM_strx */
+      0, 0, 0
+    };
+  /* The index 2^62, whose offset overflows to 0.  */
+  static const unsigned char strx_info[] =
+    {
+      23, 0, 0, 0, 5, 0, 1, 8, 0, 0, 0, 0,
+      1, 0, 0, 0, 0,
+      0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x40, 0
+    };
+  static const unsigned char strp_abbrev[] =
+    {
+      1, 0x11, 0,	/* DW_TAG_compile_unit, no children */
+      0x03, 0x0e,	/* DW_AT_name, DW_FORM_strp */
+      0, 0, 0
+    };
+  static const unsigned char strp_info[] =
+    { 12, 0, 0, 0, 4, 0, 0, 0, 0, 0, 8, 1, 0, 0, 0, 0 };
+  static const unsigned char zeros[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+  static const unsigned char unterminated[] = { 'm', '.', 'c' };
+  struct dwarf_sections sections;
+
+  memset (&sections, 0, sizeof sections);
+  sections.data[DEBUG_INFO] = strx_info;
+  sections.size[DEBUG_INFO] = sizeof strx_info;
+  sections.data[DEBUG_ABBREV] = strx_abbrev;
+  sections.size[DEBUG_ABBREV] = sizeof strx_abbrev;
+  sections.data[DEBUG_STR_OFFSETS] = zeros;
+  sections.size[DEBUG_STR_OFFSETS] = sizeof zeros;
+  sections.data[DEBUG_STR] = zeros;
+  sections.size[DEBUG_STR] = sizeof zeros;
+  test5 ("string index out of range", &sections, 1);
+
+  memset (&sections, 0, sizeof sections);
+  sections.data[DEBUG_INFO] = strp_info;
+  sections.size[DEBUG_INFO] = sizeof strp_info;
+  sections.data[DEBUG_ABBREV] = strp_abbrev;
+  sections.size[DEBUG_ABBREV] = sizeof strp_abbrev;
+  sections.data[DEBUG_STR] = unterminated;
+  sections.size[DEBUG_STR] = sizeof unterminated;
+  test5 ("string without an end", &sections, 1);
+}
+
 int
 main (int argc ATTRIBUTE_UNUSED, char **argv)
 {
@@ -522,6 +574,7 @@ main (int argc ATTRIBUTE_UNUSED, char **argv)
       test4 ("no function", i, NULL, FAKE_SYMBOL_PC, "NULL");
     }
   test_corrupt_lines ();
+  test_corrupt_offsets ();
 
   exit (failures ? EXIT_FAILURE : EXIT_SUCCESS);
 }

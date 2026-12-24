@@ -1376,6 +1376,23 @@ read_attribute (enum dwarf_form form, uint64_t implicit_val,
     }
 }
 
+/* Set *OFFSET to the offset of the entry INDEX in a table of entries of
+   ENTRY_SIZE bytes that starts at BASE in a section of SECTION_SIZE bytes.
+   Return 1 on success, 0 if the entry is not inside the section.  The values
+   come from the file, so that the sum may overflow.  */
+
+static int
+table_entry_offset (uint64_t index, unsigned int entry_size, uint64_t base,
+		    size_t section_size, uint64_t *offset)
+{
+  if (entry_size == 0
+      || base > section_size
+      || index >= (section_size - base) / entry_size)
+    return 0;
+  *offset = base + index * entry_size;
+  return 1;
+}
+
 /* If we can determine the value of a string attribute, set *STRING to
    point to the string.  Return 1 on success, 0 on error.  If we don't
    know the value, we consider that a success, and we don't change
@@ -1400,9 +1417,10 @@ resolve_string (const struct dwarf_sections *dwarf_sections, int is_dwarf64,
 	uint64_t offset;
 	struct dwarf_buf offset_buf;
 
-	offset = val->u.uint * (is_dwarf64 ? 8 : 4) + str_offsets_base;
-	if (offset + (is_dwarf64 ? 8 : 4)
-	    > dwarf_sections->size[DEBUG_STR_OFFSETS])
+	if (!table_entry_offset (val->u.uint, is_dwarf64 ? 8 : 4,
+				 str_offsets_base,
+				 dwarf_sections->size[DEBUG_STR_OFFSETS],
+				 &offset))
 	  {
 	    error_callback (data, "DW_FORM_strx value out of range", 0);
 	    return 0;
@@ -1447,8 +1465,8 @@ resolve_addr_index (const struct dwarf_sections *dwarf_sections,
   uint64_t offset;
   struct dwarf_buf addr_buf;
 
-  offset = addr_index * addrsize + addr_base;
-  if (offset + addrsize > dwarf_sections->size[DEBUG_ADDR])
+  if (!table_entry_offset (addr_index, addrsize, addr_base,
+			   dwarf_sections->size[DEBUG_ADDR], &offset))
     {
       error_callback (data, "DW_FORM_addrx value out of range", 0);
       return 0;
@@ -2180,11 +2198,14 @@ lookup_abbrev (struct abbrevs *abbrevs, uint64_t code,
       && abbrevs->abbrevs[code - 1].code == code)
     return &abbrevs->abbrevs[code - 1];
 
-  /* Otherwise we have to search.  */
+  /* Otherwise we have to search.  bsearch must not get a null pointer, not
+     even for no elements.  */
   memset (&key, 0, sizeof key);
   key.code = code;
-  p = bsearch (&key, abbrevs->abbrevs, abbrevs->num_abbrevs,
-	       sizeof (struct abbrev), abbrev_compare);
+  p = (abbrevs->num_abbrevs == 0
+       ? NULL
+       : bsearch (&key, abbrevs->abbrevs, abbrevs->num_abbrevs,
+		  sizeof (struct abbrev), abbrev_compare));
   if (p == NULL)
     {
       error_callback (data, "invalid abbreviation code", 0);
@@ -2414,8 +2435,14 @@ add_ranges_from_rnglists (
 
   if (!pcrange->ranges_is_index)
     offset = pcrange->ranges;
-  else
-    offset = u->rnglists_base + pcrange->ranges * (u->is_dwarf64 ? 8 : 4);
+  else if (!table_entry_offset (pcrange->ranges, u->is_dwarf64 ? 8 : 4,
+				u->rnglists_base,
+				dwarf_sections->size[DEBUG_RNGLISTS],
+				&offset))
+    {
+      error_callback (data, "rnglists index out of range", 0);
+      return 0;
+    }
   if (offset >= dwarf_sections->size[DEBUG_RNGLISTS])
     {
       error_callback (data, "rnglists offset out of range", 0);
@@ -4884,6 +4911,17 @@ build_dwarf_data (struct backtrace_state *state,
   return fdata;
 }
 
+/* Leave out what follows the last zero byte of the string section INDEX.
+   Every string that starts inside the section then ends inside it.  */
+
+static void
+end_strings_in_section (struct dwarf_sections *sections, int index)
+{
+  while (sections->size[index] > 0
+	 && sections->data[index][sections->size[index] - 1] != 0)
+    --sections->size[index];
+}
+
 /* Build our data structures from the DWARF sections for a module.
    Set FILELINE_FN and STATE->FILELINE_DATA.  Return 1 on success, 0
    on failure.  */
@@ -4899,8 +4937,13 @@ backtrace_dwarf_add (struct backtrace_state *state,
 		     struct dwarf_data **fileline_entry)
 {
   struct dwarf_data *fdata;
+  struct dwarf_sections sections;
 
-  fdata = build_dwarf_data (state, base_address, dwarf_sections, is_bigendian,
+  sections = *dwarf_sections;
+  end_strings_in_section (&sections, DEBUG_STR);
+  end_strings_in_section (&sections, DEBUG_LINE_STR);
+
+  fdata = build_dwarf_data (state, base_address, &sections, is_bigendian,
 			    fileline_altlink, error_callback, data);
   if (fdata == NULL)
     return 0;

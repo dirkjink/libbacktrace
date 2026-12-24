@@ -1,184 +1,183 @@
-# Offene Upstream-Issues: Relevanz und Lösungswege
+# Open upstream issues: relevance and solutions
 
-Stand: 24.12.2026. Quelle: `ianlancetaylor/libbacktrace`, 35 offene Issues.
-Basis: `master` = `0b9b49cf4a2c9229fc052d6716e1528b2f23e91a`, identisch mit dem Upstream-`master`. Jeder dort offene Fehler betrifft also auch diesen Fork.
-Ergänzt den Bericht `UPSTREAM-PRS.md`.
+As of 2026-12-24. Source: `ianlancetaylor/libbacktrace`, 35 open issues.
+Base: `master` = `0b9b49cf4a2c9229fc052d6716e1528b2f23e91a`, identical to the upstream `master`. Every bug that is open
+there therefore also affects this fork.
+Supplements the report `UPSTREAM-PRS.md`.
 
-## Ergebnis
+## Result
 
-| Gruppe | Issues |
+| Group | Issues |
 |---|---|
-| **1. Durch einen PR lösbar** (5) | #65, #139, #155, #170, #186 |
-| **2. Eigene Lösung, erprobt** (8) | #60, #72, #91, #134, #149, #152, #154, #163 |
-| **3. Windows/macOS: Lösungsweg klar, hier nicht testbar** (5) | #126, #157, #172, #173, #175 |
-| **4. Erweiterung oder Dokumentation** (7) | #67, #73, #78, #108, #114, #133, #176 |
-| **5. Vorerst kein Handlungsbedarf** (10) | #12, #79, #83, #109, #121, #123, #135, #151, #158, #174 |
+| **1. Solvable with a PR** (5) | #65, #139, #155, #170, #186 |
+| **2. Own solution, tried out** (8) | #60, #72, #91, #134, #149, #152, #154, #163 |
+| **3. Windows/macOS: solution clear, not testable here** (5) | #126, #157, #172, #173, #175 |
+| **4. Enhancement or documentation** (7) | #67, #73, #78, #108, #114, #133, #176 |
+| **5. No action needed for now** (10) | #12, #79, #83, #109, #121, #123, #135, #151, #158, #174 |
 
-Am wichtigsten sind #149 (Absturz und Endlosschleife bei Speichermangel), #60 (falsch übersprungene Frames), #72/#91
-(relative Pfade) sowie #155 und #186, die schon durch PRs abgedeckt sind.
+The most important ones are #149 (crash and infinite loop when out of memory), #60 (frames skipped incorrectly), #72/#91
+(relative paths), and #155 and #186, which are already covered by PRs.
 
-**Prüfumfang:** Ubuntu 24.04, GCC 13.3, x86-64. „Erprobt“ heißt: Prototyp gebaut und den Fehler ohne und mit Änderung
-verglichen. Die Prototypen zu #60, #72, #149 und #154 bestehen `make check` mit 42 von 42. Windows, macOS, OpenBSD,
-ARM und PowerPC standen nicht zur Verfügung.
+**Scope of testing:** Ubuntu 24.04, GCC 13.3, x86-64. "Tried out" means that a prototype was built and the bug compared
+with and without the change. The prototypes for #60, #72, #149 and #154 pass `make check` with 42 of 42. Windows, macOS,
+OpenBSD, ARM and PowerPC were not available.
 
-## 1. Durch einen PR lösbar
+## 1. Solvable with a PR
 
-| Issue | Problem | Lösung |
+| Issue | Problem | Solution |
 |---|---|---|
-| #155 | Tiefe Rekursion bei verschachtelten Adressbereichen, Stapelüberlauf in Fibers | PR #183 (iterativ). Nicht #156, der ist fehlerhaft |
-| #170 | Sortierung wird quadratisch, 12 s bei großen Go-Programmen | PR #171 |
-| #186 | Falsche Symbolnamen bei LLVM-Coverage | PR #187 (noch Entwurf) |
-| #139 | Inline-Funktionen fehlen im Vergleich zu `addr2line` | PR #184. Der Melder nennt als Ursache einen leeren Bereich, genau den überspringt der PR |
-| #65 | pkg-config-Datei | PR #92 nach Anpassung |
+| #155 | Deep recursion with nested address ranges, stack overflow in fibers | PR #183 (iterative). Not #156, which is defective |
+| #170 | Sorting becomes quadratic, 12 s for large Go programs | PR #171 |
+| #186 | Wrong symbol names with LLVM coverage | PR #187 (still a draft) |
+| #139 | Inline functions missing compared to `addr2line` | PR #184. The reporter names an empty range as the cause, which is exactly what the PR skips |
+| #65 | pkg-config file | PR #92 after changes |
 
-## 2. Eigene Lösung, erprobt
+## 2. Own solution, tried out
 
-### #149 – Absturz bei Speichermangel
-**Ursache:** Schlägt eine Anforderung fehl, gibt `free_line_header` einen NULL-Zeiger frei. Der `mmap`-Allokator
-(`mmap.c`) schreibt dann an Adresse 0. Das betrifft DWARF 2 bis 4.
-**Vorschlag im Issue:** NULL-Prüfungen in `free_line_header`.
-**Besser:** eine Prüfung in `backtrace_free`, wie bei `free`. Sie deckt alle Aufrufer ab:
+### #149 – Crash when out of memory
+**Cause:** If an allocation fails, `free_line_header` frees a NULL pointer. The `mmap` allocator (`mmap.c`) then writes
+to address 0. This affects DWARF 2 to 4.
+**Proposal in the issue:** NULL checks in `free_line_header`.
+**Better:** one check in `backtrace_free`, as in `free`. It covers all callers:
 
 ```c
 if (addr == NULL)
   return;
 ```
 
-**Nachweis:** In 2000 Läufen jeweils ab einer anderen Speicheranforderung Fehler erzeugt. Vorher mindestens
-43 Abstürze und zusätzlich Endlosschleifen, nachher keins von beidem.
+**Evidence:** 2000 runs, each failing from a different memory allocation onward. Before: at least 43 crashes, plus
+infinite loops. After: neither.
 
-### #60 – `skip` überspringt zu viele Frames
-**Ursache:** `backtrace_full` zählt physische Frames. Sind mehrere Funktionen in einen Frame eingebettet, verschwinden
-alle auf einmal. Upstream nennt das Verhalten selbst einen Fehler.
-**Lösung:** Nur den eigenen Frame physisch überspringen, alle weiteren über einen vorgeschalteten Callback zählen.
-MOREDATA und der Fehler-Callback müssen durchgereicht werden.
-**Nachweis** für `main` → `mid` → `inner` (eingebettet), `skip=1`:
-vorher `__libc_start_call_main …`, nachher `mid main __libc_start_call_main …`.
-**Zu beachten:** Das Verhalten ändert sich für Programme, die den Fehler mit angepassten Werten umgehen.
-Übersprungene Frames werden jetzt mit aufgelöst. `backtrace_simple` bleibt unverändert.
+### #60 – `skip` skips too many frames
+**Cause:** `backtrace_full` counts physical frames. If several functions are inlined into one frame, they all disappear
+at once. Upstream itself calls this behavior a bug.
+**Solution:** Physically skip only the function's own frame, and count all others through an intermediate callback.
+MOREDATA and the error callback must be passed through.
+**Evidence** for `main` → `mid` → `inner` (inlined), `skip=1`:
+before `__libc_start_call_main …`, after `mid main __libc_start_call_main …`.
+**Note:** Behavior changes for programs that work around the bug with adjusted values. Skipped frames are now
+symbolized as well. `backtrace_simple` is unchanged.
 
-### #72 und #91 – Relative statt absoluter Pfade
-**Ursache:** Ist das Verzeichnis in der Zeilentabelle selbst relativ (`..`), wird es nicht um das
-Kompilierverzeichnis ergänzt.
-**Lösung:** Relative Verzeichnisse und Dateinamen mit `comp_dir` verbinden, in `read_v2_paths` und `read_lnct`.
-Ausnahme: Ist `comp_dir` selbst relativ, etwa durch `-ffile-prefix-map`, bleibt der Pfad unverändert.
-**Nachweis** (DWARF 4 und 5): `../sub/r.c` → `/…/build/../sub/r.c`.
-**Zu beachten:** Ausgegebene Pfade ändern sich. Die Änderung berührt dieselbe Stelle wie PR #181 und sollte
-nach ihm umgesetzt werden.
+### #72 and #91 – Relative instead of absolute paths
+**Cause:** If the directory in the line table is itself relative (`..`), the compilation directory is not prepended.
+**Solution:** Join relative directories and file names with `comp_dir`, in `read_v2_paths` and `read_lnct`.
+Exception: if `comp_dir` is itself relative, for example because of `-ffile-prefix-map`, the path is left unchanged.
+**Evidence** (DWARF 4 and 5): `../sub/r.c` → `/…/build/../sub/r.c`.
+**Note:** Reported paths change. The change touches the same place as PR #181 and should be made after it.
 
-### #154 – `b3test_dwz_buildidfull` schlägt sporadisch fehl
-**Ursache:** Die Regeln `%_buildid` und `%_buildidfull` schreiben bei parallelem `make` dieselbe Debug-Datei. Ein Test
-kann sie halb geschrieben lesen.
-**Lösung:** In `install-debuginfo-for-buildid.sh.in` erst in eine temporäre Datei schreiben, dann umbenennen:
+### #154 – `b3test_dwz_buildidfull` fails sporadically
+**Cause:** With parallel `make`, the rules `%_buildid` and `%_buildidfull` write the same debug file. A test can read it
+while it is only half written.
+**Solution:** In `install-debuginfo-for-buildid.sh.in`, write to a temporary file first, then rename it:
 
 ```sh
 $objcopy --only-keep-debug $src $dst.$$
 mv -f $dst.$$ $dst
 ```
 
-**Nachweis:** Unvollständig gelesene Dateien vorher 4 von 46, nachher 0 von 42. Der Testfehler selbst trat hier nicht
-auf, da `dwz` nicht installiert ist.
+**Evidence:** Incomplete files read: 4 of 46 before, 0 of 42 after. The test failure itself did not occur here, because
+`dwz` is not installed.
 
-### #152 – Tests scheitern mit LTO
-Reproduziert: 5 Fehler mit `-O3 -flto`. Nur Tests sind betroffen, nicht die Bibliothek. Zwei Ursachen:
-- GCC klont Testfunktionen (`f3.constprop.0`). **Lösung:** Attribut `noipa` an den Testfunktionen. Danach bleibt
-  1 Fehler. Für Compiler ohne `noipa` absichern.
-- `mtest_minidebug` scheitert, weil `global` durch LTO zum lokalen Symbol wird. **Lösung:** siehe #163.
+### #152 – Tests fail with LTO
+Reproduced: 5 failures with `-O3 -flto`. Only tests are affected, not the library. Two causes:
+- GCC clones test functions (`f3.constprop.0`). **Solution:** add the `noipa` attribute to the test functions. This
+  leaves 1 failure. Add a guard for compilers without `noipa`.
+- `mtest_minidebug` fails because LTO turns `global` into a local symbol. **Solution:** see #163.
 
-### #163 – `mtest_minidebug` auf powerpc64
-**Ursache (Test, nicht Bibliothek):** Der `awk`-Filter in `Makefile.am` übernimmt nur Symbole der Typen `T`, `t` und
-`D`. Bei ELFv1 liegen Funktionssymbole in der Datensektion `.opd`, statische haben dort sehr wahrscheinlich Typ `d`
-und fallen heraus. Dazu passt, dass nur die statischen Testfunktionen fehlen.
-**Lösung:** In `%_minidebug` und `%_minidebug2` zusätzlich `$$2 == "d"` zulassen.
-**Nachweis:** Behebt den gleichartigen LTO-Fehler aus #152 auf x86-64. Auf powerpc64 nicht geprüft.
+### #163 – `mtest_minidebug` on powerpc64
+**Cause (test, not library):** The `awk` filter in `Makefile.am` only accepts symbols of types `T`, `t` and `D`. With
+ELFv1, function symbols are in the data section `.opd`; static ones very probably have type `d` there and are dropped.
+This fits the fact that only the static test functions are missing.
+**Solution:** Also accept `$$2 == "d"` in `%_minidebug` and `%_minidebug2`.
+**Evidence:** Fixes the similar LTO failure from #152 on x86-64. Not checked on powerpc64.
 
-### #134 – `--sysroot` fehlt beim Linken
-**Ursache:** Das mitgelieferte, sehr alte `ltmain.sh` verwirft `--sysroot` beim Linken der Shared Library.
-**Vorschlag im Issue:** `autoreconf --install --force`, also ein neueres libtool. Das entfernt sich von GCC.
-**Besser:** In `ltmain.sh` das Muster `--sysroot=*` in die Liste der durchgereichten Optionen aufnehmen (eine Zeile).
-**Nachweis:** Option fehlt vorher im Link-Befehl, nachher ist sie vorhanden.
-**Umgehung ohne Änderung:** `CC="gcc --sysroot=…"`.
+### #134 – `--sysroot` missing when linking
+**Cause:** The bundled, very old `ltmain.sh` drops `--sysroot` when linking the shared library.
+**Proposal in the issue:** `autoreconf --install --force`, that is, a newer libtool. This diverges from GCC.
+**Better:** In `ltmain.sh`, add the pattern `--sysroot=*` to the list of options that are passed through (one line).
+**Evidence:** The option is missing from the link command before and present after.
+**Workaround without a change:** `CC="gcc --sysroot=…"`.
 
-## 3. Windows und macOS: Lösungsweg klar, hier nicht testbar
+## 3. Windows and macOS: solution clear, not testable here
 
-**#172 – `make check` bricht unter MSYS2 ab.** Ein Patch von Bruno Haible hängt am Issue: `%_gnudebuglink` und
-`%_gnudebuglinkfull` müssen von `%$(EXEEXT)` abhängen. Klein und schlüssig, übernehmen.
+**#172 – `make check` aborts on MSYS2.** A patch by Bruno Haible is attached to the issue: `%_gnudebuglink` and
+`%_gnudebuglinkfull` must depend on `%$(EXEEXT)`. Small and sound; adopt it.
 
-**#173 – 9 Testfehler unter MSYS2/x86_64.** Drei Ursachen:
-- 5 Tests (`btest`, `dwarf5`, `mtest` und Varianten) finden stets das falsche Symbol `register_frame_ctor`. Das passt
-  genau zur falschen Basisadresse bei ASLR, die **PR #167** behebt.
-- 2 Tests brauchen `.gnu_debuglink` für PE. Das fehlt (Ansatz: PR #159, überarbeitet). Bis dahin die Tests unter PE
-  nicht ausführen.
-- 2 Tests (`ttest`) stürzen ab, Ursache offen. Zuerst #175 beheben, dann erneut prüfen.
+**#173 – 9 test failures on MSYS2/x86_64.** Three causes:
+- 5 tests (`btest`, `dwarf5`, `mtest` and variants) always find the wrong symbol `register_frame_ctor`. This exactly
+  matches the wrong base address under ASLR that **PR #167** fixes.
+- 2 tests need `.gnu_debuglink` for PE, which is missing (starting point: PR #159, reworked). Until then, do not run
+  these tests on PE.
+- 2 tests (`ttest`) crash, cause unknown. Fix #175 first, then check again.
 
-**#175 – Absturz von `backtrace_print` unter Windows/arm64.** Ursache nicht gesichert. Ein Kandidat ist ein Fehler
-im DLL-Benachrichtigungscode (`pecoff.c`), der alle Windows-Varianten betrifft:
-- In Zeile 976 wird der Datenzeiger als Fehler-Callback verwendet.
-- Der gespeicherte Datenzeiger stammt vom ersten Aufruf. Bei `backtrace_print` zeigt er auf eine lokale Variable, die
-  beim späteren Laden einer DLL nicht mehr existiert.
+**#175 – Crash of `backtrace_print` on Windows/arm64.** Cause not confirmed. One candidate is a bug in the DLL
+notification code (`pecoff.c`) that affects all Windows variants:
+- Line 976 uses the data pointer as the error callback.
+- The stored data pointer comes from the first call. With `backtrace_print`, it points to a local variable that no
+  longer exists when a DLL is loaded later.
 
-**Lösung:** Im Benachrichtigungscode einen eigenen, leeren Fehler-Callback ohne Datenzeiger verwenden.
-Danach auf arm64 mit Debugger prüfen, ob der Absturz weiter besteht.
+**Solution:** Use a separate, empty error callback without a data pointer in the notification code.
+Then check with a debugger on arm64 whether the crash persists.
 
-**#157 – Keine Angaben zu fremden DLLs.** Lösung in zwei Schritten: Modulnamen melden (siehe #108), danach Namen
-aus der Exporttabelle als Ersatz für fehlende Symbole lesen.
+**#157 – No information about third-party DLLs.** Solution in two steps: report module names (see #108), then read names
+from the export table as a substitute for missing symbols.
 
-**#126 – dSYM bei macOS-App-Bundles nicht gefunden.** `macho_add_dsym` sucht nur neben der Programmdatei.
-**Lösung:** Wird dort nichts gefunden, den Pfad aufwärts nach `<Name>.app/Contents/MacOS/` durchsuchen und
-`<Name>.app.dSYM/Contents/Resources/DWARF/<Programm>` öffnen. Für `.framework` entsprechend. Die vorhandene
-UUID-Prüfung verhindert falsche Treffer. Der Melder hat den Zielpfad bestätigt.
+**#126 – dSYM not found for macOS app bundles.** `macho_add_dsym` only searches next to the program file.
+**Solution:** If nothing is found there, search the path upward for `<Name>.app/Contents/MacOS/` and open
+`<Name>.app.dSYM/Contents/Resources/DWARF/<program>`. Do the same for `.framework`. The existing UUID check prevents
+false matches. The reporter confirmed the target path.
 
-## 4. Erweiterung oder Dokumentation
+## 4. Enhancement or documentation
 
-**#176 – Nachträglich mit `dlopen` geladene Bibliotheken.** Reproduziert: Mit bestehendem State wird die Funktion nicht
-aufgelöst, mit neuem State schon. Upstream wartet auf eine neue Schnittstelle `dl_events_subscribe`, die es in glibc
-noch nicht gibt.
-**Eigener Vorschlag:** Bei erfolgloser Suche `_dl_find_object` aufrufen (glibc ab 2.35). Es liefert Pfad und Basisadresse
-des Moduls, das dann einmalig per `elf_add` ergänzt wird. Geprüft ist bisher nur, dass die Funktion die nötigen Daten
-liefert. Offen sind Sperren bei mehreren Threads und entladene Bibliotheken. Nutzen hoch für Programme mit Plugins.
+**#176 – Libraries loaded later with `dlopen`.** Reproduced: with an existing state the function is not resolved, with a
+new state it is. Upstream is waiting for a new interface, `dl_events_subscribe`, which does not exist in glibc yet.
+**Own proposal:** If a lookup fails, call `_dl_find_object` (glibc 2.35 and later). It provides the path and base address
+of the module, which is then added once with `elf_add`. So far, only the fact that the function returns the necessary
+data has been checked. Locking with multiple threads and unloaded libraries are still open questions. High benefit for
+programs with plugins.
 
-**#108 – Name der Bibliothek je Frame.** Vorschlag: `struct backtrace_moredata` um ein Feld für den Modulpfad erweitern
-und die Version erhöhen. Die Struktur ist ausdrücklich für Erweiterungen gedacht. Das ist einfacher als die im Issue
-vorgeschlagenen neuen Funktionen. Bis dahin hilft `dladdr`. Weicht von der Upstream-Schnittstelle ab, daher möglichst
-zuerst dort vorschlagen.
+**#108 – Library name for each frame.** Proposal: add a field for the module path to `struct backtrace_moredata` and
+increment the version. The structure is explicitly designed to be extended. This is simpler than the new functions
+proposed in the issue. Until then, `dladdr` helps. This deviates from the upstream interface, so it should preferably be
+proposed there first.
 
-**#133 – Betrieb in einer Sandbox.** Geprüft mit `strace`: Nach einem ersten Aufruf öffnet die Bibliothek keine Dateien
-mehr, auch nicht für andere Quelldateien. `mmap` kann weiter nötig sein. Lösung: im README dokumentieren, dass vor dem Aktivieren
-der Sandbox ein Aufruf von `backtrace_pcinfo` genügt. Eine eigene Preload-Funktion ist entbehrlich.
+**#133 – Operation in a sandbox.** Checked with `strace`: after a first call, the library opens no more files, not even
+for other source files. `mmap` may still be needed. Solution: document in the README that one call to `backtrace_pcinfo`
+before the sandbox is enabled is sufficient. A separate preload function is unnecessary.
 
-**#114 – Leerer Backtrace auf ARM 32 Bit.** Dem Programm fehlen Unwind-Daten. Lösung laut Diskussion: Anwendung mit
-`-fasynchronous-unwind-tables` (oder `-funwind-tables`) übersetzen. Im README ergänzen.
+**#114 – Empty backtrace on 32-bit ARM.** The program lacks unwind data. Solution according to the discussion: compile the
+application with `-fasynchronous-unwind-tables` (or `-funwind-tables`). Add this to the README.
 
-**#78 – Keine Debug-Informationen unter macOS.** Der Melder hat die Lösung gefunden: `dsymutil <Programm>`
-ausführen. Im README ergänzen. Direktes Lesen aus den Objektdateien wäre deutlich aufwendiger.
+**#78 – No debug information on macOS.** The reporter found the solution: run `dsymutil <program>`. Add this to the
+README. Reading directly from the object files would be considerably more work.
 
-**#67 und #73 – Versionen und Tags.** Upstream lehnt das ab („always use HEAD“). Dieser Fork kann eigene Tags vergeben,
-etwa `v1.0.0-dirkjink.1`. Sinnvoll zusammen mit einem Release-Workflow und nötig für PR #92.
+**#67 and #73 – Versions and tags.** Upstream rejects this ("always use HEAD"). This fork can assign its own tags, such as
+`v1.0.0-dirkjink.1`. This makes sense together with a release workflow and is needed for PR #92.
 
-## 5. Vorerst kein Handlungsbedarf
+## 5. No action needed for now
 
-| Issue | Begründung und möglicher Weg |
+| Issue | Reason and possible approach |
 |---|---|
-| #12 | CMake: doppelter Pflegeaufwand. Bei Bedarf PR #132 als Grundlage |
-| #79 | debuginfod: Netzwerkzugriff verträgt sich nicht mit Signal-Handlern. Denkbar wäre ein optionaler Callback, der zu einer Build-ID einen Dateideskriptor liefert |
-| #151 | Auflösung außerhalb des Prozesses: Upstream sieht das skeptisch. Denkbar: State ohne Selbstanalyse plus Funktion „Datei mit Basisadresse hinzufügen“ |
-| #121 | JIT-Code: Weg über die GDB-Schnittstelle `__jit_debug_descriptor` und `elf_add` aus dem Speicher. Hoher Aufwand, spezieller Bedarf |
-| #109 | Fehlende Zeilen bei Templates: mit GCC 13 weder im Stand von Juli 2023 noch heute reproduzierbar. Gemeldet mit GCC 10. Vermutlich mit #137 oder PR #183 verwandt |
-| #83 | `dl_iterate_phdr` fehlt zur Laufzeit: passt zu unterschiedlicher uClibc auf Build- und Zielsystem, Rückfrage seit 2024 offen |
-| #123 | macOS 12: Rest liegt laut Upstream an `dsymutil` ohne DWARF 5. Umgehung: `libbacktrace_cv_lib_dwarf5=no ./configure` |
-| #158 | macOS arm64, `DW_FORM_addrx`: tritt beim Melder nicht mehr auf, Ursache unbekannt |
-| #135 | OpenBSD: Ein Teil verschwindet mit den GNU-Binutils. 4 Build-ID-Fehler bleiben, Ursache ohne Testsystem offen |
-| #174 | Windows arm64: 2 `edtest`-Fehler, zu wenig Angaben. Nach #173 und #175 erneut prüfen |
+| #12 | CMake: double maintenance effort. If needed, use PR #132 as a starting point |
+| #79 | debuginfod: network access is incompatible with signal handlers. An optional callback that returns a file descriptor for a build ID would be conceivable |
+| #151 | Symbolization outside the process: upstream is skeptical. Conceivable: a state without self-inspection plus a function "add file with base address" |
+| #121 | JIT code: possible via the GDB interface `__jit_debug_descriptor` and `elf_add` from memory. High effort, specialized need |
+| #109 | Missing lines for templates: not reproducible with GCC 13, neither with the July 2023 version nor today. Reported with GCC 10. Probably related to #137 or PR #183 |
+| #83 | `dl_iterate_phdr` missing at run time: consistent with different uClibc versions on the build and target systems. Question to the reporter unanswered since 2024 |
+| #123 | macOS 12: according to upstream, the rest is due to `dsymutil` lacking DWARF 5 support. Workaround: `libbacktrace_cv_lib_dwarf5=no ./configure` |
+| #158 | macOS arm64, `DW_FORM_addrx`: no longer occurs for the reporter, cause unknown |
+| #135 | OpenBSD: some failures disappear with GNU Binutils. 4 build ID failures remain, cause unknown without a test system |
+| #174 | Windows arm64: 2 `edtest` failures, too little information. Check again after #173 and #175 |
 
-## Vorgeschlagenes Vorgehen
+## Proposed approach
 
-1. PRs aus Gruppe 1 übernehmen, wie in `UPSTREAM-PRS.md` beschrieben.
-2. **Kleine, risikoarme Korrekturen:** #149, #154, #163, #134, #172.
-3. **Verhaltensänderungen:** #72/#91 (nach PR #181) und #60, jeweils mit neuem Test.
-4. **Dokumentation:** README um #78, #114 und #133 ergänzen.
-5. **Testsuite:** LTO-Korrektur #152, sinnvoll als eigener CI-Lauf.
-6. **Windows:** #173 und #175 zusammen mit PR #167, sobald eine Windows-Testumgebung (CI) vorhanden ist.
-7. **Danach entscheiden:** #176 und #108.
+1. Adopt the PRs from group 1 as described in `UPSTREAM-PRS.md`.
+2. **Small, low-risk fixes:** #149, #154, #163, #134, #172.
+3. **Behavior changes:** #72/#91 (after PR #181) and #60, each with a new test.
+4. **Documentation:** add #78, #114 and #133 to the README.
+5. **Test suite:** LTO fix #152, useful as a separate CI run.
+6. **Windows:** #173 and #175 together with PR #167, once a Windows test environment (CI) is available.
+7. **Decide afterwards:** #176 and #108.
 
-Die Lösungen zu #60, #72, #134, #149, #154 und #163 sind auch für Upstream interessant. Werden sie dort eingereicht
-und angenommen, muss der Fork sie nicht dauerhaft pflegen.
+The solutions for #60, #72, #134, #149, #154 and #163 are also of interest to upstream. If they are submitted and
+accepted there, the fork does not have to maintain them permanently.

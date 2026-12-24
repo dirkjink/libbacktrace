@@ -1,129 +1,130 @@
-# Offene Upstream-PRs: Bewertung für diesen Fork
+# Open upstream PRs: assessment for this fork
 
-Stand: 24.12.2026. Quelle: `ianlancetaylor/libbacktrace`, 25 offene PRs.
-Basis: `master` = `0b9b49cf4a2c9229fc052d6716e1528b2f23e91a`, identisch mit dem aktuellen Upstream-`master`.
+As of 2026-12-24. Source: `ianlancetaylor/libbacktrace`, 25 open PRs.
+Base: `master` = `0b9b49cf4a2c9229fc052d6716e1528b2f23e91a`, identical to the current upstream `master`.
 
-## Ergebnis
+## Result
 
-| Empfehlung | PRs |
+| Recommendation | PRs |
 |---|---|
-| **Übernehmen** (12) | #168, #171, #177, #178, #179, #180, #181, #182, #183, #184, #185, #187 |
-| **Übernehmen nach Anpassung** (5) | #70, #92, #100, #147, #167 |
-| **Nur einen Teil herauslösen** (2) | #106, #159 |
-| **Nicht übernehmen** (6) | #19, #51, #63, #102, #132, #156 |
+| **Adopt** (12) | #168, #171, #177, #178, #179, #180, #181, #182, #183, #184, #185, #187 |
+| **Adopt after changes** (5) | #70, #92, #100, #147, #167 |
+| **Extract one part only** (2) | #106, #159 |
+| **Do not adopt** (6) | #19, #51, #63, #102, #132, #156 |
 
-Die zwölf PRs der ersten Gruppe lassen sich zusammen mit #70 konfliktfrei auf `master` anwenden. Diese Kombination
-baut ohne Warnungen und besteht `make check` (42 von 42).
+The twelve PRs in the first group, together with #70, apply to `master` without conflicts. This combination builds
+without warnings and passes `make check` (42 of 42).
 
-## Was geprüft wurde
+## What was checked
 
-- Beschreibungen, Diskussionen und Diffs aller PRs. Ausnahme: Bei #19, #106 und #132 wurden die Build-Dateien nur
-  teilweise gelesen.
-- 19 PRs einzeln auf `master` angewendet, gebaut und mit `make check` getestet (Ubuntu 24.04, GCC 13.3, x86-64).
-  18 bestehen mit 42/42, #100 baut ohne neu erzeugte Autotools-Dateien nicht.
-- Eigene Reproduktionen der Fehler, jeweils ohne und mit Patch, da die Testsuite die meisten Fälle nicht abdeckt.
+- Descriptions, discussions and diffs of all PRs. Exception: for #19, #106 and #132, the build files were only
+  partly read.
+- 19 PRs were applied to `master` one at a time, built and tested with `make check` (Ubuntu 24.04, GCC 13.3, x86-64).
+  18 pass with 42/42; #100 does not build without regenerated Autotools files.
+- The bugs were reproduced independently, with and without the patch, because the test suite does not cover most cases.
 
-**Nicht geprüft:** Windows, macOS, VxWorks, Big-Endian, 32 Bit und Clang. `pecoff.c` wird unter Linux nicht in die
-Bibliothek eingebaut; das bestandene `make check` sagt über #147, #159 und #167 daher nichts aus.
+**Not checked:** Windows, macOS, VxWorks, big-endian, 32-bit and Clang. On Linux, `pecoff.c` is not built into the
+library, so the passing `make check` says nothing about #147, #159 and #167.
 
-## 1. Übernehmen
+## 1. Adopt
 
-| PR | Inhalt | Nachweis: vorher → nachher |
+| PR | Content | Evidence: before → after |
 |---|---|---|
-| #183 | Findet die Unit bei verschachtelten Adressbereichen | 100.000 Zufallsfälle: 22 % der Adressen nicht gefunden → 0 % |
-| #187 | Ignoriert Symbole aus nicht geladenen Sections (LLVM-Coverage) | Konstruierter Fall: 150 von 150 Adressen falsch benannt → alle richtig |
-| #182 | Liest das Ende eines zlib-Streams byteweise | Gültiger Stream wird abgelehnt → korrekt entpackt. Bringt einen Test mit |
-| #181 | Absolute Dateinamen in DWARF 5 (Clang) | `/build//var/tmp/abs.c` → `/var/tmp/abs.c` |
-| #185 | Funktionsname über zweiten `abstract_origin` (GCC-LTO) | Name `NULL` → `Session` |
-| #184 | Überspringt leere Funktionsbereiche | Nicht selbst reproduziert; Diff ist schlüssig. Laut Autor 94 von 11.637 Aufrufstellen korrigiert |
-| #171 | Sortierung mit garantiertem O(n log n) | Ungünstige Eingabe, 30.000 Elemente: 0,66 s → 0,004 s. Zufallsdaten, 1 Mio.: 0,23 s → 0,09 s |
-| #168 | Cache für gemeinsam genutzte Abbrev-Tabellen | 20.000 Units: 0,73 s und 509 MB → 0,05 s und 22 MB |
-| #177 | Prüft Section-Indizes | SIGSEGV → Fehlermeldung |
-| #178 | Prüft die Größe der Build-ID-Note | SIGSEGV → Note ignoriert, Auflösung klappt |
-| #179 | Prüft Dateigröße vor `mmap` | SIGBUS → `file too short` |
-| #180 | `__builtin_bswap32` nur bei GCC-kompatiblen Compilern | Nicht testbar (Big-Endian, EDG-Compiler). Zwei Zeilen, für GCC und Clang ohne Wirkung |
+| #183 | Finds the unit in nested address ranges | 100,000 random cases: 22% of addresses not found → 0% |
+| #187 | Ignores symbols from sections that are not loaded (LLVM coverage) | Constructed case: 150 of 150 addresses misnamed → all correct |
+| #182 | Reads the end of a zlib stream byte by byte | Valid stream rejected → decompressed correctly. Includes a test |
+| #181 | Absolute file names in DWARF 5 (Clang) | `/build//var/tmp/abs.c` → `/var/tmp/abs.c` |
+| #185 | Function name via a second `abstract_origin` (GCC LTO) | Name `NULL` → `Session` |
+| #184 | Skips empty function ranges | Not reproduced independently; the diff is sound. According to the author, it corrects 94 of 11,637 call sites |
+| #171 | Sorting with guaranteed O(n log n) | Unfavorable input, 30,000 elements: 0.66 s → 0.004 s. Random data, 1 million: 0.23 s → 0.09 s |
+| #168 | Cache for shared abbrev tables | 20,000 units: 0.73 s and 509 MB → 0.05 s and 22 MB |
+| #177 | Checks section indexes | SIGSEGV → error message |
+| #178 | Checks the size of the build ID note | SIGSEGV → note ignored, lookup works |
+| #179 | Checks the file size before `mmap` | SIGBUS → `file too short` |
+| #180 | `__builtin_bswap32` only with GCC-compatible compilers | Not testable (big-endian, EDG compiler). Two lines, no effect for GCC and Clang |
 
-Anmerkungen:
+Notes:
 
-- **#183** ist mit 157 neuen und 129 entfernten Zeilen der größte Eingriff, hat aber auch den größten Nutzen für
-  C++-Programme ohne Optimierung. Die Zufallsfälle enthalten nur sauber verschachtelte Bereiche. Der PR bringt keinen Test mit.
-- **#177:** Ian Lance Taylor hat gefragt, ob die Bibliothek beschädigte Dateien überhaupt abfangen soll. Eine
-  Ablehnung durch Upstream ist also möglich. Für den Einsatz im Crash-Handler spricht der Patch trotzdem.
-- **#187** ist upstream noch ein Entwurf (zuletzt geändert am 23.12.2026). Vor der Übernahme den Stand prüfen.
-- **#171** kostet auf vorsortierten Daten etwas Zeit (1 Mio. Elemente: 0,030 s → 0,046 s, einmalig gemessen).
+- **#183** is the largest change, with 157 lines added and 129 removed, but it also brings the greatest benefit for C++
+  programs built without optimization. The random cases contain only properly nested ranges. The PR does not include a
+  test.
+- **#177:** Ian Lance Taylor asked whether the library should handle corrupt files at all, so upstream may reject it.
+  Use in crash handlers still speaks for the patch.
+- **#187** is still a draft upstream (last changed on 2026-12-23). Check its state before adopting it.
+- **#171** costs some time on presorted data (1 million elements: 0.030 s → 0.046 s, measured once).
 
-## 2. Übernehmen nach Anpassung
+## 2. Adopt after changes
 
-**#70 – Debuglink zeigt auf die Datei selbst.** Der Fehler besteht noch: Haben Programm und Debug-Datei denselben Namen,
-bricht die Suche beim Programm selbst ab, und es gibt keine Symbole. Mit Patch funktioniert die Auflösung.
-Anpassung: Formatierung und `//`-Kommentar an den Projektstil angleichen.
+**#70 – Debuglink points to the file itself.** The bug still exists: if the program and the debug file have the same
+name, the search stops at the program itself and there are no symbols. With the patch, the lookup works.
+Change needed: adapt the formatting and the `//` comment to the project style.
 
-**#167 – Basisadresse für `backtrace_syminfo` unter Windows.** `pecoff.c:857` übergibt die bevorzugte statt der
-tatsächlichen Ladeadresse. Mit ASLR passen die Symbole deshalb nicht. Der Ansatz ist richtig.
-Anpassung: Ohne `windows.h` ist `module_handle` 0, dort muss `image_base` erhalten bleiben. Windows-Test nötig.
+**#167 – Base address for `backtrace_syminfo` on Windows.** `pecoff.c:857` passes the preferred load address instead of
+the actual one, so the symbols do not match under ASLR. The approach is correct.
+Change needed: without `windows.h`, `module_handle` is 0, and `image_base` must be kept in that case. Needs a Windows
+test.
 
-**#147 – Nutzung innerhalb einer Windows-DLL.** Behebt eine falsche Basisadresse und einen Absturz nach dem Entladen der
-DLL. Der Reviewer hat beide Commits im Grundsatz akzeptiert.
-Anpassung: Rückfall auf `GetModuleHandle (NULL)`, wenn `GetModuleHandleA (filename)` nichts findet; Einrückung
-korrigieren. Windows-Test nötig.
+**#147 – Use inside a Windows DLL.** Fixes a wrong base address and a crash after the DLL is unloaded. The reviewer
+accepted both commits in principle.
+Changes needed: fall back to `GetModuleHandle (NULL)` if `GetModuleHandleA (filename)` finds nothing; fix the
+indentation. Needs a Windows test.
 
-**#92 – pkg-config-Datei.** Nützlich für Paketierer und mehrfach nachgefragt. Passt nicht mehr auf `Makefile.am`,
-der Konflikt ist klein.
-Anpassung: `configure` und `Makefile.in` neu erzeugen, möglichst mit Automake 1.15.1 wie bisher (installiert ist
-1.16.5). Zu entscheiden: Der PR führt die Version „1.0“ ein, Upstream vergibt aber keine Versionen.
+**#92 – pkg-config file.** Useful for packagers and requested several times. No longer applies to `Makefile.am`; the
+conflict is small.
+Changes needed: regenerate `configure` and `Makefile.in`, preferably with Automake 1.15.1 as before (1.16.5 is
+installed). To be decided: the PR introduces version "1.0", but upstream does not assign versions.
 
-**#100 – Konfigurierbare Debug-Verzeichnisse (NixOS, Guix).** Baut nach `autoreconf`; die Tests liefen in dieser
-Variante nicht.
-Anpassungen:
-- Der Standardwert wird `$libdir/debug`, bei Standardinstallation also `/usr/local/lib/debug` statt `/usr/lib/debug`.
-  Der alte Standard muss bleiben, sonst werden Debug-Pakete nicht mehr gefunden.
-- `strtok` ist nicht threadsicher und muss ersetzt werden.
-- Die Suche per Debuglink nutzt weiterhin den festen Pfad und sollte einbezogen werden.
+**#100 – Configurable debug directories (NixOS, Guix).** Builds after `autoreconf`; the tests were not run in this
+variant.
+Changes needed:
+- The default becomes `$libdir/debug`, which in a default installation is `/usr/local/lib/debug` instead of
+  `/usr/lib/debug`. The old default must stay, otherwise debug packages are no longer found.
+- `strtok` is not thread-safe and must be replaced.
+- The debuglink search still uses the fixed path and should be included.
 
-Nur sinnvoll, wenn solche Plattformen für diesen Fork relevant sind.
+Only worthwhile if such platforms are relevant to this fork.
 
-## 3. Nur einen Teil herauslösen
+## 3. Extract one part only
 
-**#159 – Externe Debug-Dateien für PE/COFF.** In dieser Form nicht übernehmen:
-- Statusmeldungen wie „Found .gnu_debuglink“ laufen über den Fehler-Callback. Anwendungen sehen im Erfolgsfall Fehler.
-- Scheitert das Lesen der Debug-Datei, wird ihr Deskriptor zweimal geschlossen.
-- `.gnu_debugaltlink` wird wie eine vollständige Debug-Datei behandelt, ist aber nur eine Ergänzung (dwz).
+**#159 – External debug files for PE/COFF.** Do not adopt in this form:
+- Status messages such as "Found .gnu_debuglink" go through the error callback, so applications see errors on success.
+- If reading the debug file fails, its descriptor is closed twice.
+- `.gnu_debugaltlink` is treated as a complete debug file, but it is only a supplement (dwz).
 
-**Herauslösen:** eine echte Fehlerkorrektur, die auch `master` betrifft. In `pecoff.c:976` steht
-`error_callback = dll_context->data`, richtig ist `dll_context->error_callback`. Tritt beim Laden einer DLL ein Fehler
-auf, wird sonst ein Datenzeiger als Funktion aufgerufen. Diese Zeile allein genügt aber nicht: Der gespeicherte
-Datenzeiger kann beim späteren Laden einer DLL bereits ungültig sein. Vollständige Lösung siehe
-`UPSTREAM-ISSUES.md`, Issue #175.
+**Extract:** a genuine bug fix that also affects `master`. `pecoff.c:976` has `error_callback = dll_context->data`;
+the correct value is `dll_context->error_callback`. Otherwise, if an error occurs while a DLL is being loaded, a data
+pointer is called as a function. This line alone is not enough, however: the stored data pointer may already be invalid
+when a DLL is loaded later. For the complete solution, see `UPSTREAM-ISSUES.md`, issue #175.
 
-**#106 – VxWorks.** Hat Konflikte und ist seit 2024 ohne Fortschritt. Ohne VxWorks-Bedarf nicht übernehmen.
-**Herauslösen:** die Korrektur der `getpagesize`-Prüfung (`mmap.c:45`, `mmapio.c:43`). `#ifndef HAVE_DECL_GETPAGESIZE`
-greift nie, da Autoconf das Makro immer auf 0 oder 1 setzt. Richtig ist `#if !HAVE_DECL_GETPAGESIZE`.
+**#106 – VxWorks.** Has conflicts and has made no progress since 2024. Do not adopt unless VxWorks is needed.
+**Extract:** the fix for the `getpagesize` check (`mmap.c:45`, `mmapio.c:43`). `#ifndef HAVE_DECL_GETPAGESIZE` never
+takes effect, because Autoconf always sets the macro to 0 or 1. The correct form is `#if !HAVE_DECL_GETPAGESIZE`.
 
-## 4. Nicht übernehmen
+## 4. Do not adopt
 
-| PR | Grund |
+| PR | Reason |
 |---|---|
-| #63 | Bereits enthalten: `7409767` (07.07.2022) macht dieselbe Änderung |
-| #102 | Durch #171 überholt: gleich schnell auf Zufallsdaten, behebt aber den schlechtesten Fall nicht und ruft bei falscher Ausrichtung `abort()` auf |
-| #156 | Fehlerhaft: Der Stapelzähler wird nie erhöht, Lücken werden nicht mehr gefüllt. Im Zufallstest schlechter als `master` (24 % statt 22 % nicht gefunden). #183 löst auch das Rekursionsproblem |
-| #51 | Veraltet: `checkout@v2`, abgeschaltete Runner (Ubuntu 18.04 und 20.04), Fehler auf macOS und Windows werden toleriert. Besser ein eigener Workflow |
-| #19 | CMake, von 2018, offene Review-Punkte, unter Windows fest eingetragene Konfiguration |
-| #132 | CMake, vollständiger als #19, aber laut Autor 8 fehlschlagende Tests unter Windows |
+| #63 | Already included: `7409767` (2022-07-07) makes the same change |
+| #102 | Superseded by #171: equally fast on random data, but does not fix the worst case and calls `abort()` on incorrect alignment |
+| #156 | Defective: the stack counter is never incremented, so gaps are no longer filled. Worse than `master` in the random test (24% instead of 22% not found). #183 also solves the recursion problem |
+| #51 | Outdated: `checkout@v2`, retired runners (Ubuntu 18.04 and 20.04), failures on macOS and Windows are tolerated. A workflow of our own is better |
+| #19 | CMake, from 2018, open review comments, hard-coded configuration on Windows |
+| #132 | CMake, more complete than #19, but 8 failing tests on Windows according to the author |
 
-Zu CMake: Ein zweites Build-System müsste bei jeder Änderung an `configure.ac` nachgezogen werden. Falls CMake
-gebraucht wird, ist #132 die bessere Grundlage.
+On CMake: a second build system would have to be updated with every change to `configure.ac`. If CMake is needed, #132
+is the better starting point.
 
-## Vorgeschlagenes Vorgehen
+## Proposed approach
 
-1. **Falsche oder fehlende Ergebnisse:** #181, #182, #183, #184, #185, #187, dazu #70.
-2. **Abstürze:** #177, #178, #179 und der Einzeiler aus #159.
-3. **Leistung und Portabilität:** #168, #171, #180 und die `getpagesize`-Korrektur aus #106.
-4. **Windows:** #147 und #167, erst wenn eine Windows-Testumgebung vorhanden ist, etwa ein CI-Lauf mit MinGW.
-5. **Optional:** #92 und #100.
+1. **Wrong or missing results:** #181, #182, #183, #184, #185, #187, plus #70.
+2. **Crashes:** #177, #178, #179 and the one-line fix from #159.
+3. **Performance and portability:** #168, #171, #180 and the `getpagesize` fix from #106.
+4. **Windows:** #147 and #167, only once a Windows test environment is available, such as a CI run with MinGW.
+5. **Optional:** #92 and #100.
 
-Hinweise zur Umsetzung:
+Implementation notes:
 
-- Je PR ein `git cherry-pick -x`, damit Autor und Herkunft erhalten bleiben.
-- Übernimmt Upstream einen PR später in veränderter Form, sind beim Abgleich Konflikte zu erwarten. Am ehesten
-  betrifft das #183. Ein eigener Branch für die Übernahmen hält `master` deckungsgleich mit Upstream.
-- Für #181, #183, #185 und #187 fehlen Tests. Die Reproduktionen aus dieser Prüfung eignen sich als Vorlage.
+- Use one `git cherry-pick -x` per PR, so that author and origin are preserved.
+- If upstream later adopts a PR in a modified form, expect conflicts when syncing. #183 is the most likely case. A
+  separate branch for the adopted changes keeps `master` identical to upstream.
+- #181, #183, #185 and #187 lack tests. The reproductions from this review can serve as templates.

@@ -21,12 +21,13 @@ All three branches are permanent.
 | Branch | Content | Build system and directories |
 |---|---|---|
 | `master` | The modernized project; main branch of this fork | New (planned) |
-| [`upstream-master`](https://github.com/dirkjink/libbacktrace/tree/upstream-master) | Unmodified copy of the upstream `master` branch | Original |
+| [`upstream-master`](https://github.com/dirkjink/libbacktrace/tree/upstream-master) | Unmodified copy of the upstream `master` branch; points to its head | Original |
 | [`upstream-fixes`](https://github.com/dirkjink/libbacktrace/tree/upstream-fixes) | Upstream plus reviewed bug fixes, described in its [BRANCH.md](https://github.com/dirkjink/libbacktrace/blob/upstream-fixes/BRANCH.md) | Original |
 
 ### Staying in sync with upstream
 
-1. `upstream-master` follows the upstream `master` branch commit by commit. No changes are made there.
+1. `upstream-master` follows the upstream `master` branch commit by commit. It should always point to the head of that
+   branch, and so documents the current state of upstream. No changes are made there, not even to its README.
 2. New upstream changes are merged from `upstream-master` into `master` regularly and adapted to the new structure where
    necessary.
 
@@ -36,6 +37,24 @@ original, compare it with `upstream-master`:
 ```sh
 git diff upstream-master...master
 ```
+
+To check whether `upstream-master` is up to date, compare the two commit hashes. They must be the same:
+
+```sh
+git ls-remote https://github.com/ianlancetaylor/libbacktrace.git refs/heads/master
+git ls-remote https://github.com/dirkjink/libbacktrace.git refs/heads/upstream-master
+```
+
+To update it:
+
+```sh
+git fetch https://github.com/ianlancetaylor/libbacktrace.git master
+git switch upstream-master
+git merge --ff-only FETCH_HEAD
+git push origin upstream-master
+```
+
+`--ff-only` makes the merge fail if `upstream-master` contains a commit that upstream does not have.
 
 ### Which branch to use
 

@@ -125,13 +125,9 @@ static int test1 (void) __attribute__ ((noinline, noclone, optnone, unused));
 static int f2 (int) __attribute__ ((noinline, noclone));
 static int f3 (int, int) __attribute__ ((noinline, noclone));
 
-static int test1 (void) {
-  return f2 (__LINE__) + 1;
-}
+static int test1 (void) { return f2 (__LINE__) + 1; }
 
-static int f2 (int f1line) {
-  return f3 (f1line, __LINE__) + 2;
-}
+static int f2 (int f1line) { return f3 (f1line, __LINE__) + 2; }
 
 static int
 f3 (int f1line, int f2line)
@@ -173,18 +169,18 @@ f3 (int f1line, int f2line)
     {
       /* This assumes a particular pattern for the definitions of f1 and
 	 f2, above.  */
-      if (data.mdall[1].decl_lineno != f2line - 1)
+      if (data.mdall[1].decl_lineno != f2line)
 	{
 	  fprintf (stderr,
 		   "test1: incorrect f2 decl_lineno; got %d, expected %d\n",
-		   data.mdall[1].decl_lineno, f2line - 1);
+		   data.mdall[1].decl_lineno, f2line);
 	  data.bdata.failed = 1;
 	}
-      if (data.mdall[2].decl_lineno != f1line - 1)
+      if (data.mdall[2].decl_lineno != f1line)
 	{
 	  fprintf (stderr,
 		   "test1: incorrect f1 decl_lineno; got %d, expected %d\n",
-		   data.mdall[2].decl_lineno, f1line - 1);
+		   data.mdall[2].decl_lineno, f1line);
 	  data.bdata.failed = 1;
 	}
     }

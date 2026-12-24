@@ -1,4 +1,9 @@
 # libbacktrace
+
+> **Branch `upstream-fixes`:** libbacktrace plus geprüfte Fehlerkorrekturen, die im
+> [Original-Repo](https://github.com/ianlancetaylor/libbacktrace) noch fehlen.
+> Zweck, Regeln und Inhalt: [BRANCH.md](BRANCH.md).
+
 A C library that may be linked into a C/C++ program to produce symbolic backtraces
 
 Initially written by Ian Lance Taylor <iant@golang.org>.

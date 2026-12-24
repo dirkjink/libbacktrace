@@ -41,6 +41,9 @@ These issues are addressed in the branch `upstream-fixes`:
 | #172 | `932a79de44559a51a3bc98d60fc5627242580481` | Patch by Bruno Haible from the issue |
 | #173 (partly) | `47202eb476d9c45769f5a1ee009fe7b433541038`<br>`791deb82a16a0268791b2a1cde2ea9993a043171` | PR #167 |
 | #173 (`ttest`) | `50a55956f67a784c936de7e7bee8089ffd9a22d4` | Own fix |
+| #152 | `2a96f4b84188b48842f1a72f7feb6ce9ce56b12c` | Own fix |
+| #174 | `775a311c51eb71e2f122a92b47c3ed0f9cb4f681` | Own fix |
+| #175 | `775a311c51eb71e2f122a92b47c3ed0f9cb4f681`<br>`cdbba4fa9dafb98a0213e7592e25a978ba26f77a` | Own fix |
 
 #173 is only partly fixed: 7 of the 9 failing tests now pass. The two debuglink tests remain. [BRANCH.md](BRANCH.md)
 describes the cause of the `ttest` crash.
@@ -50,8 +53,7 @@ aborts without the fix and runs all tests with it.
 
 #60 and #72/#91 change behavior that callers can see; see [BRANCH.md](BRANCH.md).
 
-**Not included yet:** #152 (prototype exists), #65 (needs PR #92), and all issues from groups 3 to 5 except #172 and
-part of #173.
+**Not included yet:** #65 (needs PR #92), and all issues from groups 3 to 5 except #172, #174, #175 and part of #173.
 
 ## 1. Solvable with a PR
 
@@ -142,14 +144,13 @@ This fits the fact that only the static test functions are missing.
 - 2 tests (`ttest`) crash because of a race during the initialization. The bug from #175 is not the cause. Fixed; see
   [BRANCH.md](BRANCH.md).
 
-**#175 – Crash of `backtrace_print` on Windows/arm64.** Cause not confirmed. One candidate is a bug in the DLL
-notification code (`pecoff.c`) that affects all Windows variants:
-- Line 976 uses the data pointer as the error callback.
-- The stored data pointer comes from the first call. With `backtrace_print`, it points to a local variable that no
-  longer exists when a DLL is loaded later.
-
-**Solution:** Use a separate, empty error callback without a data pointer in the notification code.
-Then check with a debugger on arm64 whether the crash persists.
+**#175 – Crash of `backtrace_print` on Windows/arm64.** Fixed. Cause: `configure` did not recognize arm64 object files
+(`filetype.awk`), so libbacktrace was built without PE/COFF support. The replacement code in `unknown.c` did not set
+`syminfo_fn`, and `backtrace_print` called this NULL pointer.
+**Solution:** recognize the machine type in `filetype.awk`, and set `syminfo_fn` in `unknown.c`. The second fix also
+prevents the crash on any other platform that `configure` does not know.
+The bug in the DLL notification code that was suspected at first is a separate one. It is fixed too; see
+[BRANCH.md](BRANCH.md).
 
 **#157 – No information about third-party DLLs.** Solution in two steps: report module names (see #108), then read names
 from the export table as a substitute for missing symbols.
@@ -199,7 +200,7 @@ README. Reading directly from the object files would be considerably more work.
 | #123 | macOS 12: according to upstream, the rest is due to `dsymutil` lacking DWARF 5 support. Workaround: `libbacktrace_cv_lib_dwarf5=no ./configure` |
 | #158 | macOS arm64, `DW_FORM_addrx`: no longer occurs for the reporter, cause unknown |
 | #135 | OpenBSD: some failures disappear with GNU Binutils. 4 build ID failures remain, cause unknown without a test system |
-| #174 | Windows arm64: 2 `edtest` failures, too little information. Check again after #173 and #175 |
+| #174 | Windows arm64: 2 `edtest` failures. Fixed: same cause as #175. Without PE/COFF support there is no debug information, and most other tests skipped their contents |
 
 ## Proposed approach
 

@@ -55,12 +55,12 @@ branch and for pull requests:
 
 | Platform | Known failures |
 |---|---|
-| Linux x86-64 (GCC, GCC with `-O0`, Clang), i386 (GCC), arm64 (GCC) | None |
-| macOS arm64 | `mdtest`: the Makefile does not create its dSYM file |
+| Linux x86-64 (GCC, GCC with `-O0`, GCC with LTO, Clang), i386 (GCC), arm64 (GCC) | None |
+| macOS arm64 | None |
 | Windows x86-64 (MSYS2 UCRT64, GCC) | `btest_gnudebuglink`, `btest_gnudebuglinkfull` (upstream issue #173) |
-| Windows arm64 (MSYS2 CLANGARM64, Clang) | `edtest`, `edtest_alloc` (upstream issue #174) |
+| Windows arm64 (MSYS2 CLANGARM64, Clang) | `btest_gnudebuglink`, `btest_gnudebuglinkfull` (upstream issue #173) |
 
-The unmodified upstream code has these known failures too, and more on Windows. The workflow lists them; any other failure makes it fail, and so
+The unmodified upstream code has these known failures too, and more on macOS and Windows. The workflow lists them; any other failure makes it fail, and so
 does a known failure that no longer occurs. A fix for one of them therefore also removes its entry.
 
 ## Syncing with upstream
@@ -105,6 +105,12 @@ Ubuntu 24.04 (GCC 13.3, x86-64). The CI workflow tests the state of the branch o
 | [Issue #60](https://github.com/ianlancetaylor/libbacktrace/issues/60) | Count inlined functions when skipping frames (with test) | `32d0ce7ccb680f1e247ca0fff42e0685587d6ad9` | open upstream |
 | [PR #167](https://github.com/ianlancetaylor/libbacktrace/pull/167), part of issue #173 | Use the actual load address for symbols on Windows; follow-up: keep the preferred address without `windows.h` | `47202eb476d9c45769f5a1ee009fe7b433541038`<br>`791deb82a16a0268791b2a1cde2ea9993a043171` | open upstream |
 | Part of [issue #173](https://github.com/ianlancetaylor/libbacktrace/issues/173); cause [not described upstream](#fixes-that-are-not-described-upstream) | Do not clear `fileline_fn` when two threads initialize at once | `50a55956f67a784c936de7e7bee8089ffd9a22d4` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Use a separate error callback for DLL notifications on Windows | `5175aea5b291cd8fe32edd982b8dcac52e54cb6f` | not reported upstream |
+| Part of [PR #106](https://github.com/ianlancetaylor/libbacktrace/pull/106) | Fix the check for a missing `getpagesize` declaration | `606a9bc89750eced5cf3c8a9e734742ab3ffdb61` | open upstream |
+| [Issue #152](https://github.com/ianlancetaylor/libbacktrace/issues/152) | Keep GCC from cloning functions in the tests with LTO | `2a96f4b84188b48842f1a72f7feb6ce9ce56b12c` | open upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Create a dSYM file for `mdtest` on macOS | `161ac252c7b34102f2a994e71d430c0167fecb29` | not reported upstream |
+| [Issue #175](https://github.com/ianlancetaylor/libbacktrace/issues/175) | Set `syminfo_fn` for an unknown executable format | `cdbba4fa9dafb98a0213e7592e25a978ba26f77a` | open upstream |
+| [Issue #174](https://github.com/ianlancetaylor/libbacktrace/issues/174), [#175](https://github.com/ianlancetaylor/libbacktrace/issues/175) | Recognize PE/COFF object files for arm64 | `775a311c51eb71e2f122a92b47c3ed0f9cb4f681` | open upstream |
 
 ### Fixes that are not described upstream
 
@@ -128,6 +134,30 @@ As of 2026-12-24, no upstream issue or PR describes the following bugs or their 
   `ttest_alloc` in 100 of 100 and in none of 100. With only one thread, or after a first backtrace in the main thread, it
   did not crash without the fix either. The change in `xcoff.c` has been neither compiled nor tested.
 - **Workaround without the fix:** create one backtrace, or call `backtrace_pcinfo` once, before starting other threads.
+
+#### Crash after an error while a DLL is loaded
+
+- **Commit:** `5175aea5b291cd8fe32edd982b8dcac52e54cb6f`
+- **Affected:** `pecoff.c` on Windows, after the first backtrace.
+- **Symptom:** the program crashes when it loads a DLL that libbacktrace cannot read, for example because its file name
+  cannot be represented in the active code page.
+- **Cause:** libbacktrace registers a function that Windows calls for every loaded DLL. This function used the data
+  pointer as the error callback, so an error called an arbitrary address. The saved callback and data would not be safe
+  either: they come from the first libbacktrace call and may no longer be valid. `backtrace_print`, for example, passes a
+  local variable.
+- **Fix:** ignore errors in this function. No caller is waiting for them.
+- **Evidence:** a test program that loads such a DLL crashed before the fix and continues after it, on Windows x86-64 and
+  arm64. The program is not part of the test suite.
+- **Note:** we first suspected this bug to be the cause of issue #175. It is not; see
+  [UPSTREAM-ISSUES.md](UPSTREAM-ISSUES.md).
+
+#### `mdtest` fails on macOS
+
+- **Commit:** `161ac252c7b34102f2a994e71d430c0167fecb29`
+- **Affected:** only the test suite (`Makefile.am`).
+- **Cause:** on macOS, debug information is read from a dSYM file. The Makefile creates one for every test that needs it,
+  except for `mdtest`.
+- **Fix:** create `mdtest.dSYM` too.
 
 #### Memory leak in PR #70
 

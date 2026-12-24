@@ -36,12 +36,16 @@ in each commit.
 | #180 | `5086992dfa81d1ea79fd6dc874b369376b640f5b` | `1409a069a4e791ab1719b9f0874e50773c536f00` |
 | #70 | `860539d8d9bfd0d108d0927032801ad25a3be914`<br>`ce1cb4dbfc102574ea5b964a59d2ffeba942cff1` | `df606c6f5fef261568471ba111a9333e37583998`<br>– (our follow-up) |
 | #167 | `47202eb476d9c45769f5a1ee009fe7b433541038`<br>`791deb82a16a0268791b2a1cde2ea9993a043171` | `0ec32ff4354df040785c73fa19902828f8290c39`<br>– (our follow-up) |
+| #106 (`getpagesize` check only) | `606a9bc89750eced5cf3c8a9e734742ab3ffdb61` | – (own commit, same correction) |
 
 The follow-up to #70 adapts the style and fixes a memory leak in the PR: the file name was not freed when the loop was
 detected. The follow-up to #167 keeps the preferred load address if `windows.h` is not available. The CI workflow confirms
 #167 on Windows x86-64: five tests that failed before now pass.
 
-**Not included yet:** #92, #100 and #147 (changes needed first), and the parts to be extracted from #106 and #159.
+The bug in `pecoff.c:976` that is described under #159 is fixed completely in
+`5175aea5b291cd8fe32edd982b8dcac52e54cb6f`; see [BRANCH.md](BRANCH.md).
+
+**Not included yet:** #92, #100 and #147 (changes needed first).
 
 ## What was checked
 

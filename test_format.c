@@ -988,6 +988,12 @@ test_files (void)
   set (&file, LINES + S_SIZE, ~(uint64_t) 0, WORD);
   expect_error ("debug section with an overflow of its end", &file, TEXT, 1,
 		"");
+
+  /* There is only the symbol of the file, and no function.  */
+  xcoff_file (&file);
+  set (&file, NSYMS, 2, 4);
+  memmove (file.data + SYMBOLS + 36, file.data + NAMES, 35);
+  expect_line ("no functions", &file, TEXT + 0x1c, "(null)", 0);
 }
 
 #endif /* defined (TEST_XCOFF) */

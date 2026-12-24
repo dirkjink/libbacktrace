@@ -769,6 +769,11 @@ xcoff_lookup_pc (struct backtrace_state *state,
     ++pc;
 
   /* Find the function first.  */
+  if (fdata->func_vec.count == 0)
+    {
+      *found = 0;
+      return 0;
+    }
   fn = ((struct xcoff_func *)
 	bsearch (&pc, fdata->func_vec.vec.base, fdata->func_vec.count,
 		 sizeof (struct xcoff_func), xcoff_func_search));
@@ -805,10 +810,12 @@ xcoff_lookup_pc (struct backtrace_state *state,
   /* If part of a function other than the beginning comes from an
      include file, the line numbers are absolute, rather than
      relative to the beginning of the function.  */
-  incl = ((struct xcoff_incl *)
-	  bsearch (&match, fdata->incl_vec.vec.base,
-		   fdata->incl_vec.count, sizeof (struct xcoff_incl),
-		   xcoff_incl_search));
+  incl = NULL;
+  if (fdata->incl_vec.count > 0)
+    incl = ((struct xcoff_incl *)
+	    bsearch (&match, fdata->incl_vec.vec.base,
+		     fdata->incl_vec.count, sizeof (struct xcoff_incl),
+		     xcoff_incl_search));
   if (incl != NULL && incl->filename != NULL)
     {
       bincl = ((struct xcoff_incl *)

@@ -97,7 +97,7 @@ typedef struct {
       uint64_t image_base;
     } pep;
   } u;
-} b_coff_optional_header;
+} __attribute__((packed)) b_coff_optional_header;
 
 // Values of magic in optional header.
 
@@ -117,7 +117,7 @@ typedef struct {
   uint16_t number_of_relocations;
   uint16_t number_of_line_numbers;
   uint32_t characteristics;
-} b_coff_section_header;
+} __attribute__((packed)) b_coff_section_header;
 
 // Coff symbol name.
 
@@ -315,7 +315,8 @@ static int coff_expand_symbol(b_coff_internal_symbol *isym,
     if (off >= strtab_size) {
       return -1;
     }
-    isym->name = (const char *)strtab + off;
+    // A string table that contains nothing but its length is not read.
+    isym->name = strtab == NULL ? "" : (const char *)strtab + off;
   }
   return 0;
 }
@@ -596,7 +597,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   off_t str_off;
   struct backtrace_view syms_view;
   off_t syms_off;
-  size_t syms_size;
+  uint64_t syms_size;
   int syms_view_valid;
   unsigned int syms_num;
   unsigned int i;
@@ -711,7 +712,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     // starts with its length (on 4 bytes).
     // Map the symbol table and the length of the string table.
     syms_off = fhdr.pointer_to_symbol_table;
-    syms_size = (size_t)syms_num * SYM_SZ;
+    syms_size = (uint64_t)syms_num * SYM_SZ;
 
     if (!backtrace_get_view(state, descriptor, syms_off, syms_size + 4,
                             error_callback, data, &syms_view)) {
@@ -721,7 +722,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
 
     str_size = coff_read4((const unsigned char *)syms_view.data + syms_size);
 
-    str_off = (off_t)((size_t)syms_off + syms_size);
+    str_off = (off_t)((uint64_t)syms_off + syms_size);
 
     if (str_size > 4) {
       // Map string table (including the length word).
@@ -731,6 +732,10 @@ static int coff_add(struct backtrace_state *state, int descriptor,
         goto fail;
       }
       str_view_valid = 1;
+      if (((const char *)str_view.data)[str_size - 1] != '\0') {
+        error_callback(data, "COFF string table is not terminated", 0);
+        goto fail;
+      }
     }
   }
 
@@ -744,7 +749,10 @@ static int coff_add(struct backtrace_state *state, int descriptor,
 
     if (s->name[0] == '/') {
       // Extended section name.
-      str_off = (unsigned int)atoi(s->name + 1);
+      char digits[sizeof s->name];
+      memcpy(digits, s->name + 1, sizeof digits - 1);
+      digits[sizeof digits - 1] = '\0';
+      str_off = (unsigned int)atoi(digits);
     } else {
       str_off = 0;
     }
@@ -763,6 +771,12 @@ static int coff_add(struct backtrace_state *state, int descriptor,
         sections[j].size = s->virtual_size <= s->size_of_raw_data
                                ? s->virtual_size
                                : s->size_of_raw_data;
+        if (sections[j].size != 0 &&
+            !libbacktrace_is_file_range(s->pointer_to_raw_data,
+                                        sections[j].size)) {
+          error_callback(data, "COFF debug section out of range", 0);
+          goto fail;
+        }
         break;
       }
     }
@@ -786,8 +800,9 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     }
 
     if (!coff_initialize_syminfo(state, module_base, is_64, sects, sects_num,
-                                 syms_view.data, syms_size, str_view.data,
-                                 str_size, error_callback, data, sdata)) {
+                                 syms_view.data, (size_t)syms_size,
+                                 str_view.data, str_size, error_callback, data,
+                                 sdata)) {
       backtrace_free(state, sdata, sizeof *sdata, error_callback, data);
       goto fail;
     }

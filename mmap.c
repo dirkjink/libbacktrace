@@ -42,7 +42,7 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include "backtrace.h"
 #include "internal.h"
 
-#ifndef HAVE_DECL_GETPAGESIZE
+#if !HAVE_DECL_GETPAGESIZE
 extern int getpagesize (void);
 #endif
 

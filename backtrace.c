@@ -45,8 +45,11 @@ POSSIBILITY OF SUCH DAMAGE.  */
 
 struct backtrace_data
 {
-  /* Number of frames to skip.  */
+  /* Number of physical frames to skip.  */
   int skip;
+  /* Number of reported frames to skip; one physical frame can report
+     several frames when functions were inlined.  */
+  int skip_reported;
   /* Library state.  */
   struct backtrace_state *state;
   /* Callback routine.  */
@@ -60,6 +63,60 @@ struct backtrace_data
   /* Whether there is any memory available.  */
   int can_alloc;
 };
+
+/* Callbacks used while there are frames to skip.  */
+
+static int
+skip_callback_plain (struct backtrace_data *bdata,
+		     struct backtrace_moredata *pmd, uintptr_t pc,
+		     const char *filename, int lineno, const char *function)
+{
+  struct backtrace_moredata md;
+
+  if (bdata->skip_reported > 0)
+    {
+      --bdata->skip_reported;
+      return 0;
+    }
+  if (pmd == NULL)
+    return bdata->callback (bdata->data, pc, filename, lineno, function);
+  md = *pmd;
+  md.backtrace_data = bdata->data;
+  return bdata->callback (&md, pc, filename, lineno, function);
+}
+
+static int
+skip_callback_moredata (void *vdata, uintptr_t pc, const char *filename,
+			int lineno, const char *function)
+{
+  struct backtrace_moredata *pmd = (struct backtrace_moredata *) vdata;
+
+  return skip_callback_plain ((struct backtrace_data *) pmd->backtrace_data,
+			      pmd, pc, filename, lineno, function);
+}
+
+static int
+skip_callback (void *vdata, uintptr_t pc, const char *filename, int lineno,
+	       const char *function)
+{
+  return skip_callback_plain ((struct backtrace_data *) vdata, NULL, pc,
+			      filename, lineno, function);
+}
+
+/* Error callback used while there are frames to skip.  */
+
+static void
+skip_error_callback (void *vdata, const char *msg, int errnum)
+{
+  struct backtrace_data *bdata = (struct backtrace_data *) vdata;
+
+  if (errnum == -1 && bdata->skip_reported > 0)
+    {
+      --bdata->skip_reported;
+      return;
+    }
+  bdata->error_callback (bdata->data, msg, errnum);
+}
 
 /* Unwind library callback routine.  This is passed to
    _Unwind_Backtrace.  */
@@ -86,7 +143,18 @@ unwind (struct _Unwind_Context *context, void *vdata)
   if (!ip_before_insn)
     --pc;
 
-  if (bdata->can_alloc)
+  if (bdata->skip_reported > 0)
+    {
+      if (bdata->can_alloc)
+	bdata->ret = backtrace_pcinfo (bdata->state, pc,
+				       (bdata->state->moredata
+					? skip_callback_moredata
+					: skip_callback),
+				       skip_error_callback, bdata);
+      else
+	--bdata->skip_reported;
+    }
+  else if (bdata->can_alloc)
     bdata->ret = backtrace_pcinfo (bdata->state, pc, bdata->callback,
 				   bdata->error_callback, bdata->data);
   else
@@ -120,7 +188,10 @@ backtrace_full (struct backtrace_state *state, int skip,
   struct backtrace_data bdata;
   void *p;
 
-  bdata.skip = skip + 1;
+  /* Skip the frame of this function; there are no inlined functions in
+     it.  Count the other frames to skip as they are reported.  */
+  bdata.skip = skip < 0 ? 0 : 1;
+  bdata.skip_reported = skip;
   bdata.state = state;
   bdata.callback = callback;
   bdata.error_callback = error_callback;

@@ -106,7 +106,7 @@ This API is provided by GCC and clang.
 ├── vcpkg.json                # vcpkg manifest (no dependencies)
 ├── CONVENTION.md             # the most important conventions on one page, with their rule IDs
 ├── CONTRIBUTING.md  SECURITY.md  LICENSE  LICENSES/  REUSE.toml
-├── docs/                     # start page of the docs site, decision records
+├── docs/                     # start page of the docs site, decision records, reports on upstream
 └── libbacktrace/             # the library package
     ├── libbacktrace/         # sources, headers and unit tests (*.test.c) side by side
     │   ├── private/          # headers that are never installed
@@ -133,6 +133,10 @@ All three branches are permanent.
 - For the original, unmodified library, use upstream itself or `upstream-master`.
 - For the original build system with additional bug fixes, use `upstream-fixes`.
 - For the modernized project, use `master`.
+
+Copies of the documents of `upstream-fixes` are in [docs/upstream](docs/upstream/upstream-fixes.md): the fixes, and the
+assessment of the open upstream [pull requests](docs/upstream/pull-requests.md) and
+[issues](docs/upstream/issues.md).
 
 ### Staying in sync with upstream
 

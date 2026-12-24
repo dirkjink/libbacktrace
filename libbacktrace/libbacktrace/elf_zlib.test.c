@@ -183,7 +183,7 @@ static void test_samples(struct backtrace_state *state) {
       v = strlen(tests[i].uncompressed);
     }
     for (j = 0; j < 8; ++j) {
-      p[j + 4] = (v >> ((7 - j) * 8)) & 0xff;
+      p[j + 4] = (char)((v >> ((7 - j) * 8)) & 0xff);
     }
     memcpy(p + 12, tests[i].compressed, tests[i].compressed_len);
     uncompressed = NULL;
@@ -314,12 +314,12 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
       fclose(e);
       continue;
     }
-    rbuf = malloc(st.st_size);
+    rbuf = malloc((size_t)st.st_size);
     if (rbuf == NULL) {
       perror("malloc");
       goto fail;
     }
-    got = fread(rbuf, 1, st.st_size, e);
+    got = fread(rbuf, 1, (size_t)st.st_size, e);
     fclose(e);
     if (got > 0) {
       orig_buf = (unsigned char *)rbuf;
@@ -355,7 +355,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   // Prepare the header that our library expects.
   memcpy(compressed_buf, "ZLIB", 4);
   for (i = 0; i < 8; ++i) {
-    compressed_buf[i + 4] = (orig_bufsize >> ((7 - i) * 8)) & 0xff;
+    compressed_buf[i + 4] = (char)((orig_bufsize >> ((7 - i) * 8)) & 0xff);
   }
 
   uncompressed_buf = malloc(orig_bufsize);
@@ -412,8 +412,8 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
       return;
     }
 
-    ctime = (ts2.tv_sec - ts1.tv_sec) * 1000000000;
-    ctime += ts2.tv_nsec - ts1.tv_nsec;
+    ctime = (size_t)((ts2.tv_sec - ts1.tv_sec) * 1000000000);
+    ctime += (size_t)(ts2.tv_nsec - ts1.tv_nsec);
     ctimes[i] = ctime;
 
     if (clock_gettime(cid, &ts1) < 0) {
@@ -437,8 +437,8 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
       return;
     }
 
-    ztime = (ts2.tv_sec - ts1.tv_sec) * 1000000000;
-    ztime += ts2.tv_nsec - ts1.tv_nsec;
+    ztime = (size_t)((ts2.tv_sec - ts1.tv_sec) * 1000000000);
+    ztime += (size_t)(ts2.tv_nsec - ts1.tv_nsec);
     ztimes[i] = ztime;
   }
 

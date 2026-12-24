@@ -59,8 +59,8 @@ int backtrace_get_view(struct backtrace_state *state ATTRIBUTE_UNUSED,
     return 0;
   }
 
-  pagesize = getpagesize();
-  inpage = offset % pagesize;
+  pagesize = (size_t)getpagesize();
+  inpage = (unsigned int)((size_t)offset % pagesize);
   pageoff = offset - inpage;
 
   size += inpage;

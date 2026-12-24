@@ -83,9 +83,9 @@ static void stripped_check(const char *name, int index, const struct info *all,
 }
 
 static int test1(int)
-    __attribute__((noinline, noclone, unused)) ATTRIBUTE_OPTNONE;
-static int f2(int, int) __attribute__((noinline, noclone));
-static int f3(int, int, int) __attribute__((noinline, noclone));
+    __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
+static int f2(int, int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int f3(int, int, int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
 static int test1(int mdtest) { return f2(mdtest, __LINE__) + 1; }
 

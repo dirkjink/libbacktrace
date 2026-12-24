@@ -475,12 +475,12 @@ static uint32_t elf_crc32_file(struct backtrace_state *state, int descriptor,
     return 0;
   }
 
-  if (!backtrace_get_view(state, descriptor, 0, st.st_size, error_callback,
-                          data, &file_view)) {
+  if (!backtrace_get_view(state, descriptor, 0, (uint64_t)st.st_size,
+                          error_callback, data, &file_view)) {
     return 0;
   }
 
-  ret = elf_crc32(0, (const unsigned char *)file_view.data, st.st_size);
+  ret = elf_crc32(0, (const unsigned char *)file_view.data, (size_t)st.st_size);
 
   backtrace_release_view(state, &file_view, error_callback, data);
 
@@ -873,10 +873,10 @@ static int elf_open_debugfile_by_buildid(
     unsigned char nib;
 
     b = (unsigned char)buildid_data[i];
-    nib = (b & 0xf0) >> 4;
-    *t++ = nib < 10 ? '0' + nib : 'a' + nib - 10;
+    nib = (unsigned char)((b & 0xf0) >> 4);
+    *t++ = (char)(nib < 10 ? '0' + nib : 'a' + nib - 10);
     nib = b & 0x0f;
-    *t++ = nib < 10 ? '0' + nib : 'a' + nib - 10;
+    *t++ = (char)(nib < 10 ? '0' + nib : 'a' + nib - 10);
     if (i == 0) {
       *t++ = '/';
     }
@@ -980,15 +980,15 @@ static int elf_find_debugfile_by_debuglink(
         char *c;
 
         slash++;
-        clen = slash - filename + strlen(new_buf) + 1;
+        clen = (size_t)(slash - filename) + strlen(new_buf) + 1;
         c = backtrace_alloc(state, clen, error_callback, data);
         if (c == NULL) {
           goto done;
         }
 
-        memcpy(c, filename, slash - filename);
+        memcpy(c, filename, (size_t)(slash - filename));
         memcpy(c + (slash - filename), new_buf, strlen(new_buf));
-        c[slash - filename + strlen(new_buf)] = '\0';
+        c[(size_t)(slash - filename) + strlen(new_buf)] = '\0';
         backtrace_free(state, new_buf, new_len, error_callback, data);
         filename = c;
         new_buf = c;
@@ -1012,7 +1012,7 @@ static int elf_find_debugfile_by_debuglink(
   } else {
     slash++;
     prefix = filename;
-    prefix_len = slash - filename;
+    prefix_len = (size_t)(slash - filename);
   }
 
   ddescriptor =
@@ -1189,7 +1189,7 @@ static int elf_fetch_bits_backward(const unsigned char **ppin,
 
   if (unlikely(pin < pinend)) {
     val >>= (pinend - pin) * 8;
-    bits -= (pinend - pin) * 8;
+    bits -= (unsigned int)((pinend - pin) * 8);
   }
 
   *ppin = pin;
@@ -1238,7 +1238,8 @@ static int elf_fetch_backward_init(const unsigned char **ppin,
     return 0;
   }
 
-  *pbits -= __builtin_clz(stream_start) - (sizeof(unsigned int) - 1) * 8 + 1;
+  *pbits -= (unsigned int)((size_t)__builtin_clz(stream_start) -
+                           (sizeof(unsigned int) - 1) * 8 + 1);
 
   if (!elf_fetch_bits_backward(ppin, pinend, pval, pbits)) {
     return 0;
@@ -1344,11 +1345,11 @@ static int elf_zlib_inflate_table(unsigned char *codes, size_t codes_len,
     }
 
     if (count[codes[i]] == 0) {
-      start[codes[i]] = i;
-      prev[codes[i]] = i;
+      start[codes[i]] = (uint16_t)i;
+      prev[codes[i]] = (uint16_t)i;
     } else {
-      next[prev[codes[i]]] = i;
-      prev[codes[i]] = i;
+      next[prev[codes[i]]] = (uint16_t)i;
+      prev[codes[i]] = (uint16_t)i;
     }
 
     ++count[codes[i]];
@@ -1389,12 +1390,12 @@ static int elf_zlib_inflate_table(unsigned char *codes, size_t codes_len,
       // In the compressed bit stream, the value VAL is encoded as
       // J bits with the value C.
 
-      if (unlikely((val & ~ZLIB_HUFFMAN_VALUE_MASK) != 0)) {
+      if (unlikely((val & ~(unsigned int)ZLIB_HUFFMAN_VALUE_MASK) != 0)) {
         elf_uncompress_failed();
         return 0;
       }
 
-      tval = val | ((j - 1) << ZLIB_HUFFMAN_BITS_SHIFT);
+      tval = (uint16_t)(val | ((j - 1) << ZLIB_HUFFMAN_BITS_SHIFT));
 
       // The table lookup uses 8 bits.  If J is less than 8, we
       // don't know what the other bits will be.  We need to fill
@@ -1402,7 +1403,7 @@ static int elf_zlib_inflate_table(unsigned char *codes, size_t codes_len,
       // code is unambiguous, those entries can't be used for any
       // other code.
 
-      for (ind = code; ind < 0x100; ind += 1 << j) {
+      for (ind = code; ind < 0x100; ind += (size_t)1 << j) {
         if (unlikely(table[ind] != 0)) {
           elf_uncompress_failed();
           return 0;
@@ -1468,7 +1469,7 @@ static int elf_zlib_inflate_table(unsigned char *codes, size_t codes_len,
     // starting from START[j].  Those values are assigned
     // consecutive values starting at CODE.
 
-    firstcode[j - 9] = code;
+    firstcode[j - 9] = (uint16_t)code;
 
     // Reverse add JCNT to CODE modulo 2^J.
     for (k = 0; k < j; ++k) {
@@ -1543,9 +1544,10 @@ static int elf_zlib_inflate_table(unsigned char *codes, size_t codes_len,
 
           secondary = next_secondary;
           secondary_bits = j - 8;
-          next_secondary += 1 << secondary_bits;
-          table[primary] = (secondary + ((j - 8) << ZLIB_HUFFMAN_BITS_SHIFT) +
-                            (1U << ZLIB_HUFFMAN_SECONDARY_SHIFT));
+          next_secondary += (size_t)1 << secondary_bits;
+          table[primary] =
+              ((uint16_t)(secondary + ((j - 8) << ZLIB_HUFFMAN_BITS_SHIFT) +
+                          (1U << ZLIB_HUFFMAN_SECONDARY_SHIFT)));
         } else {
           // There is an existing entry.  It had better be a
           // secondary table with enough bits.
@@ -1566,7 +1568,7 @@ static int elf_zlib_inflate_table(unsigned char *codes, size_t codes_len,
 
       // Fill in secondary table entries.
 
-      tval = val | ((j - 8) << ZLIB_HUFFMAN_BITS_SHIFT);
+      tval = (uint16_t)(val | ((j - 8) << ZLIB_HUFFMAN_BITS_SHIFT));
 
       for (ind = code >> 8; ind < (1U << secondary_bits);
            ind += 1U << (j - 8)) {
@@ -1783,7 +1785,7 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
       elf_uncompress_failed();
       return 0;
     }
-    val = (pin[0] << 8) | pin[1];
+    val = (uint64_t)((pin[0] << 8) | pin[1]);
     if (unlikely(val % 31 != 0)) {
       // Header check failure.
       elf_uncompress_failed();
@@ -1844,8 +1846,8 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
           elf_uncompress_failed();
           return 0;
         }
-        len = pin[0] | (pin[1] << 8);
-        lenc = pin[2] | (pin[3] << 8);
+        len = (uint16_t)(pin[0] | (pin[1] << 8));
+        lenc = (uint16_t)(pin[2] | (pin[3] << 8));
         pin += 4;
         lenc = ~lenc;
         if (unlikely(len != lenc)) {
@@ -2095,7 +2097,7 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
 
           v = t & ZLIB_HUFFMAN_VALUE_MASK;
           if (v < 16) {
-            *plen++ = v;
+            *plen++ = (unsigned char)v;
           } else if (v == 16) {
             unsigned int c;
             unsigned int prev;
@@ -2122,17 +2124,17 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
             prev = plen[-1];
             switch (c) {
               case 6:
-                *plen++ = prev;
+                *plen++ = (unsigned char)prev;
                 ATTRIBUTE_FALLTHROUGH;
               case 5:
-                *plen++ = prev;
+                *plen++ = (unsigned char)prev;
                 ATTRIBUTE_FALLTHROUGH;
               case 4:
-                *plen++ = prev;
+                *plen++ = (unsigned char)prev;
             }
-            *plen++ = prev;
-            *plen++ = prev;
-            *plen++ = prev;
+            *plen++ = (unsigned char)prev;
+            *plen++ = (unsigned char)prev;
+            *plen++ = (unsigned char)prev;
           } else if (v == 17) {
             unsigned int c;
 
@@ -2256,7 +2258,7 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
             return 0;
           }
 
-          *pout++ = lit;
+          *pout++ = (unsigned char)lit;
 
           // We will need to write the next byte soon.  We ask
           // for high temporal locality because we will write
@@ -2292,7 +2294,7 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
             len = (lit & 3) << extra;
             len += 11;
             len += ((1U << (extra - 1)) - 1) << 3;
-            len += val & ((1U << extra) - 1);
+            len += (unsigned int)(val & ((1U << extra) - 1));
             val >>= extra;
             bits -= extra;
           }
@@ -2355,7 +2357,7 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
               dist = (dist & 1) << extra;
               dist += 5;
               dist += ((1U << (extra - 1)) - 1) << 2;
-              dist += val & ((1U << extra) - 1);
+              dist += (unsigned int)(val & ((1U << extra) - 1));
               val >>= extra;
               bits -= extra;
             }
@@ -2643,7 +2645,7 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
 
   // The number of remaining probabilities, plus 1.  This sets the number of
   // bits that need to be read for the next value.
-  remaining = (1 << accuracy_log) + 1;
+  remaining = (uint32_t)((1 << accuracy_log) + 1);
 
   // The current difference between small and large values, which depends on
   // the number of remaining values.  Small values use one less bit.
@@ -2690,7 +2692,7 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
         }
       }
       // We have at least 13 bits here, don't need to fetch.
-      zidx += val & 3;
+      zidx += (int)(val & 3);
       val >>= 2;
       bits -= 2;
 
@@ -2712,7 +2714,7 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
       // A small value.
       count = (int32_t)((uint32_t)val & (threshold - 1));
       val >>= bits_needed - 1;
-      bits -= bits_needed - 1;
+      bits -= (unsigned int)(bits_needed - 1);
     } else {
       // A large value.
       count = (int32_t)((uint32_t)val & (2 * threshold - 1));
@@ -2720,12 +2722,12 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
         count -= (int32_t)max;
       }
       val >>= bits_needed;
-      bits -= bits_needed;
+      bits -= (unsigned int)bits_needed;
     }
 
     count--;
     if (count >= 0) {
-      remaining -= count;
+      remaining -= (uint32_t)count;
     } else {
       remaining--;
     }
@@ -2941,7 +2943,7 @@ static int elf_zstd_make_literal_baseline_fse(
       idx = symbol - ZSTD_LITERAL_LENGTH_BASELINE_OFFSET;
       basebits = elf_zstd_literal_length_base[idx];
       pbaseline->baseline = ZSTD_DECODE_BASELINE(basebits);
-      pbaseline->basebits = ZSTD_DECODE_BASEBITS(basebits);
+      pbaseline->basebits = (unsigned char)ZSTD_DECODE_BASEBITS(basebits);
     }
     pbaseline->bits = bits;
     pbaseline->base = base;
@@ -3048,7 +3050,7 @@ static int elf_zstd_make_match_baseline_fse(
       idx = symbol - ZSTD_MATCH_LENGTH_BASELINE_OFFSET;
       basebits = elf_zstd_match_length_base[idx];
       pbaseline->baseline = ZSTD_DECODE_BASELINE(basebits);
-      pbaseline->basebits = ZSTD_DECODE_BASEBITS(basebits);
+      pbaseline->basebits = (unsigned char)ZSTD_DECODE_BASEBITS(basebits);
     }
     pbaseline->bits = bits;
     pbaseline->base = base;
@@ -3285,10 +3287,10 @@ static int elf_zstd_read_huff(const unsigned char **ppin,
       return 0;
     }
 
-    bits -= fse_table_bits;
-    state1 = (val >> bits) & ((1U << fse_table_bits) - 1);
-    bits -= fse_table_bits;
-    state2 = (val >> bits) & ((1U << fse_table_bits) - 1);
+    bits -= (unsigned int)fse_table_bits;
+    state1 = (unsigned int)((val >> bits) & ((1U << fse_table_bits) - 1));
+    bits -= (unsigned int)fse_table_bits;
+    state2 = (unsigned int)((val >> bits) & ((1U << fse_table_bits) - 1));
 
     // There are two independent FSE streams, tracked by STATE1 and STATE2.
     // We decode them alternately.
@@ -3322,7 +3324,7 @@ static int elf_zstd_read_huff(const unsigned char **ppin,
         v = (val >> bits) & (((uint64_t)1 << pt->bits) - 1);
       }
 
-      state1 = pt->base + v;
+      state1 = (unsigned int)(pt->base + v);
 
       if (unlikely(count >= 255)) {
         elf_uncompress_failed();
@@ -3356,7 +3358,7 @@ static int elf_zstd_read_huff(const unsigned char **ppin,
         v = (val >> bits) & (((uint64_t)1 << pt->bits) - 1);
       }
 
-      state2 = pt->base + v;
+      state2 = (unsigned int)(pt->base + v);
 
       if (unlikely(count >= 255)) {
         elf_uncompress_failed();
@@ -3407,7 +3409,7 @@ static int elf_zstd_read_huff(const unsigned char **ppin,
     return 0;
   }
 
-  table_bits = 32 - __builtin_clz(weight_mask);
+  table_bits = (size_t)(32 - __builtin_clz(weight_mask));
   if (unlikely(table_bits > 11)) {
     elf_uncompress_failed();
     return 0;
@@ -3424,7 +3426,7 @@ static int elf_zstd_read_huff(const unsigned char **ppin,
       elf_uncompress_failed();
       return 0;
     }
-    high_bit = 31 - __builtin_clz(left);
+    high_bit = (uint32_t)(31 - __builtin_clz(left));
     if (((uint32_t)1 << high_bit) != left) {
       elf_uncompress_failed();
       return 0;
@@ -3435,7 +3437,7 @@ static int elf_zstd_read_huff(const unsigned char **ppin,
       return 0;
     }
 
-    weights[count] = high_bit + 1;
+    weights[count] = (unsigned char)(high_bit + 1);
     ++count;
     ++weight_mark[high_bit + 1];
   }
@@ -3474,7 +3476,7 @@ static int elf_zstd_read_huff(const unsigned char **ppin,
     }
 
     length = 1U << (weight - 1);
-    tval = (i << 8) | (table_bits + 1 - weight);
+    tval = (uint16_t)((i << 8) | (table_bits + 1 - weight));
     start = weight_mark[weight];
     for (j = 0; j < length; ++j) {
       table[start + j] = tval;
@@ -3658,7 +3660,7 @@ static int elf_zstd_read_literals(const unsigned char **ppin,
       return 0;
     }
 
-    total_streams_size -= ptable - pin;
+    total_streams_size -= (uint32_t)(ptable - pin);
     pin = ptable;
   } else {
     // Treeless_Literals_Block.  Reuse previous Huffman tree.
@@ -3712,19 +3714,19 @@ static int elf_zstd_read_literals(const unsigned char **ppin,
         while (bits >= 33) {
           t = huffman_table[(val >> (bits - huffman_table_bits)) &
                             huffman_mask];
-          *plit = t >> 8;
+          *plit = (unsigned char)(t >> 8);
           ++plit;
           bits -= t & 0xff;
 
           t = huffman_table[(val >> (bits - huffman_table_bits)) &
                             huffman_mask];
-          *plit = t >> 8;
+          *plit = (unsigned char)(t >> 8);
           ++plit;
           bits -= t & 0xff;
 
           t = huffman_table[(val >> (bits - huffman_table_bits)) &
                             huffman_mask];
-          *plit = t >> 8;
+          *plit = (unsigned char)(t >> 8);
           ++plit;
           bits -= t & 0xff;
         }
@@ -3732,13 +3734,13 @@ static int elf_zstd_read_literals(const unsigned char **ppin,
         while (bits > 11) {
           t = huffman_table[(val >> (bits - huffman_table_bits)) &
                             huffman_mask];
-          *plit = t >> 8;
+          *plit = (unsigned char)(t >> 8);
           ++plit;
           bits -= t & 0xff;
         }
       }
 
-      regenerated_size -= plit - plitstart;
+      regenerated_size -= (uint32_t)(plit - plitstart);
     }
 
     for (i = 0; i < regenerated_size; ++i) {
@@ -3758,7 +3760,7 @@ static int elf_zstd_read_literals(const unsigned char **ppin,
         t = huffman_table[(val >> (bits - huffman_table_bits)) & huffman_mask];
       }
 
-      *plit = t >> 8;
+      *plit = (unsigned char)(t >> 8);
       ++plit;
       bits -= t & 0xff;
     }
@@ -3864,19 +3866,19 @@ static int elf_zstd_read_literals(const unsigned char **ppin,
         t4 = huffman_table[(val4 >> (bits4 - huffman_table_bits)) &
                            huffman_mask];
 
-        *plit1 = t1 >> 8;
+        *plit1 = (unsigned char)(t1 >> 8);
         ++plit1;
         bits1 -= t1 & 0xff;
 
-        *plit2 = t2 >> 8;
+        *plit2 = (unsigned char)(t2 >> 8);
         ++plit2;
         bits2 -= t2 & 0xff;
 
-        *plit3 = t3 >> 8;
+        *plit3 = (unsigned char)(t3 >> 8);
         ++plit3;
         bits3 -= t3 & 0xff;
 
-        *plit4 = t4 >> 8;
+        *plit4 = (unsigned char)(t4 >> 8);
         ++plit4;
         bits4 -= t4 & 0xff;
 
@@ -3953,20 +3955,20 @@ static int elf_zstd_read_literals(const unsigned char **ppin,
                              huffman_mask];
         }
 
-        *plit4 = t4 >> 8;
+        *plit4 = (unsigned char)(t4 >> 8);
         ++plit4;
         bits4 -= t4 & 0xff;
       }
 
-      *plit1 = t1 >> 8;
+      *plit1 = (unsigned char)(t1 >> 8);
       ++plit1;
       bits1 -= t1 & 0xff;
 
-      *plit2 = t2 >> 8;
+      *plit2 = (unsigned char)(t2 >> 8);
       ++plit2;
       bits2 -= t2 & 0xff;
 
-      *plit3 = t3 >> 8;
+      *plit3 = (unsigned char)(t3 >> 8);
       ++plit3;
       bits3 -= t3 & 0xff;
 
@@ -4287,7 +4289,7 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
           return 0;
         }
         plit = plitstack;
-        literal_count = poutend - plit;
+        literal_count = (uint32_t)(poutend - plit);
 
         seq_hdr = *pin;
         pin++;
@@ -4298,14 +4300,14 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
             elf_uncompress_failed();
             return 0;
           }
-          seq_count = ((seq_hdr - 128) << 8) + *pin;
+          seq_count = (size_t)(((seq_hdr - 128) << 8) + *pin);
           pin++;
         } else {
           if (unlikely(pin + 1 >= pinend)) {
             elf_uncompress_failed();
             return 0;
           }
-          seq_count = *pin + (pin[1] << 8) + 0x7f00;
+          seq_count = (size_t)(*pin + (pin[1] << 8) + 0x7f00);
           pin += 2;
         }
 
@@ -4351,22 +4353,24 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
             return 0;
           }
 
-          bits -= literal_decode.table_bits;
+          bits -= (unsigned int)literal_decode.table_bits;
           literal_state =
-              ((val >> bits) & ((1U << literal_decode.table_bits) - 1));
+              (unsigned int)((val >> bits) &
+                             ((1U << literal_decode.table_bits) - 1));
 
           if (!elf_fetch_bits_backward(&pback, pin, &val, &bits)) {
             return 0;
           }
-          bits -= offset_decode.table_bits;
-          offset_state =
-              ((val >> bits) & ((1U << offset_decode.table_bits) - 1));
+          bits -= (unsigned int)offset_decode.table_bits;
+          offset_state = (unsigned int)((val >> bits) &
+                                        ((1U << offset_decode.table_bits) - 1));
 
           if (!elf_fetch_bits_backward(&pback, pin, &val, &bits)) {
             return 0;
           }
-          bits -= match_decode.table_bits;
-          match_state = ((val >> bits) & ((1U << match_decode.table_bits) - 1));
+          bits -= (unsigned int)match_decode.table_bits;
+          match_state = (unsigned int)((val >> bits) &
+                                       ((1U << match_decode.table_bits) - 1));
         }
 
         seq = 0;
@@ -4399,7 +4403,7 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
               if ((size_t)(plit - pout) < literal_count) {
                 uint32_t move;
 
-                move = plit - pout;
+                move = (uint32_t)(plit - pout);
                 while (literal_count > move) {
                   memcpy(pout, plit, move);
                   pout += move;
@@ -4440,7 +4444,7 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
               return 0;
             }
             bits -= need;
-            add += (val >> bits) & ((1U << need) - 1);
+            add += (uint32_t)((val >> bits) & ((1U << need) - 1));
           }
 
           offset = offset_baseline + add;
@@ -4457,7 +4461,7 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
               return 0;
             }
             bits -= need;
-            add = (val >> bits) & ((1U << need) - 1);
+            add = (uint32_t)((val >> bits) & ((1U << need) - 1));
           }
 
           match = match_baseline + add;
@@ -4474,7 +4478,7 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
               return 0;
             }
             bits -= need;
-            add = (val >> bits) & ((1U << need) - 1);
+            add = (uint32_t)((val >> bits) & ((1U << need) - 1));
           }
 
           literal = literal_baseline + add;
@@ -4524,7 +4528,7 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
 
             need = literal_bits;
             bits -= need;
-            v = (val >> bits) & (((uint32_t)1 << need) - 1);
+            v = (uint32_t)((val >> bits) & (((uint32_t)1 << need) - 1));
 
             literal_state = literal_base + v;
 
@@ -4534,7 +4538,7 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
 
             need = match_bits;
             bits -= need;
-            v = (val >> bits) & (((uint32_t)1 << need) - 1);
+            v = (uint32_t)((val >> bits) & (((uint32_t)1 << need) - 1));
 
             match_state = match_base + v;
 
@@ -4544,7 +4548,7 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
 
             need = offset_bits;
             bits -= need;
-            v = (val >> bits) & (((uint32_t)1 << need) - 1);
+            v = (uint32_t)((val >> bits) & (((uint32_t)1 << need) - 1));
 
             offset_state = offset_base + v;
           }
@@ -4599,7 +4603,7 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
               if (unlikely((size_t)(plit - pout) < literal)) {
                 uint32_t move;
 
-                move = plit - pout;
+                move = (uint32_t)(plit - pout);
                 while (literal > move) {
                   memcpy(pout, plit, move);
                   pout += move;
@@ -4692,9 +4696,9 @@ static int elf_zstd_decompress(const unsigned char *pin, size_t sin,
       return 0;
     }
 
-    sin -= pin_frame - pin;
+    sin -= (size_t)(pin_frame - pin);
     pin = pin_frame;
-    sout -= pout_frame - pout;
+    sout -= (size_t)(pout_frame - pout);
     pout = pout_frame;
   }
 
@@ -5063,7 +5067,7 @@ static int elf_lzma_varint(const unsigned char *compressed,
       return 0;
     }
     b = compressed[off];
-    v |= (b & 0x7f) << (i * 7);
+    v |= (uint64_t)((b & 0x7f) << (i * 7));
     ++off;
     if ((b & 0x80) == 0) {
       *poffset = off;
@@ -5109,7 +5113,7 @@ static int elf_lzma_bit(const unsigned char *compressed, size_t compressed_size,
   bound = (*prange >> 11) * (uint32_t)*prob;
   if (*pcode < bound) {
     *prange = bound;
-    *prob += ((1U << 11) - *prob) >> 5;
+    *prob += (uint16_t)(((1U << 11) - *prob) >> 5);
     return 0;
   } else {
     *prange -= bound;
@@ -5136,7 +5140,7 @@ static uint32_t elf_lzma_integer(const unsigned char *compressed,
     bit = elf_lzma_bit(compressed, compressed_size, probs + sym, poffset,
                        prange, pcode);
     sym <<= 1;
-    sym += bit;
+    sym += (uint32_t)bit;
   }
   return sym - (1 << bits);
 }
@@ -5161,8 +5165,8 @@ static uint32_t elf_lzma_reverse_integer(const unsigned char *compressed,
     bit = elf_lzma_bit(compressed, compressed_size, probs + sym, poffset,
                        prange, pcode);
     sym <<= 1;
-    sym += bit;
-    val += bit << i;
+    sym += (uint32_t)bit;
+    val += (uint32_t)(bit << i);
   }
   return val;
 }
@@ -5249,7 +5253,7 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
     elf_uncompress_failed();
     return 0;
   }
-  block_header_size = (compressed[off] + 1) * 4;
+  block_header_size = (size_t)((compressed[off] + 1) * 4);
   if (unlikely(off + block_header_size > compressed_size)) {
     elf_uncompress_failed();
     return 0;
@@ -5396,7 +5400,7 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
         return 0;
       }
 
-      chunk_size = compressed[off] << 8;
+      chunk_size = (size_t)(compressed[off] << 8);
       chunk_size += compressed[off + 1];
       ++chunk_size;
 
@@ -5430,12 +5434,12 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
 
       uncompressed_chunk_start = uncompressed_offset;
 
-      uncompressed_chunk_size = (control & 0x1f) << 16;
-      uncompressed_chunk_size += compressed[off] << 8;
+      uncompressed_chunk_size = (size_t)((control & 0x1f) << 16);
+      uncompressed_chunk_size += (size_t)(compressed[off] << 8);
       uncompressed_chunk_size += compressed[off + 1];
       ++uncompressed_chunk_size;
 
-      compressed_chunk_size = compressed[off + 2] << 8;
+      compressed_chunk_size = (size_t)(compressed[off + 2] << 8);
       compressed_chunk_size += compressed[off + 3];
       ++compressed_chunk_size;
 
@@ -5523,8 +5527,8 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
           break;
         }
 
-        pos_state =
-            ((uncompressed_offset - dict_start_offset) & ((1 << pb) - 1));
+        pos_state = ((unsigned int)((uncompressed_offset - dict_start_offset) &
+                                    (size_t)((1 << pb) - 1)));
 
         if (elf_lzma_bit(compressed, compressed_size,
                          probs + LZMA_IS_MATCH(lstate, pos_state), poffset,
@@ -5692,8 +5696,9 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
           } else {
             prev = 0;
           }
-          low = prev >> (8 - lc);
-          high = (((uncompressed_offset - dict_start_offset) & ((1 << lp) - 1))
+          low = (unsigned char)(prev >> (8 - lc));
+          high = (((uncompressed_offset - dict_start_offset) &
+                   (size_t)((1 << lp) - 1))
                   << lc);
           lit_probs = probs + LZMA_LITERAL(low + high, 0);
           if (lstate < 7) {
@@ -6177,7 +6182,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     return -1;
   }
 
-  shoff = ehdr.e_shoff;
+  shoff = (off_t)ehdr.e_shoff;
   shnum = ehdr.e_shnum;
   shstrndx = ehdr.e_shstrndx;
 
@@ -6193,7 +6198,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     shdr = (const b_elf_shdr *)shdr_view.view.data;
 
     if (shnum == 0) {
-      shnum = shdr->sh_size;
+      shnum = (unsigned int)shdr->sh_size;
     }
 
     if (shstrndx == SHN_XINDEX) {
@@ -6234,7 +6239,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   // Read the section headers, skipping the first one.
 
   if (!elf_get_view(state, descriptor, memory, memory_size,
-                    shoff + sizeof(b_elf_shdr),
+                    (off_t)((size_t)shoff + sizeof(b_elf_shdr)),
                     (shnum - 1) * sizeof(b_elf_shdr), error_callback, data,
                     &shdrs_view)) {
     goto fail;
@@ -6246,7 +6251,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
 
   shstrhdr = &shdrs[shstrndx - 1];
   shstr_size = shstrhdr->sh_size;
-  shstr_off = shstrhdr->sh_offset;
+  shstr_off = (off_t)shstrhdr->sh_offset;
 
   if (!elf_get_view(state, descriptor, memory, memory_size, shstr_off,
                     shstrhdr->sh_size, error_callback, data, &names_view)) {
@@ -6286,7 +6291,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
 
     for (j = 0; j < (int)DEBUG_MAX; ++j) {
       if (strcmp(name, dwarf_section_names[j]) == 0) {
-        sections[j].offset = shdr->sh_offset;
+        sections[j].offset = (off_t)shdr->sh_offset;
         sections[j].size = shdr->sh_size;
         sections[j].compressed = (shdr->sh_flags & SHF_COMPRESSED) != 0;
         break;
@@ -6296,7 +6301,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     if (name[0] == '.' && name[1] == 'z') {
       for (j = 0; j < (int)DEBUG_MAX; ++j) {
         if (strcmp(name + 2, dwarf_section_names[j] + 1) == 0) {
-          zsections[j].offset = shdr->sh_offset;
+          zsections[j].offset = (off_t)shdr->sh_offset;
           zsections[j].size = shdr->sh_size;
           break;
         }
@@ -6310,8 +6315,9 @@ static int elf_add(struct backtrace_state *state, const char *filename,
         strcmp(name, ".note.gnu.build-id") == 0) {
       const b_elf_note *note;
 
-      if (!elf_get_view(state, descriptor, memory, memory_size, shdr->sh_offset,
-                        shdr->sh_size, error_callback, data, &buildid_view)) {
+      if (!elf_get_view(state, descriptor, memory, memory_size,
+                        (off_t)shdr->sh_offset, shdr->sh_size, error_callback,
+                        data, &buildid_view)) {
         goto fail;
       }
 
@@ -6320,9 +6326,9 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       if (shdr->sh_size >= 12 && note->type == NT_GNU_BUILD_ID &&
           note->namesz == 4 &&
           shdr->sh_size >=
-              (12 + ((note->namesz + 3) & ~3) + (uint64_t)note->descsz) &&
+              (12 + ((note->namesz + 3) & ~3U) + (uint64_t)note->descsz) &&
           strncmp(note->name, "GNU", 4) == 0) {
-        buildid_data = &note->name[0] + ((note->namesz + 3) & ~3);
+        buildid_data = &note->name[0] + ((note->namesz + 3) & ~3U);
         buildid_size = note->descsz;
       }
 
@@ -6343,15 +6349,16 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       const char *debuglink_data;
       size_t crc_offset;
 
-      if (!elf_get_view(state, descriptor, memory, memory_size, shdr->sh_offset,
-                        shdr->sh_size, error_callback, data, &debuglink_view)) {
+      if (!elf_get_view(state, descriptor, memory, memory_size,
+                        (off_t)shdr->sh_offset, shdr->sh_size, error_callback,
+                        data, &debuglink_view)) {
         goto fail;
       }
 
       debuglink_view_valid = 1;
       debuglink_data = (const char *)debuglink_view.view.data;
       crc_offset = strnlen(debuglink_data, shdr->sh_size);
-      crc_offset = (crc_offset + 3) & ~3;
+      crc_offset = (crc_offset + 3) & ~(size_t)3;
       if (crc_offset + 4 <= shdr->sh_size) {
         debuglink_name = debuglink_data;
         debuglink_crc = *(const uint32_t *)(debuglink_data + crc_offset);
@@ -6362,9 +6369,9 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       const char *debugaltlink_data;
       size_t debugaltlink_name_len;
 
-      if (!elf_get_view(state, descriptor, memory, memory_size, shdr->sh_offset,
-                        shdr->sh_size, error_callback, data,
-                        &debugaltlink_view)) {
+      if (!elf_get_view(state, descriptor, memory, memory_size,
+                        (off_t)shdr->sh_offset, shdr->sh_size, error_callback,
+                        data, &debugaltlink_view)) {
         goto fail;
       }
 
@@ -6377,15 +6384,16 @@ static int elf_add(struct backtrace_state *state, const char *filename,
         debugaltlink_name_len += 1;
 
         debugaltlink_buildid_data = debugaltlink_data + debugaltlink_name_len;
-        debugaltlink_buildid_size = shdr->sh_size - debugaltlink_name_len;
+        debugaltlink_buildid_size =
+            (uint32_t)(shdr->sh_size - debugaltlink_name_len);
       }
     }
 
     if (!debuginfo && !gnu_debugdata_view_valid &&
         strcmp(name, ".gnu_debugdata") == 0) {
-      if (!elf_get_view(state, descriptor, memory, memory_size, shdr->sh_offset,
-                        shdr->sh_size, error_callback, data,
-                        &gnu_debugdata_view)) {
+      if (!elf_get_view(state, descriptor, memory, memory_size,
+                        (off_t)shdr->sh_offset, shdr->sh_size, error_callback,
+                        data, &gnu_debugdata_view)) {
         goto fail;
       }
 
@@ -6396,8 +6404,9 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     // Read the .opd section on PowerPC64 ELFv1.
     if (ehdr.e_machine == EM_PPC64 && (ehdr.e_flags & EF_PPC64_ABI) < 2 &&
         shdr->sh_type == SHT_PROGBITS && strcmp(name, ".opd") == 0) {
-      if (!elf_get_view(state, descriptor, memory, memory_size, shdr->sh_offset,
-                        shdr->sh_size, error_callback, data, &opd_data.view)) {
+      if (!elf_get_view(state, descriptor, memory, memory_size,
+                        (off_t)shdr->sh_offset, shdr->sh_size, error_callback,
+                        data, &opd_data.view)) {
         goto fail;
       }
 
@@ -6433,14 +6442,14 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     strtab_shdr = &shdrs[strtab_shndx - 1];
 
     if (!elf_get_view(state, descriptor, memory, memory_size,
-                      symtab_shdr->sh_offset, symtab_shdr->sh_size,
+                      (off_t)symtab_shdr->sh_offset, symtab_shdr->sh_size,
                       error_callback, data, &symtab_view)) {
       goto fail;
     }
     symtab_view_valid = 1;
 
     if (!elf_get_view(state, descriptor, memory, memory_size,
-                      strtab_shdr->sh_offset, strtab_shdr->sh_size,
+                      (off_t)strtab_shdr->sh_offset, strtab_shdr->sh_size,
                       error_callback, data, &strtab_view)) {
       goto fail;
     }
@@ -6609,21 +6618,21 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       if (min_offset == 0 || sections[i].offset < min_offset) {
         min_offset = sections[i].offset;
       }
-      end = sections[i].offset + sections[i].size;
+      end = (off_t)((size_t)(sections[i].offset) + sections[i].size);
       if (end > max_offset) {
         max_offset = end;
       }
-      debug_size += sections[i].size;
+      debug_size += (off_t)sections[i].size;
     }
     if (zsections[i].size != 0) {
       if (min_offset == 0 || zsections[i].offset < min_offset) {
         min_offset = zsections[i].offset;
       }
-      end = zsections[i].offset + zsections[i].size;
+      end = (off_t)((size_t)(zsections[i].offset) + zsections[i].size);
       if (end > max_offset) {
         max_offset = end;
       }
-      debug_size += zsections[i].size;
+      debug_size += (off_t)zsections[i].size;
     }
   }
   if (min_offset == 0 || max_offset == 0) {
@@ -6641,7 +6650,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   if (max_offset - min_offset < 0x20000000 ||
       max_offset - min_offset < debug_size + 0x10000) {
     if (!elf_get_view(state, descriptor, memory, memory_size, min_offset,
-                      max_offset - min_offset, error_callback, data,
+                      (uint64_t)(max_offset - min_offset), error_callback, data,
                       &debug_view)) {
       goto fail;
     }

@@ -24,9 +24,9 @@
 // Test the backtrace function with non-inlined functions.
 
 static int test1(void)
-    __attribute__((noinline, noclone, unused)) ATTRIBUTE_OPTNONE;
-static int f2(int) __attribute__((noinline, noclone));
-static int f3(int, int) __attribute__((noinline, noclone));
+    __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
+static int f2(int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int f3(int, int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
 static int test1(void) {
   // Returning a value here and elsewhere avoids a tailcall which
@@ -119,9 +119,9 @@ static inline int f13(int f1line, int f2line) {
 // Test the backtrace_simple function with non-inlined functions.
 
 static int test3(void)
-    __attribute__((noinline, noclone, unused)) ATTRIBUTE_OPTNONE;
-static int f22(int) __attribute__((noinline, noclone));
-static int f23(int, int) __attribute__((noinline, noclone));
+    __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
+static int f22(int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int f23(int, int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
 static int test3(void) { return f22(__LINE__) + 1; }
 
@@ -202,7 +202,7 @@ static int f23(int f1line, int f2line) {
       }
 
       if (!symdata.failed) {
-        const char *expected;
+        const char *expected = "";
 
         switch (j) {
           case 0:
@@ -379,7 +379,7 @@ static int fstat_status[MAX_DESCRIPTOR];
 static void check_available_files(void) {
   struct stat s;
   for (unsigned i = MIN_DESCRIPTOR; i < MAX_DESCRIPTOR; i++) {
-    fstat_status[i] = fstat(i, &s);
+    fstat_status[i] = fstat((int)i, &s);
   }
 }
 
@@ -450,7 +450,7 @@ static inline int f43(int skip, int moredata, int f1line, int f2line) {
 
 static void check_open_files(void) {
   for (unsigned i = MIN_DESCRIPTOR; i < MAX_DESCRIPTOR; i++) {
-    if (fstat_status[i] != 0 && close(i) == 0) {
+    if (fstat_status[i] != 0 && close((int)i) == 0) {
       fprintf(stderr, "ERROR: descriptor %d still open after tests complete\n",
               i);
       ++failures;

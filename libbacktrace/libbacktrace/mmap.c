@@ -132,7 +132,7 @@ void *backtrace_alloc(struct backtrace_state *state, size_t size,
   if (ret == NULL) {
     // Allocate a new page.
 
-    pagesize = getpagesize();
+    pagesize = (size_t)getpagesize();
     asksize = (size + pagesize - 1) & ~(pagesize - 1);
     page = mmap(NULL, asksize, PROT_READ | PROT_WRITE,
                 MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -175,7 +175,7 @@ void backtrace_free(struct backtrace_state *state, void *addr, size_t size,
   if (size >= 16 * 4096) {
     size_t pagesize;
 
-    pagesize = getpagesize();
+    pagesize = (size_t)getpagesize();
     if (((uintptr_t)addr & (pagesize - 1)) == 0 &&
         (size & (pagesize - 1)) == 0) {
       // If munmap fails for some reason, just add the block to
@@ -218,7 +218,7 @@ void *backtrace_vector_grow(struct backtrace_state *state, size_t size,
     size_t alc;
     void *base;
 
-    pagesize = getpagesize();
+    pagesize = (size_t)getpagesize();
     alc = vec->size + size;
     if (vec->size == 0) {
       alc = 16 * size;

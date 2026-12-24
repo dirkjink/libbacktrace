@@ -244,7 +244,7 @@ static size_t coff_short_name_len(const char *name) {
 
   for (i = 0; i < 8; i++) {
     if (name[i] == 0) {
-      return i;
+      return (size_t)i;
     }
   }
   return 8;
@@ -301,7 +301,7 @@ static int coff_expand_symbol(b_coff_internal_symbol *isym,
                               uint16_t sects_num, const unsigned char *strtab,
                               size_t strtab_size) {
   isym->type = coff_read2(sym->type);
-  isym->sec = coff_read2(sym->section_number);
+  isym->sec = (int16_t)coff_read2(sym->section_number);
   isym->sc = sym->storage_class;
 
   if (isym->sec > 0 && (uint16_t)isym->sec > sects_num) {
@@ -358,7 +358,8 @@ static int coff_initialize_syminfo(
     const b_coff_external_symbol *asym = &syms[i];
     b_coff_internal_symbol isym;
 
-    if (coff_expand_symbol(&isym, asym, sects_num, strtab, strtab_size) < 0) {
+    if (coff_expand_symbol(&isym, asym, (uint16_t)sects_num, strtab,
+                           strtab_size) < 0) {
       error_callback(data, "invalid section or offset in coff symbol", 0);
       return 0;
     }
@@ -399,7 +400,8 @@ static int coff_initialize_syminfo(
     const b_coff_external_symbol *asym = &syms[i];
     b_coff_internal_symbol isym;
 
-    if (coff_expand_symbol(&isym, asym, sects_num, strtab, strtab_size)) {
+    if (coff_expand_symbol(&isym, asym, (uint16_t)sects_num, strtab,
+                           strtab_size)) {
       // Should not fail, as it was already tested in the previous
       // loop.
       abort();
@@ -427,7 +429,7 @@ static int coff_initialize_syminfo(
 
       // Symbol value is section relative, so we need to read the address
       // of its section.
-      secnum = coff_read2(asym->section_number);
+      secnum = (int16_t)coff_read2(asym->section_number);
 
       coff_sym->name = name;
       coff_sym->address = libbacktrace_add_base(
@@ -441,7 +443,7 @@ static int coff_initialize_syminfo(
 
   // End of symbols marker.
   coff_sym->name = NULL;
-  coff_sym->address = -1;
+  coff_sym->address = (uintptr_t)-1;
 
   backtrace_qsort(coff_symbols, coff_symbol_count, sizeof(struct coff_symbol),
                   coff_symbol_compare);
@@ -658,7 +660,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   sects_num = fhdr.number_of_sections;
   syms_num = fhdr.number_of_symbols;
 
-  opt_sects_off = fhdr_off + sizeof(fhdr);
+  opt_sects_off = (off_t)((size_t)fhdr_off + sizeof(fhdr));
   opt_sects_size = (fhdr.size_of_optional_header +
                     sects_num * sizeof(b_coff_section_header));
 
@@ -714,7 +716,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
 
     str_size = coff_read4((const unsigned char *)syms_view.data + syms_size);
 
-    str_off = syms_off + syms_size;
+    str_off = (off_t)((size_t)syms_off + syms_size);
 
     if (str_size > 4) {
       // Map string table (including the length word).
@@ -737,7 +739,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
 
     if (s->name[0] == '/') {
       // Extended section name.
-      str_off = atoi(s->name + 1);
+      str_off = (unsigned int)atoi(s->name + 1);
     } else {
       str_off = 0;
     }
@@ -811,7 +813,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     if (min_offset == 0 || sections[i].offset < min_offset) {
       min_offset = sections[i].offset;
     }
-    end = sections[i].offset + sections[i].size;
+    end = (off_t)((size_t)(sections[i].offset) + sections[i].size);
     if (end > max_offset) {
       max_offset = end;
     }
@@ -825,8 +827,8 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   }
 
   if (!backtrace_get_view(state, descriptor, min_offset,
-                          max_offset - min_offset, error_callback, data,
-                          &debug_view)) {
+                          (uint64_t)(max_offset - min_offset), error_callback,
+                          data, &debug_view)) {
     goto fail;
   }
   debug_view_valid = 1;

@@ -22,9 +22,9 @@
 #include <string.h>
 
 static int test1(void)
-    __attribute__((noinline, noclone, unused)) ATTRIBUTE_OPTNONE;
-static int f2(int) __attribute__((noinline, noclone));
-static int f3(int, int) __attribute__((noinline, noclone));
+    __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
+static int f2(int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int f3(int, int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
 // Collected PC values.
 
@@ -158,9 +158,9 @@ static int f3(int f1line __attribute__((unused)),
 // Test the backtrace_simple function with non-inlined functions.
 
 static int test3(void)
-    __attribute__((noinline, noclone, unused)) ATTRIBUTE_OPTNONE;
-static int f22(int) __attribute__((noinline, noclone));
-static int f23(int, int) __attribute__((noinline, noclone));
+    __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
+static int f22(int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int f23(int, int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
 static int test3(void) { return f22(__LINE__) + 1; }
 
@@ -206,7 +206,7 @@ static int f23(int f1line __attribute__((unused)),
       }
 
       if (!symdata.failed) {
-        const char *expected;
+        const char *expected = "";
 
         switch (j) {
           case 0:

@@ -17,8 +17,8 @@
 #include <sys/types.h>
 
 static int test1(void)
-    __attribute__((noinline, noclone,
-                   unused)) ATTRIBUTE_OPTNONE ATTRIBUTE_NOIPA;
+    __attribute__((noinline,
+                   unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE ATTRIBUTE_NOIPA;
 extern int f2(int) ATTRIBUTE_NOIPA;
 extern int f3(int, int) ATTRIBUTE_NOIPA;
 

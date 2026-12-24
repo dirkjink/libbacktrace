@@ -778,7 +778,7 @@ static signed char read_sbyte(struct dwarf_buf *buf) {
   if (!advance(buf, 1)) {
     return 0;
   }
-  return (*p ^ 0x80) - 0x80;
+  return (signed char)((*p ^ 0x80) - 0x80);
 }
 
 // Read a uint16 from BUF and advance 2 bytes.
@@ -790,9 +790,9 @@ static uint16_t read_uint16(struct dwarf_buf *buf) {
     return 0;
   }
   if (buf->is_bigendian) {
-    return ((uint16_t)p[0] << 8) | (uint16_t)p[1];
+    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
   } else {
-    return ((uint16_t)p[1] << 8) | (uint16_t)p[0];
+    return (uint16_t)(((uint16_t)p[1] << 8) | (uint16_t)p[0]);
   }
 }
 
@@ -1364,8 +1364,8 @@ static int resolve_addr_index(const struct dwarf_sections *dwarf_sections,
   uint64_t offset;
   struct dwarf_buf addr_buf;
 
-  offset = addr_index * addrsize + addr_base;
-  if (offset + addrsize > dwarf_sections->size[DEBUG_ADDR]) {
+  offset = addr_index * (uint64_t)addrsize + addr_base;
+  if (offset + (uint64_t)addrsize > dwarf_sections->size[DEBUG_ADDR]) {
     error_callback(data, "DW_FORM_addrx value out of range", 0);
     return 0;
   }
@@ -2513,8 +2513,8 @@ static int find_address_ranges(struct backtrace_state *state,
     for (i = 0; i < abbrev->num_attrs; ++i) {
       struct attr_val val;
 
-      if (!read_attribute(abbrev->attrs[i].form, abbrev->attrs[i].val, unit_buf,
-                          u->is_dwarf64, u->version, u->addrsize,
+      if (!read_attribute(abbrev->attrs[i].form, (uint64_t)abbrev->attrs[i].val,
+                          unit_buf, u->is_dwarf64, u->version, u->addrsize,
                           dwarf_sections, altlink, &val)) {
         return 0;
       }
@@ -2531,7 +2531,7 @@ static int find_address_ranges(struct backtrace_state *state,
                abbrev->tag == DW_TAG_skeleton_unit) &&
               (val.encoding == ATTR_VAL_UINT ||
                val.encoding == ATTR_VAL_REF_SECTION)) {
-            u->lineoff = val.u.uint;
+            u->lineoff = (off_t)val.u.uint;
           }
           break;
 
@@ -2765,7 +2765,7 @@ static int build_address_map(struct backtrace_state *state,
     u->high_offset = unit_offset;
     u->unit_data = unit_buf.buf;
     u->unit_data_len = unit_buf.left;
-    u->unit_data_offset = unit_buf.buf - unit_data_start;
+    u->unit_data_offset = (size_t)(unit_buf.buf - unit_data_start);
     u->version = version;
     u->is_dwarf64 = is_dwarf64;
     u->addrsize = addrsize;
@@ -2870,7 +2870,7 @@ static int add_line(struct backtrace_state *state, struct dwarf_data *ddata,
   ln->filename = filename;
   ln->lineno = lineno;
   ln->disc = disc;
-  ln->idx = vec->count;
+  ln->idx = (int)vec->count;
 
   ++vec->count;
 
@@ -2934,7 +2934,7 @@ static int read_v2_paths(struct backtrace_state *state, struct unit *u,
   p = hdr_buf->buf;
   pend = p + hdr_buf->left;
   while (p < pend && *p != '\0') {
-    p += strnlen((const char *)p, pend - p) + 1;
+    p += strnlen((const char *)p, (size_t)(pend - p)) + 1;
     ++hdr->dirs_count;
   }
 
@@ -2975,7 +2975,7 @@ static int read_v2_paths(struct backtrace_state *state, struct unit *u,
   p = hdr_buf->buf;
   pend = p + hdr_buf->left;
   while (p < pend && *p != '\0') {
-    p += strnlen((const char *)p, pend - p) + 1;
+    p += strnlen((const char *)p, (size_t)(pend - p)) + 1;
     p += leb128_len(p);
     p += leb128_len(p);
     p += leb128_len(p);
@@ -3325,9 +3325,9 @@ static int read_line_program(struct backtrace_state *state,
       advance = op / hdr->line_range;
       address +=
           (hdr->min_insn_len * (op_index + advance) / hdr->max_ops_per_insn);
-      op_index = (op_index + advance) % hdr->max_ops_per_insn;
+      op_index = (unsigned int)((op_index + advance) % hdr->max_ops_per_insn);
       lineno += hdr->line_base + (int)(op % hdr->line_range);
-      add_line(state, ddata, address, filename, lineno, disc,
+      add_line(state, ddata, address, filename, lineno, (int)disc,
                line_buf->error_callback, line_buf->data, vec);
       disc = 0;
     } else if (op == DW_LNS_extended_op) {
@@ -3357,7 +3357,7 @@ static int read_line_program(struct backtrace_state *state,
           if (f == NULL) {
             return 0;
           }
-          dir_index = read_uleb128(line_buf);
+          dir_index = (unsigned int)read_uleb128(line_buf);
           // Ignore that time and length.
           read_uleb128(line_buf);
           read_uleb128(line_buf);
@@ -3397,7 +3397,7 @@ static int read_line_program(struct backtrace_state *state,
           }
         } break;
         case DW_LNE_set_discriminator:
-          disc = read_uleb128(line_buf);
+          disc = (unsigned int)read_uleb128(line_buf);
           break;
         default:
           if (!advance(line_buf, len - 1)) {
@@ -3408,7 +3408,7 @@ static int read_line_program(struct backtrace_state *state,
     } else {
       switch (op) {
         case DW_LNS_copy:
-          add_line(state, ddata, address, filename, lineno, disc,
+          add_line(state, ddata, address, filename, lineno, (int)disc,
                    line_buf->error_callback, line_buf->data, vec);
           disc = 0;
           break;
@@ -3418,7 +3418,8 @@ static int read_line_program(struct backtrace_state *state,
           advance = read_uleb128(line_buf);
           address += (hdr->min_insn_len * (op_index + advance) /
                       hdr->max_ops_per_insn);
-          op_index = (op_index + advance) % hdr->max_ops_per_insn;
+          op_index =
+              (unsigned int)((op_index + advance) % hdr->max_ops_per_insn);
         } break;
         case DW_LNS_advance_line:
           lineno += (int)read_sleb128(line_buf);
@@ -3450,7 +3451,8 @@ static int read_line_program(struct backtrace_state *state,
           advance = op / hdr->line_range;
           address += (hdr->min_insn_len * (op_index + advance) /
                       hdr->max_ops_per_insn);
-          op_index = (op_index + advance) % hdr->max_ops_per_insn;
+          op_index =
+              (unsigned int)((op_index + advance) % hdr->max_ops_per_insn);
         } break;
         case DW_LNS_fixed_advance_pc:
           address += read_uint16(line_buf);
@@ -3505,7 +3507,7 @@ static int read_line_info(struct backtrace_state *state,
   line_buf.name = ".debug_line";
   line_buf.start = ddata->dwarf_sections.data[DEBUG_LINE];
   line_buf.buf = ddata->dwarf_sections.data[DEBUG_LINE] + u->lineoff;
-  line_buf.left = ddata->dwarf_sections.size[DEBUG_LINE] - u->lineoff;
+  line_buf.left = ddata->dwarf_sections.size[DEBUG_LINE] - (size_t)u->lineoff;
   line_buf.is_bigendian = ddata->is_bigendian;
   line_buf.error_callback = error_callback;
   line_buf.data = data;
@@ -3673,8 +3675,8 @@ static const char *read_referenced_name(struct dwarf_data *ddata,
   for (i = 0; i < abbrev->num_attrs; ++i) {
     struct attr_val val;
 
-    if (!read_attribute(abbrev->attrs[i].form, abbrev->attrs[i].val, &unit_buf,
-                        u->is_dwarf64, u->version, u->addrsize,
+    if (!read_attribute(abbrev->attrs[i].form, (uint64_t)abbrev->attrs[i].val,
+                        &unit_buf, u->is_dwarf64, u->version, u->addrsize,
                         &ddata->dwarf_sections, ddata->altlink, &val)) {
       return NULL;
     }
@@ -3847,8 +3849,8 @@ static int read_function_entry(struct backtrace_state *state,
     for (i = 0; i < abbrev->num_attrs; ++i) {
       struct attr_val val;
 
-      if (!read_attribute(abbrev->attrs[i].form, abbrev->attrs[i].val, unit_buf,
-                          u->is_dwarf64, u->version, u->addrsize,
+      if (!read_attribute(abbrev->attrs[i].form, (uint64_t)abbrev->attrs[i].val,
+                          unit_buf, u->is_dwarf64, u->version, u->addrsize,
                           &ddata->dwarf_sections, ddata->altlink, &val)) {
         return 0;
       }
@@ -3886,7 +3888,7 @@ static int read_function_entry(struct backtrace_state *state,
 
           case DW_AT_GNU_discriminator:
             if (val.encoding == ATTR_VAL_UINT) {
-              function->caller_disc = val.u.uint;
+              function->caller_disc = (unsigned int)val.u.uint;
             }
             break;
 
@@ -3898,7 +3900,7 @@ static int read_function_entry(struct backtrace_state *state,
 
           case DW_AT_call_line:
             if (val.encoding == ATTR_VAL_UINT) {
-              function->caller_lineno = val.u.uint;
+              function->caller_lineno = (int)val.u.uint;
             }
             break;
 
@@ -4417,7 +4419,7 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
 
   if (entry->u->function_addrs_count == 0) {
     return call_callback(state, callback, data, pc, ln->filename, ln->lineno,
-                         NULL, ln->disc, 0);
+                         NULL, (unsigned int)ln->disc, 0);
   }
 
   p = ((struct function_addrs *)bsearch(
@@ -4425,7 +4427,7 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
       sizeof(struct function_addrs), function_addrs_search));
   if (p == NULL) {
     return call_callback(state, callback, data, pc, ln->filename, ln->lineno,
-                         NULL, ln->disc, 0);
+                         NULL, (unsigned int)ln->disc, 0);
   }
 
   // Here pc >= p->low && pc < (p + 1)->low.  The function_addrs are
@@ -4452,14 +4454,14 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
   }
   if (fmatch == NULL) {
     return call_callback(state, callback, data, pc, ln->filename, ln->lineno,
-                         NULL, ln->disc, 0);
+                         NULL, (unsigned int)ln->disc, 0);
   }
 
   function = fmatch->function;
 
   filename = ln->filename;
   lineno = ln->lineno;
-  disc = ln->disc;
+  disc = (unsigned int)ln->disc;
   decl_lineno = function->decl_lineno;
 
   ret = report_inlined_functions(state, pc, function, callback, data, &filename,

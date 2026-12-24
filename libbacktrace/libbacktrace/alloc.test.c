@@ -80,7 +80,7 @@ int main(int argc, char **argv) {
   uint64_t fail_at = 0;
 
   if (argc == 2) {
-    fail_at = atoi(argv[1]);
+    fail_at = (uint64_t)atoi(argv[1]);
     set_fail_at_alloc(fail_at);
   }
 

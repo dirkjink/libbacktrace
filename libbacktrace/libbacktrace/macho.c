@@ -362,8 +362,9 @@ static int macho_add_dwarf_segment(struct backtrace_state *state,
 
         memcpy(&section, psecs + secoffset, sizeof section);
         macho_add_dwarf_section(state, descriptor, section.sectname,
-                                offset + section.offset, section.size,
-                                error_callback, data, dwarf_sections);
+                                (uint32_t)(offset + section.offset),
+                                section.size, error_callback, data,
+                                dwarf_sections);
       } break;
 
       case MACH_O_LC_SEGMENT_64: {
@@ -371,8 +372,9 @@ static int macho_add_dwarf_segment(struct backtrace_state *state,
 
         memcpy(&section, psecs + secoffset, sizeof section);
         macho_add_dwarf_section(state, descriptor, section.sectname,
-                                offset + section.offset, section.size,
-                                error_callback, data, dwarf_sections);
+                                (uint32_t)(offset + section.offset),
+                                section.size, error_callback, data,
+                                dwarf_sections);
       } break;
 
       default:
@@ -765,7 +767,7 @@ static int macho_add_fat(struct backtrace_state *state, const char *filename,
     if (fcputype == cputype) {
       // FIXME: What about cpusubtype?
       backtrace_release_view(state, &arch_view, error_callback, data);
-      return macho_add(state, filename, descriptor, foffset, match_uuid,
+      return macho_add(state, filename, descriptor, (off_t)foffset, match_uuid,
                        base_address, skip_symtab, error_callback, data,
                        fileline_fn, found_sym);
     }
@@ -820,7 +822,7 @@ static int macho_add_dsym(struct backtrace_state *state, const char *filename,
     basenamelen = strlen(basename);
     diralc = NULL;
   } else {
-    dirnamelen = p - filename;
+    dirnamelen = (size_t)(p - filename);
     diralc = backtrace_alloc(state, dirnamelen + 1, error_callback, data);
     if (diralc == NULL) {
       goto fail;
@@ -937,17 +939,17 @@ static int macho_add(struct backtrace_state *state, const char *filename,
   switch (header.magic) {
     case MACH_O_MH_MAGIC_32:
       is_64 = 0;
-      hdroffset = offset + sizeof(struct macho_header_32);
+      hdroffset = (off_t)((size_t)offset + sizeof(struct macho_header_32));
       break;
     case MACH_O_MH_MAGIC_64:
       is_64 = 1;
-      hdroffset = offset + sizeof(struct macho_header_64);
+      hdroffset = (off_t)((size_t)offset + sizeof(struct macho_header_64));
       break;
     case MACH_O_MH_MAGIC_FAT:
     case MACH_O_MH_MAGIC_FAT_64: {
       struct macho_header_fat fat_header;
 
-      hdroffset = offset + sizeof(struct macho_header_fat);
+      hdroffset = (off_t)((size_t)offset + sizeof(struct macho_header_fat));
       memcpy(&fat_header, &header, sizeof fat_header);
       return macho_add_fat(state, filename, descriptor, 0, hdroffset,
                            match_uuid, base_address, skip_symtab,
@@ -960,7 +962,7 @@ static int macho_add(struct backtrace_state *state, const char *filename,
       struct macho_header_fat fat_header;
       uint32_t nfat_arch;
 
-      hdroffset = offset + sizeof(struct macho_header_fat);
+      hdroffset = (off_t)((size_t)offset + sizeof(struct macho_header_fat));
       memcpy(&fat_header, &header, sizeof fat_header);
       nfat_arch = __builtin_bswap32(fat_header.nfat_arch);
       return macho_add_fat(state, filename, descriptor, 1, hdroffset,

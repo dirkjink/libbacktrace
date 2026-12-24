@@ -737,11 +737,11 @@ static int xcoff_lookup_pc(
         &fn->lnnoptr, fdata->incl_vec.vec.base, fdata->incl_vec.count,
         sizeof(struct xcoff_incl), xcoff_incl_search));
     if (bincl != NULL && strcmp(incl->filename, bincl->filename) == 0) {
-      lnno += fn->lnno - 1;
+      lnno += (uint32_t)(fn->lnno - 1);
     }
     filename = incl->filename;
   } else {
-    lnno += fn->lnno - 1;
+    lnno += (uint32_t)(fn->lnno - 1);
   }
 
   function = fn->name;
@@ -751,14 +751,14 @@ static int xcoff_lookup_pc(
   }
 
   if (!state->moredata) {
-    return callback(data, pc, filename, lnno, function);
+    return callback(data, pc, filename, (int)lnno, function);
   } else {
     struct backtrace_moredata md;
 
     memset(&md, 0, sizeof md);
     md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
     md.backtrace_data = data;
-    return callback((void *)&md, pc, filename, lnno, function);
+    return callback((void *)&md, pc, filename, (int)lnno, function);
   }
 }
 
@@ -957,7 +957,7 @@ static int xcoff_initialize_fileline(
         fn->sect_base = sects[fsym->n_scnum - 1].s_paddr;
         fn->pc = libbacktrace_add_base(fsym->n_value, base_address);
         fn->size = fsize;
-        fn->lnno = lnno;
+        fn->lnno = (int)lnno;
         fn->lnnoptr = lnnoptr;
         ++fdata->func_vec.count;
         break;
@@ -1089,9 +1089,10 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
 
   sects_size = fhdr.f_nscns * sizeof(b_xcoff_scnhdr);
 
-  if (!backtrace_get_view(state, descriptor,
-                          offset + sizeof(fhdr) + fhdr.f_opthdr, sects_size,
-                          error_callback, data, &sects_view)) {
+  if (!backtrace_get_view(
+          state, descriptor,
+          (off_t)((size_t)offset + sizeof(fhdr) + fhdr.f_opthdr), sects_size,
+          error_callback, data, &sects_view)) {
     goto fail;
   }
   sects_view_valid = 1;
@@ -1146,7 +1147,8 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     // Map the symbol table and the length of the string table.
     syms_size = fhdr.f_nsyms * sizeof(b_xcoff_syment);
 
-    if (!backtrace_get_view(state, descriptor, offset + fhdr.f_symptr,
+    if (!backtrace_get_view(state, descriptor,
+                            (off_t)((uint64_t)offset + fhdr.f_symptr),
                             syms_size + 4, error_callback, data, &syms_view)) {
       goto fail;
     }
@@ -1154,13 +1156,14 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
 
     memcpy(&str_size, (const unsigned char *)syms_view.data + syms_size, 4);
 
-    str_off = fhdr.f_symptr + syms_size;
+    str_off = (off_t)(fhdr.f_symptr + syms_size);
 
     if (str_size > 4) {
       // Map string table (including the length word).
 
-      if (!backtrace_get_view(state, descriptor, offset + str_off, str_size,
-                              error_callback, data, &str_view)) {
+      if (!backtrace_get_view(state, descriptor, offset + str_off,
+                              (uint64_t)str_size, error_callback, data,
+                              &str_view)) {
         goto fail;
       }
       str_view_valid = 1;
@@ -1173,7 +1176,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     }
 
     if (!xcoff_initialize_syminfo(state, base_address, syms_view.data,
-                                  fhdr.f_nsyms, str_view.data, str_size,
+                                  fhdr.f_nsyms, str_view.data, (size_t)str_size,
                                   error_callback, data, sdata)) {
       backtrace_free(state, sdata, sizeof *sdata, error_callback, data);
       goto fail;
@@ -1218,19 +1221,19 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
         continue;
     }
     if (min_offset == 0 || (off_t)sects[i].s_scnptr < min_offset) {
-      min_offset = sects[i].s_scnptr;
+      min_offset = (off_t)(sects[i].s_scnptr);
     }
-    end = sects[i].s_scnptr + sects[i].s_size;
+    end = (off_t)(sects[i].s_scnptr + sects[i].s_size);
     if (end > max_offset) {
       max_offset = end;
     }
-    dwsect[idx].offset = sects[i].s_scnptr;
+    dwsect[idx].offset = (off_t)(sects[i].s_scnptr);
     dwsect[idx].size = sects[i].s_size;
   }
   if (min_offset != 0 && max_offset != 0) {
     if (!backtrace_get_view(state, descriptor, offset + min_offset,
-                            max_offset - min_offset, error_callback, data,
-                            &dwarf_view)) {
+                            (uint64_t)(max_offset - min_offset), error_callback,
+                            data, &dwarf_view)) {
       goto fail;
     }
     dwarf_view_valid = 1;
@@ -1272,14 +1275,15 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     size_t linenos_size = (size_t)nlnno * LINESZ;
 
     // We never release this view.
-    if (!backtrace_get_view(state, descriptor, offset + lnnoptr, linenos_size,
+    if (!backtrace_get_view(state, descriptor,
+                            (off_t)((uint64_t)offset + lnnoptr), linenos_size,
                             error_callback, data, &linenos_view)) {
       goto fail;
     }
     linenos_view_valid = 1;
 
     if (xcoff_initialize_fileline(state, base_address, sects, syms_view.data,
-                                  fhdr.f_nsyms, str_view.data, str_size,
+                                  fhdr.f_nsyms, str_view.data, (size_t)str_size,
                                   linenos_view.data, linenos_size, lnnoptr,
                                   error_callback, data)) {
       *fileline_fn = xcoff_fileline;

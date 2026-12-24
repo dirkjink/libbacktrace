@@ -249,12 +249,12 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
       fclose(e);
       continue;
     }
-    rbuf = malloc(st.st_size);
+    rbuf = malloc((size_t)st.st_size);
     if (rbuf == NULL) {
       perror("malloc");
       goto fail;
     }
-    got = fread(rbuf, 1, st.st_size, e);
+    got = fread(rbuf, 1, (size_t)st.st_size, e);
     fclose(e);
     if (got > 0) {
       orig_buf = (unsigned char *)rbuf;
@@ -271,7 +271,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   }
 
   stream = initial_stream;
-  r = lzma_easy_encoder(&stream, 6, LZMA_CHECK_CRC32);
+  r = (int)lzma_easy_encoder(&stream, 6, LZMA_CHECK_CRC32);
   if (r != LZMA_OK) {
     fprintf(stderr, "lzma_easy_encoder failed: %d\n", r);
     goto fail;
@@ -290,7 +290,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   stream.avail_out = compressed_bufsize;
 
   do {
-    r = lzma_code(&stream, LZMA_FINISH);
+    r = (int)lzma_code(&stream, LZMA_FINISH);
     if (r != LZMA_OK && r != LZMA_STREAM_END) {
       fprintf(stderr, "lzma_code failed: %d\n", r);
       goto fail;
@@ -350,13 +350,13 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
       return;
     }
 
-    ctime = (ts2.tv_sec - ts1.tv_sec) * 1000000000;
-    ctime += ts2.tv_nsec - ts1.tv_nsec;
+    ctime = (size_t)((ts2.tv_sec - ts1.tv_sec) * 1000000000);
+    ctime += (size_t)(ts2.tv_nsec - ts1.tv_nsec);
     ctimes[i] = ctime;
 
     stream = initial_stream;
 
-    r = lzma_auto_decoder(&stream, UINT64_MAX, 0);
+    r = (int)lzma_auto_decoder(&stream, UINT64_MAX, 0);
     if (r != LZMA_OK) {
       fprintf(stderr, "lzma_stream_decoder failed: %d\n", r);
       goto fail;
@@ -373,7 +373,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
     }
 
     do {
-      r = lzma_code(&stream, LZMA_FINISH);
+      r = (int)lzma_code(&stream, LZMA_FINISH);
       if (r != LZMA_OK && r != LZMA_STREAM_END) {
         fprintf(stderr, "lzma_code failed: %d\n", r);
         goto fail;
@@ -385,8 +385,8 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
       return;
     }
 
-    ztime = (ts2.tv_sec - ts1.tv_sec) * 1000000000;
-    ztime += ts2.tv_nsec - ts1.tv_nsec;
+    ztime = (size_t)((ts2.tv_sec - ts1.tv_sec) * 1000000000);
+    ztime += (size_t)(ts2.tv_nsec - ts1.tv_nsec);
     ztimes[i] = ztime;
   }
 

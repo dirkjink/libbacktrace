@@ -18,11 +18,16 @@
 // its callers.  With LTO it would rename functions that the tests look
 // for.
 
-// GCC has noipa, Clang optnone.
+// GCC has noipa and noclone, Clang optnone.
 #if __has_attribute(noipa)
 #  define ATTRIBUTE_NOIPA __attribute__((noipa))
 #else
 #  define ATTRIBUTE_NOIPA
+#endif
+#if __has_attribute(noclone)
+#  define ATTRIBUTE_NOCLONE __attribute__((noclone))
+#else
+#  define ATTRIBUTE_NOCLONE
 #endif
 #if __has_attribute(optnone)
 #  define ATTRIBUTE_OPTNONE __attribute__((optnone))

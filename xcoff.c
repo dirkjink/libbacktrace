@@ -1308,6 +1308,11 @@ xcoff_add (struct backtrace_state *state, int descriptor, off_t offset,
       if ((sects[i].s_flags & 0xffff) != STYP_DWARF
 	  || sects[i].s_size == 0)
 	continue;
+      if (!libbacktrace_is_file_range (sects[i].s_scnptr, sects[i].s_size))
+	{
+	  error_callback (data, "XCOFF section out of range", 0);
+	  goto fail;
+	}
       /* Map DWARF section to array index.  */
       switch (sects[i].s_flags & 0xffff0000)
 	{

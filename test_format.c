@@ -970,6 +970,24 @@ test_files (void)
   set (&file, SYMBOLS + 2 * 36 + N_OFFSET, 0xffff, 4);
   expect_line ("include file without a name", &file, TEXT + 0x4c, "main.c",
 	       36);
+
+  /* Make .text at the same time a DWARF section, which gets no line
+     numbers.  */
+  xcoff_file (&file);
+  set (&file, 2, 2, 2);
+  memmove (file.data + SECTION + 2 * (LINES - SECTION),
+	   file.data + LINES, file.size - LINES);
+  memcpy (file.data + LINES, file.data + SECTION, LINES - SECTION);
+  file.size += LINES - SECTION;
+  set (&file, 8, SYMBOLS + LINES - SECTION, WORD);
+  set (&file, LINES + S_FLAGS, 0x10010, 4);	/* SSUBTYP_DWINFO */
+  set (&file, LINES + S_SCNPTR, 0, WORD);
+  expect_error ("debug section at the start of the file", &file, TEXT, 1,
+		"section out of range");
+  set (&file, LINES + S_SCNPTR, 0x100, WORD);
+  set (&file, LINES + S_SIZE, ~(uint64_t) 0, WORD);
+  expect_error ("debug section with an overflow of its end", &file, TEXT, 1,
+		"");
 }
 
 #endif /* defined (TEST_XCOFF) */

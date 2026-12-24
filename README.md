@@ -54,7 +54,8 @@ git merge --ff-only FETCH_HEAD
 git push origin upstream-master
 ```
 
-`--ff-only` makes the merge fail if `upstream-master` contains a commit that upstream does not have.
+`--ff-only` never creates a merge commit: if the two branches have diverged, the command fails. Afterwards, compare the
+hashes again.
 
 ### Which branch to use
 

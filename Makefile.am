@@ -370,6 +370,10 @@ mdtest_LDADD = libbacktrace.la
 
 BUILDTESTS += mdtest
 
+if USE_DSYMUTIL
+check_DATA += mdtest.dSYM
+endif USE_DSYMUTIL
+
 stest_SOURCES = stest.c
 stest_CFLAGS = $(libbacktrace_TEST_CFLAGS)
 stest_LDFLAGS = $(libbacktrace_testing_ldflags)

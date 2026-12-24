@@ -1126,19 +1126,15 @@ backtrace_initialize (struct backtrace_state *state,
 					     coff_nosyms);
     }
 
+  /* If another thread has already initialized the information, return
+     its function.  The caller stores what we return.  */
   if (!state->threaded)
-    {
-      if (state->fileline_fn == NULL || state->fileline_fn == coff_nodebug)
-	*fileline_fn = coff_fileline_fn;
-    }
+    *fileline_fn = state->fileline_fn;
   else
-    {
-      fileline current_fn;
+    *fileline_fn = backtrace_atomic_load_pointer (&state->fileline_fn);
 
-      current_fn = backtrace_atomic_load_pointer (&state->fileline_fn);
-      if (current_fn == NULL || current_fn == coff_nodebug)
-	*fileline_fn = coff_fileline_fn;
-    }
+  if (*fileline_fn == NULL || *fileline_fn == coff_nodebug)
+    *fileline_fn = coff_fileline_fn;
 
   return 1;
 }

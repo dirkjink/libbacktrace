@@ -48,10 +48,10 @@ detected. The follow-up to #167 keeps the preferred load address if `windows.h` 
 #167 on Windows x86-64: five tests that failed before now pass.
 
 The bug in `pecoff.c:976` that is described under #159 is fixed completely in
-`5175aea5b291cd8fe32edd982b8dcac52e54cb6f`; see [BRANCH.md](BRANCH.md).
+`5175aea5b291cd8fe32edd982b8dcac52e54cb6f`; see [upstream-fixes.md](upstream-fixes.md).
 
 The follow-up to #147 fixes a bug in the PR: normal programs no longer found symbols of DLLs loaded later. See
-[BRANCH.md](BRANCH.md).
+[upstream-fixes.md](upstream-fixes.md).
 
 **Not included yet:** #92 and #100 (changes needed first).
 
@@ -137,7 +137,7 @@ Only worthwhile if such platforms are relevant to this fork.
 **Extract:** a genuine bug fix that also affects `master`. `pecoff.c:976` has `error_callback = dll_context->data`;
 the correct value is `dll_context->error_callback`. Otherwise, if an error occurs while a DLL is being loaded, a data
 pointer is called as a function. This line alone is not enough, however: the stored data pointer may already be invalid
-when a DLL is loaded later. For the complete solution, see `UPSTREAM-ISSUES.md`, issue #175.
+when a DLL is loaded later. For the complete solution, see [issues.md](issues.md), issue #175.
 
 **#106 – VxWorks.** Has conflicts and has made no progress since 2024. Do not adopt unless VxWorks is needed.
 **Extract:** the fix for the `getpagesize` check (`mmap.c:45`, `mmapio.c:43`). `#ifndef HAVE_DECL_GETPAGESIZE` never

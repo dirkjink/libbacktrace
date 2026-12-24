@@ -13,6 +13,7 @@ built with CMake and arranged after the template
 | [Coverage report](https://dirkjink.github.io/libbacktrace/coverage/) | line and branch coverage of the library's code |
 | [Conventions](project/CONVENTION.md) | the most important conventions on one page, each with its rule IDs |
 | [Decision 0001](decisions/0001-adopt-cmake-canonical.md) | why the project follows the template, and where it differs |
+| [Upstream fixes](upstream/upstream-fixes.md) | the bug fixes added to upstream, and the assessment of its open [pull requests](upstream/pull-requests.md) and [issues](upstream/issues.md) |
 | [Security policy](project/SECURITY.md) | how to report a vulnerability; security measures in place |
 | [Specification](https://dirkjink.github.io/cmake-canonical/spec/) and [guide](https://dirkjink.github.io/cmake-canonical/guide/) | the rules of the template and their explanation |
 

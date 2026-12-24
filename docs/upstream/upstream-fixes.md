@@ -38,8 +38,8 @@ smaller the difference, the easier it is to stay in sync with upstream.
 
 The reasons for the selection are documented here:
 
-- [UPSTREAM-PRS.md](UPSTREAM-PRS.md): assessment of the open pull requests
-- [UPSTREAM-ISSUES.md](UPSTREAM-ISSUES.md): assessment of the open issues, with solutions
+- [pull-requests.md](pull-requests.md): assessment of the open pull requests
+- [issues.md](issues.md): assessment of the open issues, with solutions
 
 ## Rules
 
@@ -177,7 +177,7 @@ As of 2026-12-24, no upstream issue or PR describes the following bugs or their 
 - **Evidence:** a test program that loads such a DLL crashed before the fix and continues after it, on Windows x86-64 and
   arm64. The program is not part of the test suite.
 - **Note:** we first suspected this bug to be the cause of issue #175. It is not; see
-  [UPSTREAM-ISSUES.md](UPSTREAM-ISSUES.md).
+  [issues.md](issues.md).
 
 #### `mdtest` fails on macOS
 

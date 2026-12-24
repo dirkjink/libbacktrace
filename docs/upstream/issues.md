@@ -7,7 +7,7 @@
 As of 2026-12-24. Source: `ianlancetaylor/libbacktrace`, 35 open issues.
 Base: `master` = `0b9b49cf4a2c9229fc052d6716e1528b2f23e91a`, identical to the upstream `master`. Every bug that is open
 there therefore also affects this fork.
-Supplements the report `UPSTREAM-PRS.md`.
+Supplements the report [pull-requests.md](pull-requests.md).
 
 ## Result
 
@@ -50,7 +50,7 @@ These issues are addressed in the branch `upstream-fixes`:
 | #175 | `775a311c51eb71e2f122a92b47c3ed0f9cb4f681`<br>`cdbba4fa9dafb98a0213e7592e25a978ba26f77a` | Own fix |
 
 The bugs in #173 are fixed: 7 of the 9 failing tests now pass. The two debuglink tests remain. They need external debug
-files for PE/COFF, which we treat as a new feature, not as a bug; it is deferred. [BRANCH.md](BRANCH.md) describes the
+files for PE/COFF, which we treat as a new feature, not as a bug; it is deferred. [upstream-fixes.md](upstream-fixes.md) describes the
 cause of the `ttest` crash.
 
 #126 stays open for now for lack of resources: a fix has to be tested on macOS, and macOS runners are often not
@@ -59,7 +59,7 @@ available.
 #163 was only checked with LTO on x86-64, not on powerpc64. #172 is confirmed by the CI workflow: on Windows, `make check`
 aborts without the fix and runs all tests with it.
 
-#60 and #72/#91 change behavior that callers can see; see [BRANCH.md](BRANCH.md).
+#60 and #72/#91 change behavior that callers can see; see [upstream-fixes.md](upstream-fixes.md).
 
 **Not included yet:** #65 (needs PR #92), and all issues from groups 3 to 5 except #172, #174, #175 and part of #173.
 
@@ -150,7 +150,7 @@ This fits the fact that only the static test functions are missing.
 - 2 tests need `.gnu_debuglink` for PE, which is missing (starting point: PR #159, reworked). This is a new
   feature, not a bug, and is deferred. Until then, the CI workflow lists these tests as known failures.
 - 2 tests (`ttest`) crash because of a race during the initialization. The bug from #175 is not the cause. Fixed; see
-  [BRANCH.md](BRANCH.md).
+  [upstream-fixes.md](upstream-fixes.md).
 
 **#175 – Crash of `backtrace_print` on Windows/arm64.** Fixed. Cause: `configure` did not recognize arm64 object files
 (`filetype.awk`), so libbacktrace was built without PE/COFF support. The replacement code in `unknown.c` did not set
@@ -158,7 +158,7 @@ This fits the fact that only the static test functions are missing.
 **Solution:** recognize the machine type in `filetype.awk`, and set `syminfo_fn` in `unknown.c`. The second fix also
 prevents the crash on any other platform that `configure` does not know.
 The bug in the DLL notification code that was suspected at first is a separate one. It is fixed too; see
-[BRANCH.md](BRANCH.md).
+[upstream-fixes.md](upstream-fixes.md).
 
 **#157 – No information about third-party DLLs.** Solution in two steps: report module names (see #108), then read names
 from the export table as a substitute for missing symbols.
@@ -213,7 +213,7 @@ README. Reading directly from the object files would be considerably more work.
 
 ## Proposed approach
 
-1. Adopt the PRs from group 1 as described in `UPSTREAM-PRS.md`.
+1. Adopt the PRs from group 1 as described in [pull-requests.md](pull-requests.md).
 2. **Small, low-risk fixes:** #149, #154, #163, #134, #172.
 3. **Behavior changes:** #72/#91 (after PR #181) and #60, each with a new test.
 4. **Documentation:** add #78, #114 and #133 to the README.

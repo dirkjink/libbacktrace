@@ -74,8 +74,8 @@ from within malloc; `dl_iterate_phdr` can also call malloc,
 so make an initial call to a libbacktrace function outside of
 malloc before trying to call libbacktrace functions within malloc.
 
-The libbacktrace library is provided under a BSD license.
-See the source files for the exact license text.
+The libbacktrace library is provided under a BSD license (BSD-3-Clause).
+See [LICENSE](LICENSE) for the exact license text.
 
 The public functions are declared and documented in the header file
 `<libbacktrace/backtrace.h>`.

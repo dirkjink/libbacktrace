@@ -7057,10 +7057,11 @@ elf_add (struct backtrace_state *state, const char *filename, int descriptor,
 
 	  debugaltlink_view_valid = 1;
 	  debugaltlink_data = (const char *) debugaltlink_view.view.data;
-	  debugaltlink_name = debugaltlink_data;
 	  debugaltlink_name_len = strnlen (debugaltlink_data, shdr->sh_size);
 	  if (debugaltlink_name_len < shdr->sh_size)
 	    {
+	      debugaltlink_name = debugaltlink_data;
+
 	      /* Include terminating zero.  */
 	      debugaltlink_name_len += 1;
 

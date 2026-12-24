@@ -531,6 +531,34 @@ test_function_descriptors (void)
 		 "second");
 }
 
+/* The name in .gnu_debugaltlink has no zero byte.  The section behind it
+   completes it to the name of a file that exists.  */
+
+static void
+test_unterminated_altlink (void)
+{
+  static struct elf_builder alt;
+  static struct elf_builder elf;
+  struct image link;
+  struct image rest;
+  char name[sizeof image_name + 8];
+
+  elf_symbol_file (&alt);
+  snprintf (name, sizeof name, "%s.alt", image_name);
+  write_image (&alt.file, name);
+  memset (&link, 0, sizeof link);
+  put_bytes (&link, name, strlen (name) - 2);
+  memset (&rest, 0, sizeof rest);
+  put_text (&rest, "lt", 3);
+  elf_begin (&elf, 0);
+  elf_section (&elf, ".gnu_debugaltlink", 1, 0, 0, &link);
+  elf_section (&elf, ".rest", 1, 0, 0, &rest);
+  elf_end (&elf);
+  expect_error ("alternate debug file name without an end", &elf.file,
+		TEXT + 0x18, 0, "no symbol table");
+  remove (name);
+}
+
 static void
 test_files (void)
 {
@@ -544,6 +572,7 @@ test_files (void)
   test_debuglink ();
   test_unterminated_names ();
   test_function_descriptors ();
+  test_unterminated_altlink ();
 }
 
 #endif /* defined (TEST_ELF) */

@@ -1252,6 +1252,8 @@ xcoff_add (struct backtrace_state *state, int descriptor, off_t offset,
 	    goto fail;
 	  str_view_valid = 1;
 	}
+      else
+	str_size = 0;
 
       sdata = ((struct xcoff_syminfo_data *)
 	       backtrace_alloc (state, sizeof *sdata, error_callback, data));

@@ -933,6 +933,13 @@ test_files (void)
   expect_line ("line of an include file", &file, TEXT + 0x4c, "inc.h", 36);
   file.data[0] = 0x7f;
   expect_error ("foreign file", &file, TEXT + 0x18, 0, "not XCOFF");
+
+  /* The string table has a negative size, or none at all.  */
+  xcoff_file (&file);
+  set (&file, NAMES, 0xffffffff, 4);
+  expect_symbol ("negative size of the names", &file, TEXT + 0x18, "(null)");
+  set (&file, NAMES, 0, 4);
+  expect_symbol ("no names", &file, TEXT + 0x18, "(null)");
 }
 
 #endif /* defined (TEST_XCOFF) */

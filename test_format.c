@@ -940,6 +940,11 @@ test_files (void)
   expect_symbol ("negative size of the names", &file, TEXT + 0x18, "(null)");
   set (&file, NAMES, 0, 4);
   expect_symbol ("no names", &file, TEXT + 0x18, "(null)");
+
+  xcoff_file (&file);
+  set (&file, NAMES, 34, 4);
+  expect_error ("names without an end", &file, TEXT + 0x18, 0,
+		"string table is not terminated");
 }
 
 #endif /* defined (TEST_XCOFF) */

@@ -1251,6 +1251,11 @@ xcoff_add (struct backtrace_state *state, int descriptor, off_t offset,
 				   str_size, error_callback, data, &str_view))
 	    goto fail;
 	  str_view_valid = 1;
+	  if (((const char *) str_view.data)[str_size - 1] != '\0')
+	    {
+	      error_callback (data, "XCOFF string table is not terminated", 0);
+	      goto fail;
+	    }
 	}
       else
 	str_size = 0;

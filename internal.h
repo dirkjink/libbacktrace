@@ -364,6 +364,19 @@ struct libbacktrace_base_address
 
 #endif /* not _FDPIC__ */
 
+/* Return whether a section with SIZE bytes at OFFSET can be in a file: not
+   at its start, where the header is, and with an end that off_t can hold.
+   The readers calculate with both before they read the section.  */
+
+static inline int
+libbacktrace_is_file_range (uint64_t offset, uint64_t size)
+{
+  uint64_t max;
+
+  max = ~(uint64_t) 0 >> (sizeof (off_t) < sizeof (uint64_t) ? 33 : 1);
+  return offset != 0 && offset <= max && size <= max - offset;
+}
+
 /* Add file/line information for a DWARF module.  */
 
 extern int backtrace_dwarf_add (struct backtrace_state *state,

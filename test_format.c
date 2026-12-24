@@ -559,6 +559,31 @@ test_unterminated_altlink (void)
   remove (name);
 }
 
+/* Debug sections that cannot be in the file.  */
+
+static void
+test_debug_section_range (void)
+{
+  static struct elf_builder elf;
+  struct image content;
+  size_t header;
+
+  memset (&content, 0, sizeof content);
+  pad (&content, 16);
+  elf_begin (&elf, 0);
+  elf_section (&elf, ".debug_info", 1, 0, 0, &content);
+  elf_section (&elf, ".debug_line", 1, 0, 0, &content);
+  elf_end (&elf);
+  header = elf_header (&elf, 2);
+  set (&elf.file, header + SH_OFFSET, 0, WORD);
+  expect_error ("debug section at the start of the file", &elf.file, TEXT, 1,
+		"debug section out of range");
+  set (&elf.file, header + SH_OFFSET, 0x100, WORD);
+  set (&elf.file, header + SH_SIZE, ~(uint64_t) 0, WORD);
+  expect_error ("debug section with an overflow of its end", &elf.file, TEXT,
+		1, sizeof (off_t) > WORD ? "" : "debug section out of range");
+}
+
 static void
 test_files (void)
 {
@@ -573,6 +598,7 @@ test_files (void)
   test_unterminated_names ();
   test_function_descriptors ();
   test_unterminated_altlink ();
+  test_debug_section_range ();
 }
 
 #endif /* defined (TEST_ELF) */

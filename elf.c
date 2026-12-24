@@ -6961,6 +6961,13 @@ elf_add (struct backtrace_state *state, const char *filename, int descriptor,
 	{
 	  if (strcmp (name, dwarf_section_names[j]) == 0)
 	    {
+	      if (shdr->sh_size != 0
+		  && !libbacktrace_is_file_range (shdr->sh_offset,
+						  shdr->sh_size))
+		{
+		  error_callback (data, "ELF debug section out of range", 0);
+		  goto fail;
+		}
 	      sections[j].offset = shdr->sh_offset;
 	      sections[j].size = shdr->sh_size;
 	      sections[j].compressed = (shdr->sh_flags & SHF_COMPRESSED) != 0;
@@ -6974,6 +6981,14 @@ elf_add (struct backtrace_state *state, const char *filename, int descriptor,
 	    {
 	      if (strcmp (name + 2, dwarf_section_names[j] + 1) == 0)
 		{
+		  if (shdr->sh_size != 0
+		      && !libbacktrace_is_file_range (shdr->sh_offset,
+						      shdr->sh_size))
+		    {
+		      error_callback (data, "ELF debug section out of range",
+				      0);
+		      goto fail;
+		    }
 		  zsections[j].offset = shdr->sh_offset;
 		  zsections[j].size = shdr->sh_size;
 		  break;

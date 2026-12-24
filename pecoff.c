@@ -1009,6 +1009,31 @@ dll_notification (ULONG reason,
   coff_add (state, descriptor, dll_notification_error, NULL, &fileline,
 	    &found_sym, &found_dwarf, (uintptr_t) module_handle);
 }
+
+/* Return the handle of the loaded module whose file is FILENAME, which is a
+   DLL if libbacktrace is used for the symbols of a DLL.  Return the handle
+   of the executable if there is no such module.  */
+
+static HMODULE
+coff_module_handle (const char *filename)
+{
+  char path[MAX_PATH];
+  DWORD len;
+
+  /* GetModuleHandle requires backslashes, and it takes a relative name as
+     the name of any loaded module.  */
+  len = GetFullPathNameA (filename, sizeof path, path, NULL);
+  if (len > 0 && len < sizeof path)
+    {
+      HMODULE handle;
+
+      handle = GetModuleHandleA (path);
+      if (handle != NULL)
+	return handle;
+    }
+
+  return GetModuleHandle (NULL);
+}
 #endif /* defined(HAVE_WINDOWS_H) */
 
 /* Initialize the backtrace data we need from an ELF executable.  At
@@ -1034,8 +1059,10 @@ backtrace_initialize (struct backtrace_state *state,
 
 #ifdef HAVE_WINDOWS_H
   HMODULE nt_dll_handle;
+  int is_executable;
 
-  module_handle = (uintptr_t) GetModuleHandleA (state->filename);
+  module_handle = (uintptr_t) coff_module_handle (filename);
+  is_executable = module_handle == (uintptr_t) GetModuleHandle (NULL);
 #endif
 
   ret = coff_add (state, descriptor, error_callback, data,
@@ -1083,7 +1110,9 @@ backtrace_initialize (struct backtrace_state *state,
 #endif
 
 #ifdef HAVE_WINDOWS_H
-  if ((uintptr_t) GetModuleHandle (NULL) == module_handle)
+  /* Don't register for notifications on behalf of a DLL: we can't undo it,
+     and Windows would call us after the DLL has been unloaded.  */
+  if (is_executable)
     {
       nt_dll_handle = GetModuleHandleW (L"ntdll.dll");
       if (nt_dll_handle)

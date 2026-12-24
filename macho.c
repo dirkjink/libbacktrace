@@ -977,6 +977,27 @@ macho_add_dsym (struct backtrace_state *state, const char *filename,
   return 0;
 }
 
+/* Return the smallest size of a load command of type CMD that macho_add can
+   read.  */
+
+static size_t
+macho_command_size (uint32_t cmd)
+{
+  switch (cmd)
+    {
+    case MACH_O_LC_SEGMENT:
+      return sizeof (struct macho_segment_command);
+    case MACH_O_LC_SEGMENT_64:
+      return sizeof (struct macho_segment_64_command);
+    case MACH_O_LC_SYMTAB:
+      return sizeof (struct macho_symtab_command);
+    case MACH_O_LC_UUID:
+      return sizeof (struct macho_uuid_command);
+    default:
+      return sizeof (struct macho_load_command);
+    }
+}
+
 /* Add the backtrace data for a Macho-O file.  Returns 1 on success, 0
    on failure (in both cases descriptor is closed).
 
@@ -1102,6 +1123,12 @@ macho_add (struct backtrace_state *state, const char *filename, int descriptor,
 
       pcmd = (const char *) cmds_view.data + cmdoffset;
       memcpy (&load_command, pcmd, sizeof load_command);
+      if (load_command.cmdsize < macho_command_size (load_command.cmd)
+	  || load_command.cmdsize > header.sizeofcmds - cmdoffset)
+	{
+	  error_callback (data, "Mach-O load command size out of range", 0);
+	  goto fail;
+	}
 
       switch (load_command.cmd)
 	{

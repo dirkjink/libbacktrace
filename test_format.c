@@ -657,6 +657,13 @@ test_files (void)
   expect_symbol ("first function", &file, TEXT + 0x18, "first");
   expect_symbol ("second function", &file, TEXT + 0x28, "second");
   expect_error ("no debug info", &file, TEXT, 1, "no debug info");
+
+  set (&file, COMMAND + 4, 8, 4);
+  expect_error ("load command that is too small", &file, TEXT + 0x18, 0,
+		"load command size out of range");
+  set (&file, COMMAND + 4, 32, 4);
+  expect_error ("load command that is too large", &file, TEXT + 0x18, 0,
+		"load command size out of range");
 }
 
 #endif /* defined (TEST_MACHO) && defined (TEST_FILES) */

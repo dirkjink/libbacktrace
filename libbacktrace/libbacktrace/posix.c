@@ -38,6 +38,8 @@ int backtrace_open(const char *filename,
     *does_not_exist = 0;
   }
 
+  // O_BINARY and O_CLOEXEC are 0 where the system does not have them.
+  // NOLINTNEXTLINE(misc-redundant-expression)
   descriptor = open(filename, (int)(O_RDONLY | O_BINARY | O_CLOEXEC));
   if (descriptor < 0) {
     // If DOES_NOT_EXIST is not NULL, then don't call ERROR_CALLBACK
@@ -55,8 +57,6 @@ int backtrace_open(const char *filename,
 #ifdef HAVE_FCNTL
   // Set FD_CLOEXEC just in case the kernel does not support
   // O_CLOEXEC. It doesn't matter if this fails for some reason.
-  // FIXME: At some point it should be safe to only do this if
-  // O_CLOEXEC == 0.
   fcntl(descriptor, F_SETFD, FD_CLOEXEC);
 #endif
 

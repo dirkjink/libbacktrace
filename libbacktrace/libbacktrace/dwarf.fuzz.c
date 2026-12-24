@@ -43,7 +43,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   unsigned char *copies[DEBUG_MAX] = {0};
   const uint8_t *content = data + HEADER_SIZE;
   size_t left = size - HEADER_SIZE;
-  for (int i = 0; i < (int)DEBUG_MAX; ++i) {
+  for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
     const size_t wanted =
         (size_t)data[2 * i] | ((size_t)data[(2 * i) + 1] << 8);
     const size_t length = wanted < left ? wanted : left;
@@ -73,7 +73,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
       (void)fileline_fn(state, pc, ignore_frame, fuzz_ignore_error, &length);
     }
   }
-  for (int i = 0; i < (int)DEBUG_MAX; ++i) {
+  for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
     free(copies[i]);
   }
   fuzz_release_all();

@@ -55,10 +55,8 @@ void *instrumented_malloc(size_t size) {
 void *instrumented_realloc(void *ptr, size_t size) {
   void *res;
 
-  if (size != 0) {
-    if (at_fail_alloc_p()) {
-      return NULL;
-    }
+  if (at_fail_alloc_p()) {
+    return NULL;
   }
 
   res = realloc(ptr, size);

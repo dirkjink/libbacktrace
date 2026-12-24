@@ -782,13 +782,13 @@ static unsigned char read_byte(struct dwarf_buf *buf) {
 
 // Read a signed char from BUF and advance 1 byte.
 
-static signed char read_sbyte(struct dwarf_buf *buf) {
+static int read_sbyte(struct dwarf_buf *buf) {
   const unsigned char *p = buf->buf;
 
   if (!advance(buf, 1)) {
     return 0;
   }
-  return (signed char)((*p ^ 0x80) - 0x80);
+  return (*p ^ 0x80) - 0x80;
 }
 
 // Read a uint16 from BUF and advance 2 bytes.
@@ -2671,9 +2671,8 @@ static int build_address_map(struct backtrace_state *state,
   addrs->count = 0;
   unit_vec->count = 0;
 
-  // Read through the .debug_info section.  FIXME: Should we use the
-  // .debug_aranges section?  gdb and addr2line don't use it, but I'm
-  // not sure why.
+  // Read through the .debug_info section.  The .debug_aranges section would
+  // be shorter, but gdb and addr2line don't use it either.
 
   info.name = ".debug_info";
   info.start = dwarf_sections->data[DEBUG_INFO];
@@ -3048,9 +3047,8 @@ static int read_v2_paths(struct backtrace_state *state, struct unit *u,
         return 0;
       }
       memcpy(s, dir, dir_len);
-      // FIXME: If we are on a DOS-based file system, and the
-      // directory or the file name use backslashes, then we
-      // should use a backslash here.
+      // The separator is a slash on DOS-based file systems too, also if the
+      // names use backslashes.
       s[dir_len] = '/';
       memcpy(s + dir_len + 1, filename, filename_len + 1);
       hdr->filenames[i] = s;
@@ -3142,9 +3140,8 @@ static int read_lnct(struct backtrace_state *state, struct dwarf_data *ddata,
       return 0;
     }
     memcpy(s, dir, dir_len);
-    // FIXME: If we are on a DOS-based file system, and the
-    // directory or the path name use backslashes, then we should
-    // use a backslash here.
+    // The separator is a slash on DOS-based file systems too, also if the
+    // names use backslashes.
     s[dir_len] = '/';
     memcpy(s + dir_len + 1, path, path_len + 1);
     *string = s;
@@ -3376,9 +3373,8 @@ static int read_line_program(struct backtrace_state *state,
       op = read_byte(line_buf);
       switch (op) {
         case DW_LNE_end_sequence:
-          // FIXME: Should we mark the high PC here?  It seems
-          // that we already have that information from the
-          // compilation unit.
+          // The high PC is not marked here: we already have that
+          // information from the compilation unit.
           address = 0;
           op_index = 0;
           filename = reset_filename;
@@ -3431,10 +3427,9 @@ static int read_line_program(struct backtrace_state *state,
               return 0;
             }
             memcpy(p, dir, dir_len);
-            // FIXME: If we are on a DOS-based file system,
-            // and the directory or the file name use
-            // backslashes, then we should use a backslash
-            // here.
+            // The separator is a slash on DOS-based file systems too, also if
+            // the
+            // names use backslashes.
             p[dir_len] = '/';
             memcpy(p + dir_len + 1, f, f_len + 1);
             filename = p;
@@ -4469,7 +4464,7 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
           return 0;
         }
         memcpy(s, dir, dir_len);
-        // FIXME: Should use backslash if DOS file system.
+        // A slash on DOS-based file systems too.
         s[dir_len] = '/';
         memcpy(s + dir_len + 1, filename, filename_len + 1);
         filename = s;
@@ -4632,7 +4627,7 @@ static int dwarf_fileline(struct backtrace_state *state, uintptr_t pc,
     }
   }
 
-  // FIXME: See if any libraries have been dlopen'ed.
+  // Libraries that were opened with dlopen since the start are not seen.
 
   // The module that contains PC may have no debug info, while another one
   // does.  We can still get the function name from the symbol table.

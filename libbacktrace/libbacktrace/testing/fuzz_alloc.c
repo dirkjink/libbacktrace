@@ -45,6 +45,8 @@ static void *tracked_malloc(size_t size) { return tracked_realloc(NULL, size); }
 #undef free
 
 static struct block *block_of(void *mem) {
+  // The list never holds a block that was released.
+  // NOLINTNEXTLINE(clang-analyzer-unix.Malloc)
   return (struct block *)((char *)mem - offsetof(struct block, content));
 }
 

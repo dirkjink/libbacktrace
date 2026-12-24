@@ -35,9 +35,15 @@ their content, the build system, formatting (listed in
 | CODE-20 | Public names start with `backtrace_`, not `libbacktrace_`; internal names have no common prefix | They are the API and the vocabulary of the upstream code. |
 | PLAT-1, PLAT-2, PLAT-3 | No platform directories and no switch `LIBBACKTRACE_PLATFORM`: `libbacktrace/cmake/libbacktrace-configure-checks.cmake` chooses the source files and defines what the system offers | The parts vary independently: object file format, unwinder, `mmap`, allocation. A directory per platform would repeat them. |
 | TEST-7 | A test that runs a changed copy of a test program has its rationale in the source of that program | The copies differ only in where the debug information is. |
-| TEST-8 | No fuzz targets yet | The readers of debug information have no entry point that takes a buffer. |
+| TEST-8 | The fuzz targets call internal functions, and have an allocator of their own (`testing/fuzz_alloc.c`) | The public API takes files, not buffers, and never releases memory. Mach-O, PE/COFF and XCOFF have no target yet: they read from a file descriptor only. |
+| QA-6 | More clang-tidy checks are off, with the reasons in `libbacktrace/.clang-tidy` | They ask for C++, or do not fit code that reads file formats. |
 | REPO-4 | The main branch is `master`, not `main` | It is the name of the upstream branch and of the existing one. |
 | TOOL-2 | CI also builds for Windows, macOS, i386 and arm64 | The library supports these platforms, and the upstream branches of this fork are tested there. |
+
+The rules themselves are not repeated here: `docs/spec/` and `docs/guide/`
+in comments and documents mean the pages of the template. Its check of
+these pages (`check-docs.py`) therefore does not run in CI; the script only
+lists the pages of the site.
 
 The CI job for macOS does not make the check "Build" fail if GitHub
 provides no runner; the run then shows a warning.

@@ -271,7 +271,7 @@ static int coff_short_name_eq(const char *name, const char *cname) {
 
 static int coff_long_name_eq(const char *name, unsigned int off,
                              struct backtrace_view *str_view) {
-  if (off >= str_view->len) {
+  if (str_view->data == NULL || off >= str_view->len) {
     return 0;
   }
   return strcmp(name, (const char *)str_view->data + off) == 0;
@@ -413,6 +413,8 @@ static int coff_initialize_syminfo(
       if (asym->name.short_name[0] != 0) {
         size_t len = coff_short_name_len(isym.name);
         name = coff_str;
+        // COFF_STR is not null: the first loop has counted this name.
+        // NOLINTNEXTLINE(clang-analyzer-core.NonNullParamChecker)
         memcpy(coff_str, isym.name, len);
         coff_str[len] = 0;
         coff_str += len + 1;
@@ -422,6 +424,7 @@ static int coff_initialize_syminfo(
 
       if (!is_64) {
         // Strip leading '_'.
+        // NOLINTNEXTLINE(clang-analyzer-core.NullDereference): as above.
         if (name[0] == '_') {
           name++;
         }
@@ -857,11 +860,12 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   base_address.m = module_handle - image_base.m;
 #endif
 
-  if (!backtrace_dwarf_add(state, base_address, &dwarf_sections,
-                           0,     // FIXME: is_bigendian
-                           NULL,  // altlink
-                           error_callback, data, fileline_fn,
-                           NULL /* returned fileline_entry */)) {
+  if (!backtrace_dwarf_add(
+          state, base_address, &dwarf_sections,
+          0,     // is_bigendian: PE/COFF targets are little-endian
+          NULL,  // altlink
+          error_callback, data, fileline_fn,
+          NULL /* returned fileline_entry */)) {
     goto fail;
   }
 

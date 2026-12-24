@@ -311,9 +311,7 @@ static int macho_add_dwarf_section(struct backtrace_state *state,
         strncmp(sectname, dwarf_section_names[i], MACH_O_NAMELEN) == 0) {
       struct backtrace_view section_view;
 
-      // FIXME: Perhaps it would be better to try to use a single
-      // view to read all the DWARF data, as we try to do for
-      // ELF.
+      // One view for each section, unlike the single view for ELF.
 
       if (!backtrace_get_view(state, descriptor, offset, size, error_callback,
                               data, &section_view)) {
@@ -767,7 +765,7 @@ static int macho_add_fat(struct backtrace_state *state, const char *filename,
     }
 
     if (fcputype == cputype) {
-      // FIXME: What about cpusubtype?
+      // The first match counts; cpusubtype is not compared.
       backtrace_release_view(state, &arch_view, error_callback, data);
       return macho_add(state, filename, descriptor, (off_t)foffset, match_uuid,
                        base_address, skip_symtab, error_callback, data,

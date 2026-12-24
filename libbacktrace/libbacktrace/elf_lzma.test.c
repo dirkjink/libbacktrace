@@ -226,6 +226,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   orig_bufsize = 0;
   uncompressed_buf = NULL;
   compressed_buf = NULL;
+  spare_buf = NULL;
 
   for (i = 0; i < sizeof names / sizeof names[0]; ++i) {
     size_t len;
@@ -252,9 +253,12 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
       fclose(e);
       continue;
     }
+    // The file is one of the test data.
+    // NOLINTNEXTLINE(clang-analyzer-optin.taint.TaintedAlloc)
     rbuf = malloc((size_t)st.st_size);
     if (rbuf == NULL) {
       perror("malloc");
+      fclose(e);
       goto fail;
     }
     got = fread(rbuf, 1, (size_t)st.st_size, e);
@@ -281,6 +285,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   }
 
   compressed_bufsize = orig_bufsize + 100;
+  // NOLINTNEXTLINE(clang-analyzer-optin.taint.TaintedAlloc): as above.
   compressed_buf = malloc(compressed_bufsize);
   if (compressed_buf == NULL) {
     perror("malloc");
@@ -323,6 +328,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
 
   printf("PASS: lzma large\n");
 
+  // NOLINTNEXTLINE(clang-analyzer-optin.taint.TaintedAlloc): as above.
   spare_buf = malloc(orig_bufsize);
   if (spare_buf == NULL) {
     perror("malloc");
@@ -333,10 +339,10 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
     cid = LIBLZMA_CLOCK_GETTIME_ARG;
     if (clock_gettime(cid, &ts1) < 0) {
       if (errno == EINVAL) {
-        return;
+        goto done;
       }
       perror("clock_gettime");
-      return;
+      goto done;
     }
 
     if (!backtrace_uncompress_lzma(state, (unsigned char *)compressed_buf,
@@ -345,12 +351,12 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
                                    &uncompressed_bufsize)) {
       fprintf(stderr, ("lzma large: "
                        "benchmark backtrace_uncompress_lzma failed\n"));
-      return;
+      goto done;
     }
 
     if (clock_gettime(cid, &ts2) < 0) {
       perror("clock_gettime");
-      return;
+      goto done;
     }
 
     ctime = (size_t)((ts2.tv_sec - ts1.tv_sec) * 1000000000);
@@ -372,7 +378,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
 
     if (clock_gettime(cid, &ts1) < 0) {
       perror("clock_gettime");
-      return;
+      goto done;
     }
 
     do {
@@ -385,7 +391,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
 
     if (clock_gettime(cid, &ts2) < 0) {
       perror("clock_gettime");
-      return;
+      goto done;
     }
 
     ztime = (size_t)((ts2.tv_sec - ts1.tv_sec) * 1000000000);
@@ -401,21 +407,17 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   printf("liblzma  : %zu ns\n", ztime);
   printf("ratio    : %g\n", (double)ztime / (double)ctime);
 
-  return;
+  goto done;
 
 fail:
   printf("FAIL: lzma large\n");
   ++failures;
 
-  if (orig_buf != NULL) {
-    free(orig_buf);
-  }
-  if (compressed_buf != NULL) {
-    free(compressed_buf);
-  }
-  if (uncompressed_buf != NULL) {
-    free(uncompressed_buf);
-  }
+done:
+  free(orig_buf);
+  free(compressed_buf);
+  free(spare_buf);
+  // UNCOMPRESSED_BUF belongs to STATE.
 
 #else  // !HAVE_LIBLZMA
 

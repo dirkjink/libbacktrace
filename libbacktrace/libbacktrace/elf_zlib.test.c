@@ -317,9 +317,12 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
       fclose(e);
       continue;
     }
+    // The file is one of the test data.
+    // NOLINTNEXTLINE(clang-analyzer-optin.taint.TaintedAlloc)
     rbuf = malloc((size_t)st.st_size);
     if (rbuf == NULL) {
       perror("malloc");
+      fclose(e);
       goto fail;
     }
     got = fread(rbuf, 1, (size_t)st.st_size, e);
@@ -361,13 +364,6 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
     compressed_buf[i + 4] = (char)((orig_bufsize >> ((7 - i) * 8)) & 0xff);
   }
 
-  uncompressed_buf = malloc(orig_bufsize);
-  if (uncompressed_buf == NULL) {
-    perror("malloc");
-    goto fail;
-  }
-  uncompressed_bufsize = orig_bufsize;
-
   if (!backtrace_uncompress_zdebug(state, (unsigned char *)compressed_buf,
                                    compressed_bufsize, error_callback_compress,
                                    NULL, &uncompressed_buf,
@@ -395,10 +391,10 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
     cid = ZLIB_CLOCK_GETTIME_ARG;
     if (clock_gettime(cid, &ts1) < 0) {
       if (errno == EINVAL) {
-        return;
+        goto done;
       }
       perror("clock_gettime");
-      return;
+      goto done;
     }
 
     if (!backtrace_uncompress_zdebug(
@@ -407,12 +403,12 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
             &uncompressed_bufsize)) {
       fprintf(stderr, ("inflate large: "
                        "benchmark backtrace_uncompress_zdebug failed\n"));
-      return;
+      goto done;
     }
 
     if (clock_gettime(cid, &ts2) < 0) {
       perror("clock_gettime");
-      return;
+      goto done;
     }
 
     ctime = (size_t)((ts2.tv_sec - ts1.tv_sec) * 1000000000);
@@ -421,7 +417,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
 
     if (clock_gettime(cid, &ts1) < 0) {
       perror("clock_gettime");
-      return;
+      goto done;
     }
 
     uncompress_sizearg = uncompressed_bufsize;
@@ -431,13 +427,13 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
 
     if (clock_gettime(cid, &ts2) < 0) {
       perror("clock_gettime");
-      return;
+      goto done;
     }
 
     if (r != Z_OK) {
       fprintf(stderr, "inflate large: benchmark zlib uncompress failed: %d\n",
               r);
-      return;
+      goto done;
     }
 
     ztime = (size_t)((ts2.tv_sec - ts1.tv_sec) * 1000000000);
@@ -453,21 +449,16 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   printf("zlib     : %zu ns\n", ztime);
   printf("ratio    : %g\n", (double)ztime / (double)ctime);
 
-  return;
+  goto done;
 
 fail:
   printf("FAIL: inflate large\n");
   ++failures;
 
-  if (orig_buf != NULL) {
-    free(orig_buf);
-  }
-  if (compressed_buf != NULL) {
-    free(compressed_buf);
-  }
-  if (uncompressed_buf != NULL) {
-    free(uncompressed_buf);
-  }
+done:
+  free(orig_buf);
+  free(compressed_buf);
+  // UNCOMPRESSED_BUF belongs to STATE.
 
 #else  // !HAVE_ZLIB
 

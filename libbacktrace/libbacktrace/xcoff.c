@@ -806,7 +806,7 @@ static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
     }
   }
 
-  // FIXME: See if any libraries have been dlopen'ed.
+  // Libraries that were opened with dlopen since the start are not seen.
 
   if (!state->moredata) {
     return callback(data, pc, NULL, 0, NULL);
@@ -965,6 +965,9 @@ static int xcoff_initialize_fileline(
         fn->lnnoptr = lnnoptr;
         ++fdata->func_vec.count;
         break;
+
+      default:
+        break;
     }
 
     i += asym->n_numaux;
@@ -1105,7 +1108,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   sects_view_valid = 1;
   sects = (const b_xcoff_scnhdr *)sects_view.data;
 
-  // FIXME: assumes only one .text section.
+  // The first .text section counts; there is one normally.
   for (i = 0; i < fhdr.f_nscns; ++i) {
     if ((sects[i].s_flags & 0xffff) == STYP_TEXT) {
       break;

@@ -2203,6 +2203,9 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
                 ATTRIBUTE_FALLTHROUGH;
               case 4:
                 *plen++ = 0;
+                break;
+              default:
+                break;
             }
             *plen++ = 0;
             *plen++ = 0;
@@ -3521,12 +3524,10 @@ static int elf_zstd_read_huff(const unsigned char **ppin,
 // table.  Store the start of the decompressed literals in *PPLIT.  Update
 // *PPIN.  Return 1 on success, 0 on error.
 
-static int elf_zstd_read_literals(const unsigned char **ppin,
-                                  const unsigned char *pinend,
-                                  unsigned char *pout, unsigned char *poutend,
-                                  uint16_t *scratch, uint16_t *huffman_table,
-                                  int *phuffman_table_bits,
-                                  unsigned char **pplit) {
+static int elf_zstd_read_literals(
+    const unsigned char **ppin, const unsigned char *pinend,
+    const unsigned char *pout, unsigned char *poutend, uint16_t *scratch,
+    uint16_t *huffman_table, int *phuffman_table_bits, unsigned char **pplit) {
   const unsigned char *pin;
   unsigned char *plit;
   unsigned char hdr;
@@ -4561,6 +4562,8 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
                 repeated_offset3 = repeated_offset2;
                 repeated_offset2 = repeated_offset1;
                 repeated_offset1 = offset;
+                break;
+              default:
                 break;
             }
           }
@@ -6371,7 +6374,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
           note->namesz == 4 &&
           shdr->sh_size >=
               (12 + ((note->namesz + 3) & ~3U) + (uint64_t)note->descsz) &&
-          strncmp(note->name, "GNU", 4) == 0) {
+          memcmp(note->name, "GNU", 4) == 0) {
         buildid_data = &note->name[0] + ((note->namesz + 3) & ~3U);
         buildid_size = note->descsz;
       }

@@ -995,7 +995,9 @@ elf_open_debugfile_by_buildid (struct backtrace_state *state,
 
 /* Try to open a file whose name is PREFIX (length PREFIX_LEN)
    concatenated with PREFIX2 (length PREFIX2_LEN) concatenated with
-   DEBUGLINK_NAME.  Returns an open file descriptor, or -1.  */
+   DEBUGLINK_NAME.  REF_FILENAME is the file that contains the
+   debuglink; it is never opened as its own debug file.  Returns an open
+   file descriptor, or -1.  */
 
 static int
 elf_try_debugfile (struct backtrace_state *state, const char *prefix,
@@ -1021,8 +1023,13 @@ elf_try_debugfile (struct backtrace_state *state, const char *prefix,
   memcpy (try + prefix_len + prefix2_len, debuglink_name, debuglink_len);
   try[prefix_len + prefix2_len + debuglink_len] = '\0';
 
-  if(ref_filename && *ref_filename && !strcmp(try, ref_filename))
-      return -1; // loop detected
+  /* The debuglink name can be the name of the file that contains it;
+     don't take that file for its own debug file.  */
+  if (ref_filename != NULL && strcmp (try, ref_filename) == 0)
+    {
+      backtrace_free (state, try, try_len, error_callback, data);
+      return -1;
+    }
 
   ret = backtrace_open (try, error_callback, data, &does_not_exist);
 
@@ -1114,8 +1121,8 @@ elf_find_debugfile_by_debuglink (struct backtrace_state *state,
     }
 
   ddescriptor = elf_try_debugfile (state, prefix, prefix_len, "", 0,
-				   debuglink_name, filename,
-                                   error_callback, data);
+				   debuglink_name, filename, error_callback,
+				   data);
   if (ddescriptor >= 0)
     {
       ret = ddescriptor;
@@ -1126,7 +1133,7 @@ elf_find_debugfile_by_debuglink (struct backtrace_state *state,
 
   ddescriptor = elf_try_debugfile (state, prefix, prefix_len, ".debug/",
 				   strlen (".debug/"), debuglink_name,
-                                   filename, error_callback, data);
+				   filename, error_callback, data);
   if (ddescriptor >= 0)
     {
       ret = ddescriptor;

@@ -43,6 +43,45 @@ else()
   set(libbacktrace_compatibility SameMajorVersion)
 endif()
 
+# --- Platform-specific implementation ---------------------------------------------
+# The object file format of the target, a directory each (PLAT-1, PLAT-2):
+# libbacktrace/<platform>/ defines backtrace_initialize(), declared in
+# libbacktrace/private/internal.h (PLAT-3). The directory is added below the
+# library target; the configure checks need the choice before.
+set(LIBBACKTRACE_PLATFORM "auto" CACHE STRING
+  "Object file format: auto, elf, macho, pecoff, xcoff or unknown (no backtraces)")
+set_property(CACHE LIBBACKTRACE_PLATFORM PROPERTY STRINGS auto elf macho pecoff xcoff unknown)
+if(APPLE)
+  set(libbacktrace_detected_platform macho)
+elseif(WIN32 OR CYGWIN OR MSYS)
+  set(libbacktrace_detected_platform pecoff)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "AIX")
+  set(libbacktrace_detected_platform xcoff)
+elseif(UNIX)
+  set(libbacktrace_detected_platform elf)
+else()
+  set(libbacktrace_detected_platform unknown)
+endif()
+if(LIBBACKTRACE_PLATFORM STREQUAL "auto")
+  set(libbacktrace_platform ${libbacktrace_detected_platform})
+  if(libbacktrace_platform STREQUAL "unknown")
+    message(WARNING "libbacktrace: unknown object file format, backtraces will not be available")
+  endif()
+elseif(LIBBACKTRACE_PLATFORM MATCHES "^(elf|macho|pecoff|xcoff|unknown)$")
+  set(libbacktrace_platform ${LIBBACKTRACE_PLATFORM})
+else()
+  message(FATAL_ERROR "LIBBACKTRACE_PLATFORM must be auto, elf, macho, pecoff, xcoff or unknown, "
+                      "not '${LIBBACKTRACE_PLATFORM}'")
+endif()
+# Whether the library can read the programs of the target. Where the format
+# is not detected, the builder knows better: the choice counts.
+set(libbacktrace_platform_is_native OFF)
+if(NOT libbacktrace_platform STREQUAL "unknown"
+    AND (libbacktrace_platform STREQUAL libbacktrace_detected_platform
+      OR libbacktrace_detected_platform STREQUAL "unknown"))
+  set(libbacktrace_platform_is_native ON)
+endif()
+
 # --- What the target offers -------------------------------------------------------
 # The code uses dl_iterate_phdr(), readlink() and others that the headers
 # declare only on request when compiler extensions are off (CODE-2).
@@ -88,7 +127,6 @@ target_sources(libbacktrace
   PRIVATE
     ${libbacktrace_common_sources}
     ${libbacktrace_unwind_sources}
-    ${libbacktrace_format_sources}
     ${libbacktrace_view_sources}
     ${libbacktrace_alloc_sources}
   PUBLIC FILE_SET HEADERS
@@ -129,12 +167,18 @@ else()
   set(libbacktrace_unit_tests OFF)
 endif()
 if(libbacktrace_unit_tests OR LIBBACKTRACE_FUZZING)
-  include(cmake/libbacktrace-variants.cmake)
+  include(cmake/libbacktrace-test-functions.cmake)
   include(cmake/libbacktrace-fuzz-targets.cmake)
 endif()
 if(libbacktrace_unit_tests)
   include(cmake/libbacktrace-unit-tests.cmake)
 endif()
+
+# --- Platform directory -----------------------------------------------------------
+# The one place where a subdirectory of the sources gets its own
+# CMakeLists.txt (CMK-11): it is added conditionally. It only contributes
+# sources, unit tests and fuzz targets.
+add_subdirectory(libbacktrace/${libbacktrace_platform})
 
 # --- API reference ----------------------------------------------------------------
 if(LIBBACKTRACE_BUILD_API_DOCS)

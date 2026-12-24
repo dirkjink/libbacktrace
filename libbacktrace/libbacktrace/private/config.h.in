@@ -7,7 +7,8 @@
 #pragma once
 
 // ELF and XCOFF size: 32 or 64, or "unused" for the other formats. The tests
-// compile elf.c and xcoff.c for both sizes and set them on the command line.
+// compile elf/elf.c and xcoff/xcoff.c for both sizes and set them on the
+// command line.
 #ifndef BACKTRACE_ELF_SIZE
 #define BACKTRACE_ELF_SIZE @libbacktrace_elf_size@
 #endif

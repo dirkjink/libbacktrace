@@ -11,141 +11,35 @@
 # A test is named like its source (CMK-7), a variant after a further dot:
 # libbacktrace.backtrace.test, libbacktrace.backtrace.test.alloc.
 
-include(CheckLibraryExists)
 include(CheckLinkerFlag)
 
-find_program(LIBBACKTRACE_SH sh)
-find_program(LIBBACKTRACE_OBJCOPY NAMES ${CMAKE_OBJCOPY} objcopy)
-find_program(LIBBACKTRACE_READELF NAMES ${CMAKE_READELF} readelf)
-find_program(LIBBACKTRACE_NM NAMES ${CMAKE_NM} nm)
-find_program(LIBBACKTRACE_XZ xz)
-find_program(LIBBACKTRACE_DWZ dwz)
-find_program(LIBBACKTRACE_DSYMUTIL dsymutil)
-find_package(Threads)
-
-set(libbacktrace_is_elf OFF)
-if(libbacktrace_format STREQUAL "elf")
-  set(libbacktrace_is_elf ON)
-endif()
-# A directory for each configuration: the build IDs are the same in all of them.
-set(libbacktrace_test_build_id_dir ${PROJECT_BINARY_DIR}/debug/$<CONFIG>/.build-id/)
+set(libbacktrace_platform_source libbacktrace/${libbacktrace_platform}/${libbacktrace_platform}.c)
 
 # --- Variants of the library --------------------------------------------------------
 # malloc() and read() instead of mmap().
-libbacktrace_add_variant(alloc ${libbacktrace_unwind_sources} ${libbacktrace_format_sources}
+libbacktrace_add_variant(alloc ${libbacktrace_unwind_sources} ${libbacktrace_platform_source}
   libbacktrace/read.c libbacktrace/alloc.c)
 # Allocations that fail on request.
-libbacktrace_add_variant(instrumented_alloc ${libbacktrace_unwind_sources} ${libbacktrace_format_sources}
+libbacktrace_add_variant(instrumented_alloc ${libbacktrace_unwind_sources} ${libbacktrace_platform_source}
   libbacktrace/read.c libbacktrace/testing/instrumented_alloc.c)
-
-# --- Tests ----------------------------------------------------------------------------
-# libbacktrace_add_unit_test(<source> [VARIANT <variant>] [LIBRARY <target>]
-#   [OPTIONS <compile option>...] [LINK_OPTIONS <option>...]
-#   [LIBRARIES <library>...] [DEFINITIONS <definition>...]
-#   [SOURCES <source>...] [NO_TEST])
-# NO_TEST builds the program only, as input of libbacktrace_add_processed_test().
-# Every test has debug information, whatever the build type: it is what the
-# tests look for.
-function(libbacktrace_add_unit_test source)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "NO_TEST" "VARIANT;LIBRARY"
-    "OPTIONS;LINK_OPTIONS;LIBRARIES;DEFINITIONS;SOURCES")
-  string(REGEX REPLACE "\\.c$" "" name "${source}")
-  string(REPLACE "/" "." name "${name}")
-  if(arg_VARIANT)
-    string(APPEND name ".${arg_VARIANT}")
-  endif()
-  if(NOT arg_LIBRARY)
-    set(arg_LIBRARY libbacktrace)
-  endif()
-  add_executable(${name} ${source} libbacktrace/testing/testlib.c ${arg_SOURCES})
-  target_link_libraries(${name} PRIVATE ${arg_LIBRARY} ${arg_LIBRARIES})
-  target_compile_definitions(${name} PRIVATE ${libbacktrace_feature_macros} ${arg_DEFINITIONS})
-  # The tests check some results with assert(), also in a Release build.
-  target_compile_options(${name} PRIVATE -g -UNDEBUG ${arg_OPTIONS})
-  if(LIBBACKTRACE_HAVE_UNWIND_TABLES)
-    target_compile_options(${name} PRIVATE -funwind-tables)
-  endif()
-  target_link_options(${name} PRIVATE ${arg_LINK_OPTIONS})
-  if(libbacktrace_format STREQUAL "macho" AND LIBBACKTRACE_DSYMUTIL)
-    add_custom_command(TARGET ${name} POST_BUILD
-      COMMAND ${LIBBACKTRACE_DSYMUTIL} $<TARGET_FILE:${name}> VERBATIM)
-  endif()
-  if(NOT arg_NO_TEST)
-    add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment})
-  endif()
-endfunction()
-
-# libbacktrace_add_processed_test(<test target> <kind>): runs a copy of the
-# program that tools/process_test_binary.sh has changed as <kind> says.
-function(libbacktrace_add_processed_test target kind)
-  set(name ${target}.${kind})
-  set(output ${PROJECT_BINARY_DIR}/processed/$<CONFIG>/${name}${CMAKE_EXECUTABLE_SUFFIX})
-  add_custom_command(OUTPUT ${output}
-    COMMAND ${CMAKE_COMMAND} -E env
-      OBJCOPY=${LIBBACKTRACE_OBJCOPY} READELF=${LIBBACKTRACE_READELF} NM=${LIBBACKTRACE_NM}
-      XZ=${LIBBACKTRACE_XZ} DWZ=${LIBBACKTRACE_DWZ} BUILD_ID_DIR=${libbacktrace_test_build_id_dir}
-      ${LIBBACKTRACE_SH} ${PROJECT_SOURCE_DIR}/tools/process_test_binary.sh
-      ${kind} $<TARGET_FILE:${target}> ${output}
-    DEPENDS ${target}
-      ${PROJECT_SOURCE_DIR}/tools/process_test_binary.sh
-      ${PROJECT_SOURCE_DIR}/tools/install_debuginfo_for_buildid.sh
-    COMMENT "Processing ${name}"
-    VERBATIM)
-  add_custom_target(${name} ALL DEPENDS ${output})
-  # In the directory of the files: the library looks for the common debug file
-  # of a separate debug file relative to the working directory.
-  # Rationale: in the source of ${target}
-  add_test(NAME ${name} COMMAND ${output}
-    WORKING_DIRECTORY ${PROJECT_BINARY_DIR}/processed/$<CONFIG>)
-  set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment})
-endfunction()
 
 # --- Every platform ---------------------------------------------------------------------
 foreach(variant IN ITEMS "" alloc)
   if(variant)
     set(library VARIANT ${variant} LIBRARY libbacktrace_${variant})
-    set(dot .)
-    set(o)
   else()
     set(library)
-    set(dot)
-    set(o OPTIONS -O)
   endif()
-  libbacktrace_add_unit_test(libbacktrace/backtrace.test.c ${library} ${o})
   libbacktrace_add_unit_test(libbacktrace/dwarf.test.c ${library})
   libbacktrace_add_unit_test(libbacktrace/sort.test.c ${library})
-  # A function from a source file in another directory: a copy in the build
-  # directory gives the line table a second directory.
-  configure_file(libbacktrace/testing/fileline_other_directory.c
-    ${PROJECT_BINARY_DIR}/generated/fileline_other_directory.c COPYONLY)
-  libbacktrace_add_unit_test(libbacktrace/fileline.test.c ${library}
-    SOURCES ${PROJECT_BINARY_DIR}/generated/fileline_other_directory.c)
-  if(CMAKE_USE_PTHREADS_INIT)
-    libbacktrace_add_unit_test(libbacktrace/threads.test.c ${library} LIBRARIES Threads::Threads)
-  endif()
 endforeach()
-libbacktrace_add_unit_test(libbacktrace/moredata.test.c OPTIONS -O)
-libbacktrace_add_unit_test(libbacktrace/symtab.test.c OPTIONS -O)
-
-libbacktrace_add_unit_test(libbacktrace/alloc.test.c LIBRARY libbacktrace_instrumented_alloc NO_TEST)
-if(LIBBACKTRACE_SH)
-  # What is tested: libbacktrace when an allocation fails.
-  # Success criteria: for each allocation of a backtrace that is made to
-  #   fail, the program ends without a crash (tools/run_alloc_test.sh).
-  # Why it matters: backtraces are made when something is wrong already; out
-  #   of memory must not turn into a crash or an endless loop.
-  add_test(NAME libbacktrace.alloc.test COMMAND ${LIBBACKTRACE_SH}
-    ${PROJECT_SOURCE_DIR}/tools/run_alloc_test.sh $<TARGET_FILE:libbacktrace.alloc.test>)
-  set_tests_properties(libbacktrace.alloc.test PROPERTIES ${libbacktrace_test_environment})
-endif()
 
 # Each object file format compiles and reports an error, not a crash, for a
 # file in another format, on every platform.
 foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
   string(REGEX MATCH "^[a-z]+" base ${format})
   string(REGEX MATCH "[0-9]+$" size ${format})
-  libbacktrace_add_variant(format_${format} ${libbacktrace_unwind_sources} libbacktrace/${base}.c
+  libbacktrace_add_variant(format_${format} ${libbacktrace_unwind_sources} libbacktrace/${base}/${base}.c
     ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})
   if(size)
     string(TOUPPER ${base} macro)
@@ -215,6 +109,47 @@ add_test(NAME libbacktrace.private.platform_config.unsupported-compiler
     "-DEXPECTED=unsupported compiler"
     ${libbacktrace_compile_check_script})
 
+# --- The program's own debug information ------------------------------------------------
+# Only where the platform directory reads the format of the target: with
+# another one, the library cannot read the test program.
+if(NOT libbacktrace_platform_is_native)
+  return()
+endif()
+
+foreach(variant IN ITEMS "" alloc)
+  if(variant)
+    set(library VARIANT ${variant} LIBRARY libbacktrace_${variant})
+    set(o)
+  else()
+    set(library)
+    set(o OPTIONS -O)
+  endif()
+  libbacktrace_add_unit_test(libbacktrace/backtrace.test.c ${library} ${o})
+  # A function from a source file in another directory: a copy in the build
+  # directory gives the line table a second directory.
+  configure_file(libbacktrace/testing/fileline_other_directory.c
+    ${PROJECT_BINARY_DIR}/generated/fileline_other_directory.c COPYONLY)
+  libbacktrace_add_unit_test(libbacktrace/fileline.test.c ${library}
+    SOURCES ${PROJECT_BINARY_DIR}/generated/fileline_other_directory.c)
+  if(CMAKE_USE_PTHREADS_INIT)
+    libbacktrace_add_unit_test(libbacktrace/threads.test.c ${library} LIBRARIES Threads::Threads)
+  endif()
+endforeach()
+libbacktrace_add_unit_test(libbacktrace/moredata.test.c OPTIONS -O)
+libbacktrace_add_unit_test(libbacktrace/symtab.test.c OPTIONS -O)
+
+libbacktrace_add_unit_test(libbacktrace/alloc.test.c LIBRARY libbacktrace_instrumented_alloc NO_TEST)
+if(LIBBACKTRACE_SH)
+  # What is tested: libbacktrace when an allocation fails.
+  # Success criteria: for each allocation of a backtrace that is made to
+  #   fail, the program ends without a crash (tools/run_alloc_test.sh).
+  # Why it matters: backtraces are made when something is wrong already; out
+  #   of memory must not turn into a crash or an endless loop.
+  add_test(NAME libbacktrace.alloc.test COMMAND ${LIBBACKTRACE_SH}
+    ${PROJECT_SOURCE_DIR}/tools/run_alloc_test.sh $<TARGET_FILE:libbacktrace.alloc.test>)
+  set_tests_properties(libbacktrace.alloc.test PROPERTIES ${libbacktrace_test_environment})
+endif()
+
 check_c_compiler_flag(-gdwarf-5 LIBBACKTRACE_HAVE_DWARF5)
 if(LIBBACKTRACE_HAVE_DWARF5)
   libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT dwarf5 OPTIONS -gdwarf-5)
@@ -223,17 +158,17 @@ if(LIBBACKTRACE_HAVE_DWARF5)
 endif()
 
 # --- Debug information in another file ----------------------------------------------------
-if(LIBBACKTRACE_SH AND LIBBACKTRACE_OBJCOPY AND NOT libbacktrace_format STREQUAL "macho")
+if(LIBBACKTRACE_SH AND LIBBACKTRACE_OBJCOPY AND NOT libbacktrace_platform STREQUAL "macho")
   foreach(kind IN ITEMS gnudebuglink gnudebuglinkfull)
     libbacktrace_add_processed_test(libbacktrace.backtrace.test ${kind})
-    if(libbacktrace_format STREQUAL "pecoff")
+    if(libbacktrace_platform STREQUAL "pecoff")
       # Not implemented for PE/COFF: upstream issue #173.
       set_tests_properties(libbacktrace.backtrace.test.${kind} PROPERTIES WILL_FAIL ON)
     endif()
   endforeach()
 endif()
 
-if(NOT libbacktrace_is_elf)
+if(NOT libbacktrace_platform STREQUAL "elf")
   return()
 endif()
 
@@ -253,25 +188,6 @@ foreach(format IN ITEMS zlib-gnu zlib-gabi zstd)
     libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT ${format}-alloc
       LIBRARY libbacktrace_alloc LINK_OPTIONS LINKER:--compress-debug-sections=${format})
   endif()
-endforeach()
-
-# The decompressors, compared with the original libraries where installed.
-check_library_exists(z compress "" LIBBACKTRACE_HAVE_ZLIB)
-check_library_exists(zstd ZSTD_compress "" LIBBACKTRACE_HAVE_ZSTD)
-check_library_exists(lzma lzma_auto_decoder "" LIBBACKTRACE_HAVE_LIBLZMA)
-foreach(test IN ITEMS "zlib;z;ZLIB" "zstd;zstd;ZSTD" "lzma;lzma;LIBLZMA")
-  list(GET test 0 name)
-  list(GET test 1 library)
-  list(GET test 2 macro)
-  set(definitions DEFINITIONS LIBBACKTRACE_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
-  set(libraries)
-  if(LIBBACKTRACE_HAVE_${macro})
-    list(APPEND definitions HAVE_${macro}=1)
-    set(libraries LIBRARIES ${library})
-  endif()
-  libbacktrace_add_unit_test(libbacktrace/elf_${name}.test.c ${definitions} ${libraries})
-  libbacktrace_add_unit_test(libbacktrace/elf_${name}.test.c VARIANT alloc
-    LIBRARY libbacktrace_alloc ${definitions} ${libraries})
 endforeach()
 
 if(NOT LIBBACKTRACE_SH OR NOT LIBBACKTRACE_OBJCOPY)
@@ -299,7 +215,7 @@ endif()
 # Debug files found by build ID, in a directory of the build tree.
 check_linker_flag(C LINKER:--build-id LIBBACKTRACE_HAVE_BUILD_ID)
 if(LIBBACKTRACE_HAVE_BUILD_ID AND LIBBACKTRACE_READELF)
-  libbacktrace_add_variant(elf_for_test ${libbacktrace_unwind_sources} libbacktrace/elf.c
+  libbacktrace_add_variant(elf_for_test ${libbacktrace_unwind_sources} libbacktrace/elf/elf.c
     ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})
   target_compile_definitions(libbacktrace_elf_for_test PRIVATE
     SYSTEM_BUILD_ID_DIR="${libbacktrace_test_build_id_dir}")

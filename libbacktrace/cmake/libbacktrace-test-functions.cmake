@@ -1,0 +1,128 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# The functions that the package root and the platform directories add unit
+# tests and fuzz targets with, and variants of the library for them.
+
+find_program(LIBBACKTRACE_SH sh)
+find_program(LIBBACKTRACE_OBJCOPY NAMES ${CMAKE_OBJCOPY} objcopy)
+find_program(LIBBACKTRACE_READELF NAMES ${CMAKE_READELF} readelf)
+find_program(LIBBACKTRACE_NM NAMES ${CMAKE_NM} nm)
+find_program(LIBBACKTRACE_XZ xz)
+find_program(LIBBACKTRACE_DWZ dwz)
+find_program(LIBBACKTRACE_DSYMUTIL dsymutil)
+find_package(Threads)
+# A directory for each configuration: the build IDs are the same in all of them.
+set(libbacktrace_test_build_id_dir ${PROJECT_BINARY_DIR}/debug/$<CONFIG>/.build-id/)
+
+# AddressSanitizer without its search for leaks: a state is never released,
+# by design of the API, and the tests keep what they collect until they end.
+set(libbacktrace_test_environment ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
+# libbacktrace_test_name(<variable> <source>): the name of a test, its path
+# in the package with "." for "/" (CMK-7), also for a source that a platform
+# directory names relative to itself.
+function(libbacktrace_test_name variable source)
+  cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+  cmake_path(RELATIVE_PATH source BASE_DIRECTORY ${PROJECT_SOURCE_DIR})
+  string(REGEX REPLACE "\\.c$" "" name "${source}")
+  string(REPLACE "/" "." name "${name}")
+  set(${variable} ${name} PARENT_SCOPE)
+endfunction()
+
+# --- Variants of the library --------------------------------------------------------
+# libbacktrace_add_variant(<name> <source>...): the static library
+# libbacktrace_<name> from the common sources and the given ones, relative to
+# the package root.
+function(libbacktrace_add_variant name)
+  set(sources ${libbacktrace_common_sources} ${ARGN})
+  list(TRANSFORM sources PREPEND ${PROJECT_SOURCE_DIR}/)
+  add_library(libbacktrace_${name} STATIC ${sources})
+  target_include_directories(libbacktrace_${name} PUBLIC ${PROJECT_SOURCE_DIR} ${PROJECT_BINARY_DIR})
+  target_compile_features(libbacktrace_${name} PUBLIC c_std_17)
+  target_compile_definitions(libbacktrace_${name}
+    PUBLIC LIBBACKTRACE_STATIC_DEFINE
+    PRIVATE ${libbacktrace_feature_macros})
+  if(LIBBACKTRACE_HAVE_UNWIND_TABLES)
+    target_compile_options(libbacktrace_${name} PRIVATE -funwind-tables)
+  endif()
+endfunction()
+
+# --- Unit tests ---------------------------------------------------------------------
+# libbacktrace_add_unit_test(<source> [VARIANT <variant>] [LIBRARY <target>]
+#   [OPTIONS <compile option>...] [LINK_OPTIONS <option>...]
+#   [LIBRARIES <library>...] [DEFINITIONS <definition>...]
+#   [SOURCES <source>...] [NO_TEST])
+# NO_TEST builds the program only, as input of libbacktrace_add_processed_test().
+# Every test has debug information, whatever the build type: it is what the
+# tests look for.
+function(libbacktrace_add_unit_test source)
+  cmake_parse_arguments(PARSE_ARGV 1 arg "NO_TEST" "VARIANT;LIBRARY"
+    "OPTIONS;LINK_OPTIONS;LIBRARIES;DEFINITIONS;SOURCES")
+  libbacktrace_test_name(name ${source})
+  if(arg_VARIANT)
+    string(APPEND name ".${arg_VARIANT}")
+  endif()
+  if(NOT arg_LIBRARY)
+    set(arg_LIBRARY libbacktrace)
+  endif()
+  add_executable(${name} ${source} ${PROJECT_SOURCE_DIR}/libbacktrace/testing/testlib.c ${arg_SOURCES})
+  target_link_libraries(${name} PRIVATE ${arg_LIBRARY} ${arg_LIBRARIES})
+  target_compile_definitions(${name} PRIVATE ${libbacktrace_feature_macros} ${arg_DEFINITIONS})
+  # The tests check some results with assert(), also in a Release build.
+  target_compile_options(${name} PRIVATE -g -UNDEBUG ${arg_OPTIONS})
+  if(LIBBACKTRACE_HAVE_UNWIND_TABLES)
+    target_compile_options(${name} PRIVATE -funwind-tables)
+  endif()
+  target_link_options(${name} PRIVATE ${arg_LINK_OPTIONS})
+  if(libbacktrace_platform STREQUAL "macho" AND LIBBACKTRACE_DSYMUTIL)
+    add_custom_command(TARGET ${name} POST_BUILD
+      COMMAND ${LIBBACKTRACE_DSYMUTIL} $<TARGET_FILE:${name}> VERBATIM)
+  endif()
+  if(NOT arg_NO_TEST)
+    add_test(NAME ${name} COMMAND ${name})
+    set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment})
+  endif()
+endfunction()
+
+# libbacktrace_add_processed_test(<test target> <kind>): runs a copy of the
+# program that tools/process_test_binary.sh has changed as <kind> says.
+function(libbacktrace_add_processed_test target kind)
+  set(name ${target}.${kind})
+  set(output ${PROJECT_BINARY_DIR}/processed/$<CONFIG>/${name}${CMAKE_EXECUTABLE_SUFFIX})
+  add_custom_command(OUTPUT ${output}
+    COMMAND ${CMAKE_COMMAND} -E env
+      OBJCOPY=${LIBBACKTRACE_OBJCOPY} READELF=${LIBBACKTRACE_READELF} NM=${LIBBACKTRACE_NM}
+      XZ=${LIBBACKTRACE_XZ} DWZ=${LIBBACKTRACE_DWZ} BUILD_ID_DIR=${libbacktrace_test_build_id_dir}
+      ${LIBBACKTRACE_SH} ${PROJECT_SOURCE_DIR}/tools/process_test_binary.sh
+      ${kind} $<TARGET_FILE:${target}> ${output}
+    DEPENDS ${target}
+      ${PROJECT_SOURCE_DIR}/tools/process_test_binary.sh
+      ${PROJECT_SOURCE_DIR}/tools/install_debuginfo_for_buildid.sh
+    COMMENT "Processing ${name}"
+    VERBATIM)
+  add_custom_target(${name} ALL DEPENDS ${output})
+  # In the directory of the files: the library looks for the common debug file
+  # of a separate debug file relative to the working directory.
+  # Rationale: in the source of ${target}
+  add_test(NAME ${name} COMMAND ${output}
+    WORKING_DIRECTORY ${PROJECT_BINARY_DIR}/processed/$<CONFIG>)
+  set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment})
+endfunction()
+
+# --- Fuzz targets -------------------------------------------------------------------
+# libbacktrace_add_fuzz_target(<source>), see cmake/libbacktrace-fuzz-targets.cmake.
+function(libbacktrace_add_fuzz_target source)
+  libbacktrace_test_name(name ${source})
+  if(LIBBACKTRACE_FUZZING)
+    add_executable(${name} ${source})
+    target_link_options(${name} PRIVATE -fsanitize=fuzzer)
+  else()
+    add_executable(${name} ${source} ${PROJECT_SOURCE_DIR}/fuzz/regression_main.c)
+    add_test(NAME ${name} COMMAND ${name} ${PROJECT_SOURCE_DIR}/fuzz/corpus/${name})
+    set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment})
+  endif()
+  target_link_libraries(${name} PRIVATE libbacktrace_fuzz)
+  target_compile_definitions(${name} PRIVATE ${libbacktrace_feature_macros})
+endfunction()

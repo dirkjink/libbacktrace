@@ -3,14 +3,15 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-# Finds out what the target offers: the object file format, the headers and
-# functions, and with them which of the alternative sources to compile. Sets
-# the variables of libbacktrace/private/config.h.in and
-# libbacktrace/backtrace_supported.h.in, and libbacktrace_*_sources.
+# Finds out what the target offers: the headers and functions, and with them
+# which of the alternative sources to compile. Sets the variables of
+# libbacktrace/private/config.h.in and libbacktrace/backtrace_supported.h.in,
+# and libbacktrace_*_sources. Needs libbacktrace_platform, the object file
+# format, which the package root chooses.
 #
-# The choice is made here and not in platform directories (PLAT-1): the four
-# parts vary independently of each other, and the sources of every object
-# file format compile on every platform, which the tests check.
+# The unwinder, the way to read files and the allocator are chosen here and
+# not by platform directories (PLAT-1): they vary independently of the object
+# file format and of each other. Cygwin, for example, has PE/COFF and mmap().
 
 include(CheckCCompilerFlag)
 include(CheckCSourceCompiles)
@@ -24,38 +25,15 @@ cmake_push_check_state(RESET)
 set(CMAKE_REQUIRED_DEFINITIONS ${libbacktrace_feature_macros})
 list(TRANSFORM CMAKE_REQUIRED_DEFINITIONS PREPEND "-D")
 
-# --- Object file format -----------------------------------------------------------
-set(LIBBACKTRACE_FORMAT "auto" CACHE STRING
-  "Object file format: auto, elf, macho, pecoff, xcoff or unknown (no backtraces)")
-set_property(CACHE LIBBACKTRACE_FORMAT PROPERTY STRINGS auto elf macho pecoff xcoff unknown)
-if(LIBBACKTRACE_FORMAT STREQUAL "auto")
-  if(APPLE)
-    set(libbacktrace_format macho)
-  elseif(WIN32 OR CYGWIN OR MSYS)
-    set(libbacktrace_format pecoff)
-  elseif(CMAKE_SYSTEM_NAME STREQUAL "AIX")
-    set(libbacktrace_format xcoff)
-  elseif(UNIX)
-    set(libbacktrace_format elf)
-  else()
-    set(libbacktrace_format unknown)
-    message(WARNING "libbacktrace: unknown object file format, backtraces will not be available")
-  endif()
-elseif(LIBBACKTRACE_FORMAT MATCHES "^(elf|macho|pecoff|xcoff|unknown)$")
-  set(libbacktrace_format ${LIBBACKTRACE_FORMAT})
-else()
-  message(FATAL_ERROR "LIBBACKTRACE_FORMAT must be auto, elf, macho, pecoff, xcoff or unknown, "
-                      "not '${LIBBACKTRACE_FORMAT}'")
-endif()
+# --- Size of an address -----------------------------------------------------------
 math(EXPR libbacktrace_bits "${CMAKE_SIZEOF_VOID_P} * 8")
 set(libbacktrace_elf_size unused)
 set(libbacktrace_xcoff_size unused)
-if(libbacktrace_format STREQUAL "elf")
+if(libbacktrace_platform STREQUAL "elf")
   set(libbacktrace_elf_size ${libbacktrace_bits})
-elseif(libbacktrace_format STREQUAL "xcoff")
+elseif(libbacktrace_platform STREQUAL "xcoff")
   set(libbacktrace_xcoff_size ${libbacktrace_bits})
 endif()
-set(libbacktrace_format_sources libbacktrace/${libbacktrace_format}.c)
 
 # --- Stack unwinding --------------------------------------------------------------
 check_c_source_compiles("
@@ -138,7 +116,9 @@ endforeach()
 cmake_pop_check_state()
 
 # --- What the public header backtrace_supported.h says ----------------------------
-if(LIBBACKTRACE_HAVE_UNWIND AND NOT libbacktrace_format STREQUAL "unknown")
+# A reader for another format than the target's never finds the debug
+# information of the running program.
+if(LIBBACKTRACE_HAVE_UNWIND AND libbacktrace_platform_is_native)
   set(BACKTRACE_SUPPORTED 1)
 else()
   set(BACKTRACE_SUPPORTED 0)
@@ -153,10 +133,10 @@ if(HAVE_SYNC_FUNCTIONS)
 else()
   set(BACKTRACE_SUPPORTS_THREADS 0)
 endif()
-if(libbacktrace_format MATCHES "^(pecoff|xcoff)$")
+if(libbacktrace_platform MATCHES "^(pecoff|xcoff)$")
   set(BACKTRACE_SUPPORTS_DATA 0)
 else()
   set(BACKTRACE_SUPPORTS_DATA 1)
 endif()
-message(STATUS "libbacktrace: format ${libbacktrace_format}, sources ${libbacktrace_unwind_sources} "
+message(STATUS "libbacktrace: platform ${libbacktrace_platform}, sources ${libbacktrace_unwind_sources} "
                "${libbacktrace_view_sources} ${libbacktrace_alloc_sources}")

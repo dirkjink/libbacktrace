@@ -945,6 +945,14 @@ test_files (void)
   set (&file, NAMES, 34, 4);
   expect_error ("names without an end", &file, TEXT + 0x18, 0,
 		"string table is not terminated");
+
+  /* The symbol table ends before the auxiliary entry of "second".  */
+  xcoff_file (&file);
+  set (&file, NSYMS, 11, 4);
+  memmove (file.data + SYMBOLS + 11 * 18, file.data + NAMES, 35);
+  expect_symbol ("symbol before the cut", &file, TEXT + 0x18, "first");
+  expect_symbol ("symbol without its auxiliary entry", &file, TEXT + 0x40,
+		 "(null)");
 }
 
 #endif /* defined (TEST_XCOFF) */

@@ -594,6 +594,21 @@ xcoff_symname (const b_xcoff_syment *asym,
   return (const char *) strtab + asym->n_offset_;
 }
 
+/* Return whether symbol I of NSYMS is a function that is defined in a
+   section and has an auxiliary entry.  */
+
+static int
+xcoff_is_function (const b_xcoff_syment *syms, size_t i, size_t nsyms)
+{
+  const b_xcoff_syment *asym = &syms[i];
+
+  return ((asym->n_sclass == C_EXT || asym->n_sclass == C_HIDEXT
+	   || asym->n_sclass == C_WEAKEXT)
+	  && ISFCN (asym->n_type)
+	  && asym->n_numaux > 0 && asym->n_numaux < nsyms - i
+	  && asym->n_scnum > 0);
+}
+
 /* Initialize the symbol table info for xcoff_syminfo.  */
 
 static int
@@ -615,9 +630,7 @@ xcoff_initialize_syminfo (struct backtrace_state *state,
   for (i = 0; i < nsyms; ++i)
     {
       const b_xcoff_syment *asym = &syms[i];
-      if ((asym->n_sclass == C_EXT || asym->n_sclass == C_HIDEXT
-	    || asym->n_sclass == C_WEAKEXT)
-	  && ISFCN (asym->n_type) && asym->n_numaux > 0 && asym->n_scnum > 0)
+      if (xcoff_is_function (syms, i, nsyms))
 	++xcoff_symbol_count;
 
       i += asym->n_numaux;
@@ -634,9 +647,7 @@ xcoff_initialize_syminfo (struct backtrace_state *state,
   for (i = 0; i < nsyms; ++i)
     {
       const b_xcoff_syment *asym = &syms[i];
-      if ((asym->n_sclass == C_EXT || asym->n_sclass == C_HIDEXT
-	    || asym->n_sclass == C_WEAKEXT)
-	  && ISFCN (asym->n_type) && asym->n_numaux > 0 && asym->n_scnum > 0)
+      if (xcoff_is_function (syms, i, nsyms))
 	{
 	  const b_xcoff_auxent *aux = (const b_xcoff_auxent *) (asym + 1);
 	  xcoff_symbols[j].name = xcoff_symname (asym, strtab, strtab_size);
@@ -970,7 +981,8 @@ xcoff_initialize_fileline (struct backtrace_state *state,
 	       file auxiliary entry (by convention) contains the source
 	       file name.  */
 
-	    if (asym->n_numaux > 0 && strcmp (filename, ".file") == 0)
+	    if (asym->n_numaux > 0 && asym->n_numaux < nsyms - i
+		&& strcmp (filename, ".file") == 0)
 	      {
 		aux = (const b_xcoff_auxent *) (asym + 1);
 		if (aux->x_file._x.x_zeroes != 0)
@@ -994,8 +1006,7 @@ xcoff_initialize_fileline (struct backtrace_state *state,
 	    fsym = NULL;
 	    lnnoptr = 0;
 	    fsize = 0;
-	    if (!ISFCN (asym->n_type) || asym->n_numaux == 0
-		|| asym->n_scnum <= 0)
+	    if (!xcoff_is_function (syms, i, nsyms))
 	      break;
 	    if (filename == NULL)
 	      break;
@@ -1010,7 +1021,7 @@ xcoff_initialize_fileline (struct backtrace_state *state,
 	    break;
 
 	  case C_FCN:
-	    if (asym->n_numaux == 0)
+	    if (asym->n_numaux == 0 || asym->n_numaux >= nsyms - i)
 	      break;
 	    if (fsym == NULL)
 	      break;

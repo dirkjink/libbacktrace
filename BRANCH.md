@@ -56,10 +56,10 @@ branch and for pull requests:
 |---|---|
 | Linux x86-64 (GCC, GCC with `-O0`, Clang), i386 (GCC), arm64 (GCC) | None |
 | macOS arm64 | `mdtest`: the Makefile does not create its dSYM file |
-| Windows x86-64 (MSYS2 UCRT64, GCC) | 7 tests, and 2 skipped because they crash only sometimes (upstream issue #173) |
+| Windows x86-64 (MSYS2 UCRT64, GCC) | `btest_gnudebuglink`, `btest_gnudebuglinkfull`; `ttest` and `ttest_alloc` are skipped because they crash only sometimes (upstream issue #173) |
 | Windows arm64 (MSYS2 CLANGARM64, Clang) | `edtest`, `edtest_alloc` (upstream issue #174) |
 
-The unmodified upstream code has the same known failures. The workflow lists them; any other failure makes it fail, and so
+The unmodified upstream code has these known failures too. The workflow lists them; any other failure makes it fail, and so
 does a known failure that no longer occurs. A fix for one of them therefore also removes its entry.
 
 ## Syncing with upstream
@@ -102,6 +102,7 @@ Ubuntu 24.04 (GCC 13.3, x86-64). The CI workflow tests the state of the branch o
 | [Issue #172](https://github.com/ianlancetaylor/libbacktrace/issues/172) | Fix `make check` on MSYS2 (patch by Bruno Haible from the issue) | `932a79de44559a51a3bc98d60fc5627242580481` | open upstream |
 | [Issue #72](https://github.com/ianlancetaylor/libbacktrace/issues/72), [#91](https://github.com/ianlancetaylor/libbacktrace/issues/91) | Make relative directories in the line table absolute (with test) | `b31b7732847f8de7dca494163c1363381c661e7f` | open upstream |
 | [Issue #60](https://github.com/ianlancetaylor/libbacktrace/issues/60) | Count inlined functions when skipping frames (with test) | `32d0ce7ccb680f1e247ca0fff42e0685587d6ad9` | open upstream |
+| [PR #167](https://github.com/ianlancetaylor/libbacktrace/pull/167), part of issue #173 | Use the actual load address for symbols on Windows; follow-up: keep the preferred address without `windows.h` | `47202eb476d9c45769f5a1ee009fe7b433541038`<br>`791deb82a16a0268791b2a1cde2ea9993a043171` | open upstream |
 
 ### Changes in behavior
 

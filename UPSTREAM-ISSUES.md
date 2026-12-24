@@ -39,13 +39,17 @@ These issues are addressed in the branch `upstream-fixes`:
 | #154 | `2c97083816bd5e5e0fbf29621a02fe38b562f880` | Own fix |
 | #163 | `b9226e825b4c7ba7ab44e69cc1d9a412feff69db` | Own fix |
 | #172 | `932a79de44559a51a3bc98d60fc5627242580481` | Patch by Bruno Haible from the issue |
+| #173 (partly) | `47202eb476d9c45769f5a1ee009fe7b433541038`<br>`791deb82a16a0268791b2a1cde2ea9993a043171` | PR #167 |
+
+#173 is only partly fixed: 5 of the 9 failing tests now pass. The two debuglink tests and the `ttest` crash remain.
 
 #163 was only checked with LTO on x86-64, not on powerpc64. #172 is confirmed by the CI workflow: on Windows, `make check`
 aborts without the fix and runs all tests with it.
 
 #60 and #72/#91 change behavior that callers can see; see [BRANCH.md](BRANCH.md).
 
-**Not included yet:** #152 (prototype exists), #65 (needs PR #92), and all issues from groups 3 to 5 except #172.
+**Not included yet:** #152 (prototype exists), #65 (needs PR #92), and all issues from groups 3 to 5 except #172 and
+part of #173.
 
 ## 1. Solvable with a PR
 

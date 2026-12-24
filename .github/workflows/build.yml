@@ -130,8 +130,7 @@ jobs:
             runner: windows-2025
             cc: gcc
             xfail: >-
-              btest.exe btest_alloc.exe btest_gnudebuglink
-              btest_gnudebuglinkfull dwarf5.exe dwarf5_alloc.exe mtest.exe
+              btest_gnudebuglink btest_gnudebuglinkfull
             # crash in most runs, but not in all
             skip: ttest.exe ttest_alloc.exe
           - msystem: CLANGARM64

@@ -17,7 +17,7 @@ without warnings and passes `make check` (42 of 42).
 
 ## Commits on this branch
 
-The twelve PRs from the "Adopt" group and #70 are included in the branch `upstream-fixes`. The original author is preserved
+The twelve PRs from the "Adopt" group, #70 and #167 are included in the branch `upstream-fixes`. The original author is preserved
 in each commit.
 
 | PR | Commit on `upstream-fixes` | Original commit in the PR |
@@ -35,11 +35,13 @@ in each commit.
 | #171 | `26da13346806430304bbfa7cb8693b6357ed93b2`<br>`6d928099f90805faaae8a0e43c0d303f4304936f` | `0610670008ba3331f3693211bbbe0e65cdb2cb7b`<br>`e5a5052c2d276097de16977b78a4a3ff9cd30dd1` |
 | #180 | `5086992dfa81d1ea79fd6dc874b369376b640f5b` | `1409a069a4e791ab1719b9f0874e50773c536f00` |
 | #70 | `860539d8d9bfd0d108d0927032801ad25a3be914`<br>`ce1cb4dbfc102574ea5b964a59d2ffeba942cff1` | `df606c6f5fef261568471ba111a9333e37583998`<br>– (our follow-up) |
+| #167 | `47202eb476d9c45769f5a1ee009fe7b433541038`<br>`791deb82a16a0268791b2a1cde2ea9993a043171` | `0ec32ff4354df040785c73fa19902828f8290c39`<br>– (our follow-up) |
 
 The follow-up to #70 adapts the style and fixes a memory leak in the PR: the file name was not freed when the loop was
-detected.
+detected. The follow-up to #167 keeps the preferred load address if `windows.h` is not available. The CI workflow confirms
+#167 on Windows x86-64: five tests that failed before now pass.
 
-**Not included yet:** #92, #100, #147 and #167 (changes needed first), and the parts to be extracted from #106 and #159.
+**Not included yet:** #92, #100 and #147 (changes needed first), and the parts to be extracted from #106 and #159.
 
 ## What was checked
 

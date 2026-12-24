@@ -758,9 +758,16 @@ elf_initialize_syminfo (struct backtrace_state *state,
 	 descriptor.  */
       if (opd
 	  && sym->st_value >= opd->addr
-	  && sym->st_value < opd->addr + opd->size)
-	elf_symbols[j].address
-	  = *(const b_elf_addr *) (opd->data + (sym->st_value - opd->addr));
+	  && opd->size >= sizeof (b_elf_addr)
+	  && (sym->st_value - opd->addr
+	      <= opd->size - sizeof (b_elf_addr)))
+	{
+	  b_elf_addr code_address;
+
+	  memcpy (&code_address, opd->data + (sym->st_value - opd->addr),
+		  sizeof code_address);
+	  elf_symbols[j].address = code_address;
+	}
       else
 	elf_symbols[j].address = sym->st_value;
       elf_symbols[j].address =

@@ -505,6 +505,32 @@ test_unterminated_names (void)
 		"symbol names are not terminated");
 }
 
+/* On PowerPC64 with the old ABI, the value of a symbol is the address of a
+   descriptor in .opd, which starts with the address of the code.  */
+
+static void
+test_function_descriptors (void)
+{
+  static struct elf_builder elf;
+  struct image opd;
+
+  memset (&opd, 0, sizeof opd);
+  pad (&opd, 0x10);
+  put (&opd, TEXT + 0x810, WORD);
+  pad (&opd, 0x40);
+  put (&opd, TEXT + 0x840, WORD);
+  elf_begin (&elf, 21);		/* EM_PPC64 */
+  elf_symbols (&elf, 0x20000);
+  elf_section (&elf, ".opd", 1, 0x20000, 0, &opd);
+  elf_end (&elf);
+  expect_symbol ("function descriptor", &elf.file, TEXT + 0x818, "first");
+
+  /* The descriptor of "second" is cut off.  */
+  set (&elf.file, elf_header (&elf, 4) + SH_SIZE, 0x42, WORD);
+  expect_symbol ("function descriptor that is cut off", &elf.file, 0x20048,
+		 "second");
+}
+
 static void
 test_files (void)
 {
@@ -517,6 +543,7 @@ test_files (void)
   expect_error ("foreign file", &elf.file, TEXT + 0x18, 0, "not ELF");
   test_debuglink ();
   test_unterminated_names ();
+  test_function_descriptors ();
 }
 
 #endif /* defined (TEST_ELF) */

@@ -479,7 +479,7 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
     symsize = sizeof(struct macho_nlist);
   }
 
-  if (!backtrace_get_view(state, descriptor, symoff, nsyms * symsize,
+  if (!backtrace_get_view(state, descriptor, symoff, (uint64_t)nsyms * symsize,
                           error_callback, data, &sym_view)) {
     goto fail;
   }
@@ -490,6 +490,10 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
     return 0;
   }
   str_view_valid = 1;
+  if (strsize > 0 && ((const char *)str_view.data)[strsize - 1] != '\0') {
+    error_callback(data, "symbol string table is not terminated", 0);
+    goto fail;
+  }
 
   ndefs = 0;
   symtaboff = 0;
@@ -886,6 +890,24 @@ fail:
   return 0;
 }
 
+// Return the smallest size of a load command of type CMD that macho_add can
+// read.
+
+static size_t macho_command_size(uint32_t cmd) {
+  switch (cmd) {
+    case MACH_O_LC_SEGMENT:
+      return sizeof(struct macho_segment_command);
+    case MACH_O_LC_SEGMENT_64:
+      return sizeof(struct macho_segment_64_command);
+    case MACH_O_LC_SYMTAB:
+      return sizeof(struct macho_symtab_command);
+    case MACH_O_LC_UUID:
+      return sizeof(struct macho_uuid_command);
+    default:
+      return sizeof(struct macho_load_command);
+  }
+}
+
 // Add the backtrace data for a Macho-O file.  Returns 1 on success, 0
 // on failure (in both cases descriptor is closed).
 //
@@ -1006,6 +1028,11 @@ static int macho_add(struct backtrace_state *state, const char *filename,
 
     pcmd = (const char *)cmds_view.data + cmdoffset;
     memcpy(&load_command, pcmd, sizeof load_command);
+    if (load_command.cmdsize < macho_command_size(load_command.cmd) ||
+        load_command.cmdsize > header.sizeofcmds - cmdoffset) {
+      error_callback(data, "Mach-O load command size out of range", 0);
+      goto fail;
+    }
 
     switch (load_command.cmd) {
       case MACH_O_LC_SEGMENT: {

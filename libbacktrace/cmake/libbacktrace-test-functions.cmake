@@ -17,8 +17,9 @@ find_package(Threads)
 set(libbacktrace_test_build_id_dir ${PROJECT_BINARY_DIR}/debug/$<CONFIG>/.build-id/)
 
 # AddressSanitizer without its search for leaks: a state is never released,
-# by design of the API, and the tests keep what they collect until they end.
-set(libbacktrace_test_environment ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+# by design of the API, and the tests keep what they collect until they end. A
+# damaged file can ask for more memory than there is: malloc() then returns NULL.
+set(libbacktrace_test_environment ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1")
 
 # libbacktrace_test_name(<variable> <source>): the name of a test, its path
 # in the package with "." for "/" (CMK-7), also for a source that a platform

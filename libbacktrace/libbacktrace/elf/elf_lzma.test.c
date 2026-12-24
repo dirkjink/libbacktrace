@@ -102,7 +102,108 @@ static const struct lzma_test tests[] = {
          "\x01\x00\x00\x00\x00\x04\x59\x5a"),
         72,
     },
+    {
+        "CRC32",
+        ("hello, checksum\n"
+         "hello, checksum\n"
+         "hello, checksum\n"
+         "hello, checksum\n"
+         "hello, checksum\n"),
+        0,
+        ("\xfd\x37\x7a\x58\x5a\x00\x00\x01\x69\x22\xde\x36\x02\x00\x21\x01"
+         "\x16\x00\x00\x00\x74\x2f\xe5\xa3\xe0\x00\x4f\x00\x17\x5d\x00\x34"
+         "\x19\x49\xee\x8d\xef\x8c\x69\x2f\xbd\xd1\x7f\x92\x37\x12\xc5\xc1"
+         "\x30\x6f\xee\x8c\x00\x00\x00\x00\x2e\x81\xa8\xa0\x00\x01\x2f\x50"
+         "\xb2\xdc\xf1\x59\x90\x42\x99\x0d\x01\x00\x00\x00\x00\x01\x59\x5a"),
+        80,
+    },
+    {
+        "SHA-256",
+        ("hello, checksum\n"
+         "hello, checksum\n"
+         "hello, checksum\n"
+         "hello, checksum\n"
+         "hello, checksum\n"),
+        0,
+        ("\xfd\x37\x7a\x58\x5a\x00\x00\x0a\xe1\xfb\x0c\xa1\x02\x00\x21\x01"
+         "\x16\x00\x00\x00\x74\x2f\xe5\xa3\xe0\x00\x4f\x00\x17\x5d\x00\x34"
+         "\x19\x49\xee\x8d\xef\x8c\x69\x2f\xbd\xd1\x7f\x92\x37\x12\xc5\xc1"
+         "\x30\x6f\xee\x8c\x00\x00\x00\x00\x6c\x80\x1e\x12\x4c\x4c\xe9\x75"
+         "\x4d\x50\x73\x7b\x9b\xc2\xaf\x59\xc6\xbd\x2a\x36\x24\x35\x34\x8e"
+         "\xc9\xec\x51\x66\x32\xaf\xf8\x30\x00\x01\x4b\x50\x11\x72\x60\x58"
+         "\x18\x9b\x4b\x9a\x01\x00\x00\x00\x00\x0a\x59\x5a"),
+        108,
+    },
 };
+
+static void ignore_error(void *data ATTRIBUTE_UNUSED,
+                         const char *message ATTRIBUTE_UNUSED,
+                         int errnum ATTRIBUTE_UNUSED) {}
+
+// Uncompress the first SIZE bytes of TEST with the bits MASK of byte INDEX
+// changed. The copy has the exact size, so that the address sanitizer notices
+// a read beyond it. Return 0 for a wrong result that is not reported: the
+// format has a checksum.
+
+static int test_damaged(struct backtrace_state *state,
+                        const struct lzma_test *test, size_t size, size_t index,
+                        unsigned char mask) {
+  const size_t length = test->uncompressed_len != 0
+                            ? test->uncompressed_len
+                            : strlen(test->uncompressed);
+  unsigned char *copy = malloc(size == 0 ? 1 : size);
+  unsigned char *uncompressed = NULL;
+  size_t uncompressed_len = 0;
+  int right = 1;
+
+  assert(copy != NULL);
+  memcpy(copy, test->compressed, size);
+  if (index < size) {
+    copy[index] ^= mask;
+  }
+  if (backtrace_uncompress_lzma(state, copy, size, ignore_error, NULL,
+                                &uncompressed, &uncompressed_len) &&
+      uncompressed != NULL) {
+    // The decoder reads only CRC32, check 1 in the header; with another check,
+    // changed bytes may give other data.
+    right = uncompressed_len == length &&
+            (memcmp(uncompressed, test->uncompressed, length) == 0 ||
+             (test->compressed[7] != 1 && size == test->compressed_len));
+    backtrace_free(state, uncompressed, uncompressed_len, ignore_error, NULL);
+  }
+  free(copy);
+  return right;
+}
+
+// Test each sample cut off at every length, and with each byte changed.
+
+static void test_damaged_samples(struct backtrace_state *state) {
+  int passed = 1;
+
+  for (size_t i = 0; i < sizeof tests / sizeof tests[0]; ++i) {
+    const size_t size = tests[i].compressed_len;
+
+    for (size_t cut = 0; cut < size; ++cut) {
+      if (!test_damaged(state, &tests[i], cut, 0, 0)) {
+        fprintf(stderr, "test %s: cut off at %zu\n", tests[i].name, cut);
+        passed = 0;
+      }
+    }
+    for (size_t j = 0; j < size; ++j) {
+      for (unsigned mask = 1; mask <= 0x80; mask <<= 1) {
+        if (!test_damaged(state, &tests[i], size, j, (unsigned char)mask)) {
+          fprintf(stderr, "test %s: byte %zu changed by %#x\n", tests[i].name,
+                  j, mask);
+          passed = 0;
+        }
+      }
+    }
+  }
+  if (!passed) {
+    ++failures;
+  }
+  printf("%s: damaged samples\n", passed ? "PASS" : "FAIL");
+}
 
 // Test the hand coded samples.
 
@@ -429,7 +530,9 @@ done:
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the LZMA decompressor of elf.c on small samples and
   //   on a book that liblzma compresses, where liblzma is installed.
-  // Success criteria: the decompressed bytes are the original ones.
+  // Success criteria: the decompressed bytes are the original ones; a sample
+  //   that is cut off is reported, and so is one that is changed at any byte
+  //   if its checksum is CRC32, the only one that the decoder verifies.
   // Why it matters: a distribution such as Fedora ships its symbol
   //   tables compressed with LZMA; the library must not depend on
   //   liblzma to read them.
@@ -439,6 +542,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
                                  error_callback_create, NULL);
 
   test_samples(state);
+  test_damaged_samples(state);
   test_large(state);
 
   exit(failures != 0 ? EXIT_FAILURE : EXIT_SUCCESS);

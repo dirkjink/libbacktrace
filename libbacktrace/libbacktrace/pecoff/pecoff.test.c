@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/testing/dwarf_unit.h>
 #include <libbacktrace/testing/object_file.h>
 #include <libbacktrace/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #ifdef HAVE_WINDOWS_H
 
@@ -22,7 +24,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // Why it matters: the names of functions without debug information come
   //   from here, and with ASLR the address differs from the one in the file.
   const uintptr_t address = (uintptr_t)&main;
-  const struct lookup result = program_syminfo(argv[0], address);
+  const struct lookup result = path_syminfo(argv[0], address);
 
   check_symbol("main", &result, "main", address);
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
@@ -88,21 +90,63 @@ static struct object_file pe_file(int is_64) {
   return file;
 }
 
-int main(int argc ATTRIBUTE_UNUSED, char **argv) {
-  // What is tested: the reader of PE/COFF files on small executables, PE32
-  //   and PE32+, that the test writes, and on a file in another format.
-  // Success criteria: an address inside a function gives its name and its
-  //   start, image base and section included; a leading underscore is
-  //   removed in PE32 only; a variable does not count; a file without debug
-  //   information and a foreign file each give one error that says so.
-  // Why it matters: it shows on every system that the directory pecoff/ was
-  //   built in and works; the other tests of the reader need Windows.
+// An executable with the DWARF sections of a unit at the start of .text,
+// their names in the string table, and without symbols.
+static struct object_file pe_debug_file(int is_64) {
+  static const char *const names[DEBUG_MAX] = {
+      ".debug_info",        ".debug_line",     ".debug_abbrev",
+      ".debug_ranges",      ".debug_str",      ".debug_addr",
+      ".debug_str_offsets", ".debug_line_str", ".debug_rnglists"};
+  static struct dwarf_unit_sections sections;
+  const uint32_t header = 0x80;
+  const uint32_t optional_size = is_64 ? 240 : 224;
+  const uint32_t optional = header + 4 + 20;
+  const uint32_t headers = optional + optional_size;
+  struct unit_options options = plain_unit(5, IMAGE_BASE + SECTION);
+  struct object_file file = {.size = 0};
+  size_t offsets[DEBUG_MAX];
+  size_t strings;
+
+  memset(&sections, 0, sizeof sections);
+  options.string_form = FORM_STRX1;
+  options.ranges = RANGE_START_LENGTH;
+  (void)add_unit(&sections, &options);
+
+  object_file_put_text(&file, "MZ", 0x3c);
+  object_file_put(&file, header, 4);
+  object_file_pad(&file, header);
+  object_file_put_text(&file, "PE", 4);
+  object_file_put(&file, is_64 ? 0x8664 : 0x14c, 2);
+  object_file_put(&file, DEBUG_MAX, 2);
+  object_file_pad(&file, file.size + 12);  // No symbols yet.
+  object_file_put(&file, optional_size, 2);
+  object_file_put(&file, 0, 2);
+  object_file_put(&file, is_64 ? 0x20b : 0x10b, 2);
+  object_file_pad(&file, optional + (is_64 ? 24 : 28));
+  object_file_put(&file, IMAGE_BASE, is_64 ? 8 : 4);
+  object_file_pad(&file, headers + ((size_t)DEBUG_MAX * 40));
+  put_debug_sections(&file, &sections, offsets);
+
+  strings = file.size;
+  object_file_set(&file, header + 4 + 8, strings, 4);
+  object_file_put(&file, 0, 4);
+  for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
+    const size_t at = headers + (i * 40);
+    const size_t name = object_file_put_string(&file, names[i]) - strings;
+    (void)snprintf((char *)file.data + at, 8, "/%u", (unsigned)name);
+    object_file_set(&file, at + 8, sections.data[i].size, 4);
+    object_file_set(&file, at + 16, sections.data[i].size, 4);
+    object_file_set(&file, at + 20, offsets[i], 4);
+  }
+  object_file_set(&file, strings, file.size - strings, 4);
+  return file;
+}
+
+static void test_files(const char *path) {
   const uintptr_t start = IMAGE_BASE + SECTION;
   struct object_file file;
   struct lookup result;
-  char path[4096];
 
-  (void)snprintf(path, sizeof path, "%s.input", argv[0]);
   for (int is_64 = 0; is_64 <= 1; ++is_64) {
     file = pe_file(is_64);
     result = object_file_syminfo(&file, path, start + 0x28);
@@ -115,12 +159,67 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     check_symbol("before the first function", &result, NULL, 0);
     result = object_file_pcinfo(&file, path, start + 0x10);
     check_error("no debug information", &result, "no debug info in PE/COFF");
-  }
 
+    file = pe_debug_file(is_64);
+    result = object_file_pcinfo(&file, path, start + 4);
+    check_plain_line("line", &result);
+    result = object_file_pcinfo(&file, path, start + 0x24);
+    check_inlined_line("inlined line", &result);
+    result = object_file_syminfo(&file, path, start);
+    check_error("no symbol table", &result, "no symbol table in PE/COFF");
+    object_file_set(&file, 0x80 + 24, 0, 2);
+    result = object_file_syminfo(&file, path, start);
+    check_error("optional header", &result, "bad magic");
+  }
+}
+
+#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+
+static void test_damage(const char *path) {
+  for (int is_64 = 0; is_64 <= 1; ++is_64) {
+    const struct object_file symbols = pe_file(is_64);
+    const struct object_file debug = pe_debug_file(is_64);
+    const uintptr_t start = IMAGE_BASE + SECTION;
+
+    object_file_fail_allocations(&symbols, path, start + 0x10);
+    object_file_fail_allocations(&debug, path, start + 0x24);
+    object_file_damage(&symbols, path, start + 0x10);
+    object_file_damage(&debug, path, start + 0x24);
+  }
+}
+
+#  endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
+
+int main(int argc ATTRIBUTE_UNUSED, char **argv) {
+  // What is tested: the reader of PE/COFF files on small executables, PE32
+  //   and PE32+, that the test writes: symbols, DWARF sections, and files in
+  //   another format. The variant "alloc" cuts the files off or changes them
+  //   at each byte, and makes each allocation fail in turn.
+  // Success criteria: an address inside a function gives its name and its
+  //   start, image base and section included, or its file and line; a leading
+  //   underscore is removed in PE32 only; a variable does not count; what is
+  //   missing gives one error that says so; a damaged file ends without a
+  //   crash.
+  // Why it matters: it shows on every system that the directory pecoff/
+  //   works; the other tests of the reader need Windows.
+  const uintptr_t start = IMAGE_BASE + SECTION;
+  struct object_file file;
+  struct lookup result;
+  char path[1024];
+
+  object_file_path(path, sizeof path, argv[0]);
+  for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
+    object_file_set_flags(flags);
+    test_files(path);
+  }
+  object_file_set_flags(0);
   file.size = 0;
   object_file_put_text(&file, "\177ELF", 256);
   result = object_file_syminfo(&file, path, start);
   check_error("foreign file", &result, "not COFF");
+#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  test_damage(path);
+#  endif
 
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

@@ -4,41 +4,48 @@
 
 #include <libbacktrace/testing/object_file.h>
 
-#include <libbacktrace/backtrace.h>
+#include <libbacktrace/private/config.h>
+#include <libbacktrace/private/platform_config.h>
 #include <libbacktrace/testing/testlib.h>
 
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
-static void put_bytes(struct object_file *file, const void *bytes,
-                      size_t size) {
+static int state_flags;
+
+void object_file_set_flags(int flags) { state_flags = flags; }
+
+static struct lookup *lookup_of(void *data) {
+  return (state_flags & 2) != 0
+             ? ((const struct backtrace_moredata *)data)->backtrace_data
+             : data;
+}
+
+void object_file_put_bytes(struct object_file *file, const void *bytes,
+                           size_t size) {
   assert(size <= sizeof file->data - file->size);
   memcpy(file->data + file->size, bytes, size);
   file->size += size;
 }
 
-void object_file_put(struct object_file *file, uint64_t value, size_t width) {
-  const uint8_t value8 = (uint8_t)value;
-  const uint16_t value16 = (uint16_t)value;
-  const uint32_t value32 = (uint32_t)value;
+void object_file_set(struct object_file *file, size_t offset, uint64_t value,
+                     size_t width) {
+  const int is_big = LIBBACKTRACE_IS(ORDER_BIG) != (file->swap != 0);
 
-  switch (width) {
-    case 1:
-      put_bytes(file, &value8, width);
-      break;
-    case 2:
-      put_bytes(file, &value16, width);
-      break;
-    case 4:
-      put_bytes(file, &value32, width);
-      break;
-    default:
-      assert(width == 8);
-      put_bytes(file, &value, width);
-      break;
+  assert(width <= sizeof value && offset + width <= file->size);
+  for (size_t i = 0; i < width; ++i) {
+    const size_t shift = 8 * (is_big ? width - 1 - i : i);
+    file->data[offset + i] = (unsigned char)(value >> shift);
   }
+}
+
+void object_file_put(struct object_file *file, uint64_t value, size_t width) {
+  object_file_pad(file, file->size + width);
+  object_file_set(file, file->size - width, value, width);
 }
 
 void object_file_put_text(struct object_file *file, const char *text,
@@ -46,8 +53,15 @@ void object_file_put_text(struct object_file *file, const char *text,
   const size_t length = strlen(text);
 
   assert(length <= width);
-  put_bytes(file, text, length);
+  object_file_put_bytes(file, text, length);
   object_file_pad(file, file->size + (width - length));
+}
+
+size_t object_file_put_string(struct object_file *file, const char *text) {
+  const size_t offset = file->size;
+
+  object_file_put_bytes(file, text, strlen(text) + 1);
+  return offset;
 }
 
 void object_file_pad(struct object_file *file, size_t size) {
@@ -56,53 +70,57 @@ void object_file_pad(struct object_file *file, size_t size) {
   file->size = size;
 }
 
-static void on_error(void *data, const char *message,
+void lookup_on_error(void *data, const char *message,
                      int errnum ATTRIBUTE_UNUSED) {
   struct lookup *result = data;
 
+  if (result->errors == 0) {
+    (void)snprintf(result->message, sizeof result->message, "%s", message);
+  }
   ++result->errors;
-  (void)snprintf(result->message, sizeof result->message, "%s", message);
 }
 
-static void set_name(struct lookup *result, const char *name) {
+int lookup_on_frame(void *data, uintptr_t pc ATTRIBUTE_UNUSED,
+                    const char *filename, int line, const char *function) {
+  struct lookup *result = lookup_of(data);
+
+  if (result->calls < MAX_FRAMES) {
+    const int i = result->calls;
+    (void)snprintf(result->frames[i].file, sizeof result->frames[i].file, "%s",
+                   filename == NULL ? "" : filename);
+    result->frames[i].line = line;
+    (void)snprintf(result->frames[i].function,
+                   sizeof result->frames[i].function, "%s",
+                   function == NULL ? "" : function);
+  }
+  ++result->calls;
+  return 0;
+}
+
+void lookup_on_symbol(void *data, uintptr_t address ATTRIBUTE_UNUSED,
+                      const char *name, uintptr_t value, uintptr_t size) {
+  struct lookup *result = lookup_of(data);
+
   ++result->calls;
   result->has_name = name != NULL;
   (void)snprintf(result->name, sizeof result->name, "%s",
                  name == NULL ? "" : name);
-}
-
-static void on_symbol(void *data, uintptr_t address ATTRIBUTE_UNUSED,
-                      const char *name, uintptr_t value, uintptr_t size) {
-  struct lookup *result = data;
-
-  set_name(result, name);
   result->value = value;
   result->size = size;
 }
 
-static int on_line(void *data, uintptr_t pc ATTRIBUTE_UNUSED,
-                   const char *filename ATTRIBUTE_UNUSED,
-                   int line ATTRIBUTE_UNUSED, const char *function) {
-  set_name(data, function);
-  return 0;
-}
+void object_file_path(char *path, size_t size, const char *argv0) {
+  const char *name = argv0;
 
-static struct lookup look_up(const char *path, uintptr_t address, int line) {
-  struct lookup result;
-  struct backtrace_state *file_state;
-
-  memset(&result, 0, sizeof result);
-  file_state = backtrace_create_state(path, 0, on_error, &result);
-  assert(file_state != NULL);
-  if (line) {
-    (void)backtrace_pcinfo(file_state, address, on_line, on_error, &result);
-  } else {
-    (void)backtrace_syminfo(file_state, address, on_symbol, on_error, &result);
+  for (const char *p = argv0; *p != '\0'; ++p) {
+    if (*p == '/' || *p == '\\') {
+      name = p + 1;
+    }
   }
-  return result;
+  (void)snprintf(path, size, "./%s.input", name);
 }
 
-static void write_file(const struct object_file *file, const char *path) {
+void object_file_write(const struct object_file *file, const char *path) {
   FILE *stream = fopen(path, "wb");
 
   if (stream == NULL) {
@@ -116,13 +134,56 @@ static void write_file(const struct object_file *file, const char *path) {
   }
 }
 
+void object_file_remove(const char *path) { (void)remove(path); }
+
+void make_directory(const char *path) {
+  // MinGW has no lstat(), and a mkdir() without permissions.
+#ifdef HAVE_LSTAT
+  const int status = mkdir(path, 0700);
+#else
+  const int status = mkdir(path);
+#endif
+  if (status != 0 && errno != EEXIST) {
+    perror(path);
+    exit(EXIT_FAILURE);
+  }
+}
+
+struct lookup path_syminfo(const char *path, uintptr_t address) {
+  struct lookup result;
+  struct backtrace_state *file_state;
+
+  memset(&result, 0, sizeof result);
+  file_state =
+      backtrace_create_state(path, state_flags, lookup_on_error, &result);
+  if (file_state != NULL) {
+    (void)backtrace_syminfo(file_state, address, lookup_on_symbol,
+                            lookup_on_error, &result);
+  }
+  return result;
+}
+
+struct lookup path_pcinfo(const char *path, uintptr_t address) {
+  struct lookup result;
+  struct backtrace_state *file_state;
+
+  memset(&result, 0, sizeof result);
+  file_state =
+      backtrace_create_state(path, state_flags, lookup_on_error, &result);
+  if (file_state != NULL) {
+    (void)backtrace_pcinfo(file_state, address, lookup_on_frame,
+                           lookup_on_error, &result);
+  }
+  return result;
+}
+
 struct lookup object_file_syminfo(const struct object_file *file,
                                   const char *path, uintptr_t address) {
   struct lookup result;
 
-  write_file(file, path);
-  result = look_up(path, address, 0);
-  (void)remove(path);
+  object_file_write(file, path);
+  result = path_syminfo(path, address);
+  object_file_remove(path);
   return result;
 }
 
@@ -130,23 +191,108 @@ struct lookup object_file_pcinfo(const struct object_file *file,
                                  const char *path, uintptr_t address) {
   struct lookup result;
 
-  write_file(file, path);
-  result = look_up(path, address, 1);
-  (void)remove(path);
+  object_file_write(file, path);
+  result = path_pcinfo(path, address);
+  object_file_remove(path);
   return result;
 }
 
-struct lookup program_syminfo(const char *path, uintptr_t address) {
-  return look_up(path, address, 0);
+static void look_up_damaged(const struct object_file *file, const char *path,
+                            uintptr_t address) {
+  struct lookup result;
+  struct backtrace_state *file_state;
+
+  memset(&result, 0, sizeof result);
+  object_file_write(file, path);
+  file_state =
+      backtrace_create_state(path, state_flags, lookup_on_error, &result);
+  if (file_state != NULL) {
+    (void)backtrace_syminfo(file_state, address, lookup_on_symbol,
+                            lookup_on_error, &result);
+    (void)backtrace_syminfo(file_state, address + DAMAGE_DISTANCE,
+                            lookup_on_symbol, lookup_on_error, &result);
+    (void)backtrace_pcinfo(file_state, address, lookup_on_frame,
+                           lookup_on_error, &result);
+  }
+}
+
+void object_file_damage(const struct object_file *file, const char *path,
+                        uintptr_t address) {
+  struct object_file damaged = *file;
+
+  for (size_t size = 0; size < file->size; ++size) {
+    damaged.size = size;
+    look_up_damaged(&damaged, path, address);
+  }
+  damaged.size = file->size;
+  for (size_t i = 0; i < file->size; ++i) {
+    const unsigned char byte = file->data[i];
+    const unsigned char values[] = {0, 0xff, (unsigned char)(byte + 1),
+                                    (unsigned char)(byte ^ 0x80)};
+    for (size_t j = 0; j < sizeof values; ++j) {
+      damaged.data[i] = values[j];
+      look_up_damaged(&damaged, path, address);
+    }
+    damaged.data[i] = byte;
+  }
+  object_file_remove(path);
+  check_that("damaged files", 1);
+}
+
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+
+extern uint64_t get_nr_allocs(void);
+extern void set_fail_at_alloc(uint64_t nr);
+
+void object_file_fail_allocations(const struct object_file *file,
+                                  const char *path, uintptr_t address) {
+  int all_reported = 1;
+
+  object_file_write(file, path);
+  for (int is_line = 0; is_line <= 1; ++is_line) {
+    struct lookup (*look_up)(const char *, uintptr_t) =
+        is_line ? path_pcinfo : path_syminfo;
+    const uint64_t first = get_nr_allocs();
+    uint64_t count;
+
+    (void)look_up(path, address);
+    count = get_nr_allocs() - first;
+    for (uint64_t i = 1; i <= count; ++i) {
+      struct lookup result;
+
+      set_fail_at_alloc(get_nr_allocs() + i);
+      result = look_up(path, address);
+      set_fail_at_alloc(0);
+      if (result.errors == 0) {
+        fprintf(stderr, "allocation %llu fails without an error\n",
+                (unsigned long long)i);
+        all_reported = 0;
+      }
+    }
+  }
+  object_file_remove(path);
+  check_that("failing allocations are reported", all_reported);
+}
+
+#endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
+
+void check_that(const char *test, int passed) {
+  printf("%s: %s\n", passed ? "PASS" : "FAIL", test);
+  if (!passed) {
+    ++failures;
+  }
 }
 
 static void report(const char *test, int passed, const struct lookup *result) {
-  printf("%s: %s\n", passed ? "PASS" : "FAIL", test);
+  check_that(test, passed);
   if (!passed) {
-    fprintf(stderr, "%s: %d calls, name \"%s\", value %#llx, %d errors: %s\n",
+    fprintf(stderr, "%s: %d calls, symbol \"%s\", value %#llx, %d errors: %s\n",
             test, result->calls, result->name,
             (unsigned long long)result->value, result->errors, result->message);
-    ++failures;
+    for (int i = 0; i < result->calls && i < MAX_FRAMES; ++i) {
+      fprintf(stderr, "  %s:%d %s\n", result->frames[i].file,
+              result->frames[i].line, result->frames[i].function);
+    }
   }
 }
 
@@ -158,6 +304,16 @@ void check_symbol(const char *test, const struct lookup *result,
                              result->value == value;
 
   report(test, result->calls == 1 && result->errors == 0 && same, result);
+}
+
+void check_frame(const char *test, const struct lookup *result, int index,
+                 int count, const char *file, int line, const char *function) {
+  report(test,
+         result->errors == 0 && result->calls == count &&
+             strcmp(result->frames[index].file, file) == 0 &&
+             result->frames[index].line == line &&
+             strcmp(result->frames[index].function, function) == 0,
+         result);
 }
 
 void check_error(const char *test, const struct lookup *result,

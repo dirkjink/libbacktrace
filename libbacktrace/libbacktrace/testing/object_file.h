@@ -8,48 +8,106 @@
 
 #pragma once
 
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
+
 #include <stddef.h>
 #include <stdint.h>
 
+// The content of a file or of a section.
 struct object_file {
-  unsigned char data[1024];
+  unsigned char data[8192];
   size_t size;
+  int swap;  // Whether numbers have the other byte order than the host.
 };
+
+enum { MAX_FRAMES = 4, DAMAGE_DISTANCE = 0x30 };
 
 // What the callbacks of a lookup got.
 struct lookup {
-  int calls;
+  int calls;  // Symbols or frames.
   int errors;
   int has_name;
   char name[64];
   uintptr_t value;
   uintptr_t size;
-  char message[256];
+  struct {
+    char file[64];
+    int line;
+    char function[64];
+  } frames[MAX_FRAMES];
+  char message[256];  // Of the first error.
 };
 
-// Append VALUE with 1, 2, 4 or 8 bytes in the byte order of the host: the
-// readers expect files of the machine they run on.
+// Append VALUE with 1 to 8 bytes in the byte order of FILE. Readers of
+// foreign formats expect the byte order of the machine they run on.
 extern void object_file_put(struct object_file *file, uint64_t value,
                             size_t width);
+extern void object_file_put_bytes(struct object_file *file, const void *bytes,
+                                  size_t size);
 // Append TEXT, filled with zero bytes up to WIDTH.
 extern void object_file_put_text(struct object_file *file, const char *text,
                                  size_t width);
+// Append TEXT with a zero byte and return its offset.
+extern size_t object_file_put_string(struct object_file *file,
+                                     const char *text);
 // Append zero bytes up to the offset SIZE.
 extern void object_file_pad(struct object_file *file, size_t size);
+// Replace WIDTH bytes at OFFSET.
+extern void object_file_set(struct object_file *file, size_t offset,
+                            uint64_t value, size_t width);
 
-// Write FILE to PATH, look ADDRESS up with a new state and remove PATH.
+// Callbacks for the public functions; the data is a struct lookup.
+extern void lookup_on_error(void *data, const char *message, int errnum);
+extern int lookup_on_frame(void *data, uintptr_t pc, const char *filename,
+                           int line, const char *function);
+extern void lookup_on_symbol(void *data, uintptr_t address, const char *name,
+                             uintptr_t value, uintptr_t size);
+
+// The path of a file "./<name of the program>.input" in PATH, for ARGV0.
+extern void object_file_path(char *path, size_t size, const char *argv0);
+// Write FILE to PATH, or remove PATH, which may be an empty directory.
+extern void object_file_write(const struct object_file *file, const char *path);
+extern void object_file_remove(const char *path);
+extern void make_directory(const char *path);
+
+// The flags of the states that the lookups below create: 1 for threads, 2
+// for struct backtrace_moredata. Only one thread uses a state.
+extern void object_file_set_flags(int flags);
+// Without threads, only the flags 0.
+enum { TEST_FLAGS_MAX = BACKTRACE_SUPPORTS_THREADS ? 3 : 0 };
+
+// Look ADDRESS up in the file PATH with a new state. With the path of the
+// running program, this reads the loaded modules on Windows and macOS.
+extern struct lookup path_syminfo(const char *path, uintptr_t address);
+extern struct lookup path_pcinfo(const char *path, uintptr_t address);
+// Write FILE to PATH, look ADDRESS up and remove PATH.
 extern struct lookup object_file_syminfo(const struct object_file *file,
                                          const char *path, uintptr_t address);
 extern struct lookup object_file_pcinfo(const struct object_file *file,
                                         const char *path, uintptr_t address);
-// The same for the running program, which exists already.
-extern struct lookup program_syminfo(const char *path, uintptr_t address);
+
+// Damage FILE in every way of a list, one byte or the length at a time, and
+// look ADDRESS and the symbol DAMAGE_DISTANCE behind it up. The result may be
+// wrong; the lookup must end, and what it reports must be readable.
+extern void object_file_damage(const struct object_file *file, const char *path,
+                               uintptr_t address);
+// Make each allocation of the lookups fail in turn, in a library with
+// testing/instrumented_alloc.c. Every failure must be reported.
+extern void object_file_fail_allocations(const struct object_file *file,
+                                         const char *path, uintptr_t address);
 
 // Count a failure and print TEST, unless RESULT is the symbol NAME (or no
 // symbol, if NAME is NULL) with VALUE and without an error.
 extern void check_symbol(const char *test, const struct lookup *result,
                          const char *name, uintptr_t value);
+// The same for the innermost frame, or frame INDEX of COUNT frames.
+extern void check_frame(const char *test, const struct lookup *result,
+                        int index, int count, const char *file, int line,
+                        const char *function);
 // Count a failure and print TEST, unless RESULT is one error with MESSAGE
 // in its text.
 extern void check_error(const char *test, const struct lookup *result,
                         const char *message);
+// Count a failure and print TEST, unless PASSED.
+extern void check_that(const char *test, int passed);

@@ -77,7 +77,7 @@ typedef struct {
   uint16_t s_nreloc;
   uint16_t s_nlnno;
   uint32_t s_flags;
-} b_xcoff_scnhdr;
+} __attribute__((packed)) b_xcoff_scnhdr;
 
 #  define OVERFLOW_MARKER 65535
 
@@ -94,7 +94,8 @@ typedef struct {
   uint32_t s_nreloc;
   uint32_t s_nlnno;
   uint32_t s_flags;
-} b_xcoff_scnhdr;
+  uint32_t s_reserve;
+} __attribute__((packed)) b_xcoff_scnhdr;
 
 #endif  // BACKTRACE_XCOFF_SIZE != 32
 
@@ -215,7 +216,7 @@ typedef struct {
     uint32_t l_paddr;
   } l_addr;
   uint16_t l_lnno;
-} b_xcoff_lineno;
+} __attribute__((packed)) b_xcoff_lineno;
 
 #  define LINESZ 6
 
@@ -227,7 +228,7 @@ typedef struct {
     uint64_t l_paddr;
   } l_addr;
   uint32_t l_lnno;
-} b_xcoff_lineno;
+} __attribute__((packed)) b_xcoff_lineno;
 
 #  define LINESZ 12
 
@@ -542,12 +543,26 @@ static const char *xcoff_symname(const b_xcoff_syment *asym,
   return (const char *)strtab + asym->n_offset;
 }
 
+// Return whether symbol I of NSYMS is a function that is defined in one of
+// the NSCNS sections and has an auxiliary entry.
+
+static int xcoff_is_function(const b_xcoff_syment *syms, size_t i, size_t nsyms,
+                             size_t nscns) {
+  const b_xcoff_syment *asym = &syms[i];
+
+  return (asym->n_sclass == C_EXT || asym->n_sclass == C_HIDEXT ||
+          asym->n_sclass == C_WEAKEXT) &&
+         ISFCN(asym->n_type) && asym->n_numaux > 0 &&
+         asym->n_numaux < nsyms - i && asym->n_scnum > 0 &&
+         (size_t)asym->n_scnum <= nscns;
+}
+
 // Initialize the symbol table info for xcoff_syminfo.
 
 static int xcoff_initialize_syminfo(
     struct backtrace_state *state,
     struct libbacktrace_base_address base_address, const b_xcoff_syment *syms,
-    size_t nsyms, const unsigned char *strtab, size_t strtab_size,
+    size_t nsyms, size_t nscns, const unsigned char *strtab, size_t strtab_size,
     backtrace_error_callback error_callback, void *data,
     struct xcoff_syminfo_data *sdata) {
   size_t xcoff_symbol_count;
@@ -560,9 +575,7 @@ static int xcoff_initialize_syminfo(
   xcoff_symbol_count = 0;
   for (i = 0; i < nsyms; ++i) {
     const b_xcoff_syment *asym = &syms[i];
-    if ((asym->n_sclass == C_EXT || asym->n_sclass == C_HIDEXT ||
-         asym->n_sclass == C_WEAKEXT) &&
-        ISFCN(asym->n_type) && asym->n_numaux > 0 && asym->n_scnum > 0) {
+    if (xcoff_is_function(syms, i, nsyms, nscns)) {
       ++xcoff_symbol_count;
     }
 
@@ -579,9 +592,7 @@ static int xcoff_initialize_syminfo(
   j = 0;
   for (i = 0; i < nsyms; ++i) {
     const b_xcoff_syment *asym = &syms[i];
-    if ((asym->n_sclass == C_EXT || asym->n_sclass == C_HIDEXT ||
-         asym->n_sclass == C_WEAKEXT) &&
-        ISFCN(asym->n_type) && asym->n_numaux > 0 && asym->n_scnum > 0) {
+    if (xcoff_is_function(syms, i, nsyms, nscns)) {
       const b_xcoff_auxent *aux = (const b_xcoff_auxent *)(asym + 1);
       xcoff_symbols[j].name = xcoff_symname(asym, strtab, strtab_size);
       xcoff_symbols[j].address =
@@ -697,6 +708,10 @@ static int xcoff_lookup_pc(
   }
 
   // Find the function first.
+  if (fdata->func_vec.count == 0) {
+    *found = 0;
+    return 0;
+  }
   fn = ((struct xcoff_func *)bsearch(
       &pc, fdata->func_vec.vec.base, fdata->func_vec.count,
       sizeof(struct xcoff_func), xcoff_func_search));
@@ -719,8 +734,8 @@ static int xcoff_lookup_pc(
     if (lineno->l_lnno == 0) {
       break;
     }
-    if (pc <=
-        libbacktrace_add_base(lineno->l_addr.l_paddr, fdata->base_address)) {
+    if (pc <= (uintptr_t)libbacktrace_add_base(lineno->l_addr.l_paddr,
+                                               fdata->base_address)) {
       break;
     }
     match = lnnoptr;
@@ -733,14 +748,18 @@ static int xcoff_lookup_pc(
   // If part of a function other than the beginning comes from an
   // include file, the line numbers are absolute, rather than
   // relative to the beginning of the function.
-  incl = ((struct xcoff_incl *)bsearch(
-      &match, fdata->incl_vec.vec.base, fdata->incl_vec.count,
-      sizeof(struct xcoff_incl), xcoff_incl_search));
-  if (incl != NULL) {
+  incl = NULL;
+  if (fdata->incl_vec.count > 0) {
+    incl = ((struct xcoff_incl *)bsearch(
+        &match, fdata->incl_vec.vec.base, fdata->incl_vec.count,
+        sizeof(struct xcoff_incl), xcoff_incl_search));
+  }
+  if (incl != NULL && incl->filename != NULL) {
     bincl = ((struct xcoff_incl *)bsearch(
         &fn->lnnoptr, fdata->incl_vec.vec.base, fdata->incl_vec.count,
         sizeof(struct xcoff_incl), xcoff_incl_search));
-    if (bincl != NULL && strcmp(incl->filename, bincl->filename) == 0) {
+    if (bincl != NULL && bincl->filename != NULL &&
+        strcmp(incl->filename, bincl->filename) == 0) {
       lnno += (uint32_t)(fn->lnno - 1);
     }
     filename = incl->filename;
@@ -824,9 +843,10 @@ static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
 static int xcoff_initialize_fileline(
     struct backtrace_state *state,
     struct libbacktrace_base_address base_address, const b_xcoff_scnhdr *sects,
-    const b_xcoff_syment *syms, size_t nsyms, const unsigned char *strtab,
-    size_t strtab_size, const unsigned char *linenos, size_t linenos_size,
-    uint64_t lnnoptr0, backtrace_error_callback error_callback, void *data) {
+    size_t nscns, const b_xcoff_syment *syms, size_t nsyms,
+    const unsigned char *strtab, size_t strtab_size,
+    const unsigned char *linenos, size_t linenos_size, uint64_t lnnoptr0,
+    backtrace_error_callback error_callback, void *data) {
   struct xcoff_fileline_data *fdata;
   struct xcoff_func *fn;
   const b_xcoff_syment *fsym;
@@ -894,7 +914,8 @@ static int xcoff_initialize_fileline(
         // file auxiliary entry (by convention) contains the source
         // file name.
 
-        if (asym->n_numaux > 0 && strcmp(filename, ".file") == 0) {
+        if (asym->n_numaux > 0 && asym->n_numaux < nsyms - i &&
+            strcmp(filename, ".file") == 0) {
           aux = (const b_xcoff_auxent *)(asym + 1);
           if (aux->x_file.x_name.x_zeroes != 0) {
             // Make a copy as we will release the symtab view.
@@ -916,7 +937,7 @@ static int xcoff_initialize_fileline(
         fsym = NULL;
         lnnoptr = 0;
         fsize = 0;
-        if (!ISFCN(asym->n_type) || asym->n_numaux == 0 || asym->n_scnum <= 0) {
+        if (!xcoff_is_function(syms, i, nsyms, nscns)) {
           break;
         }
         if (filename == NULL) {
@@ -924,7 +945,8 @@ static int xcoff_initialize_fileline(
         }
         aux = (const b_xcoff_auxent *)(asym + 1);
         lnnoptr = aux->x_fcn.x_lnnoptr;
-        if (lnnoptr < lnnoptr0 || lnnoptr + LINESZ > lnnoptr0 + linenos_size) {
+        if (lnnoptr < lnnoptr0 || linenos_size < LINESZ ||
+            lnnoptr - lnnoptr0 > linenos_size - LINESZ) {
           break;
         }
         // x_fsize will be 0 if there is no debug information.
@@ -933,7 +955,7 @@ static int xcoff_initialize_fileline(
         break;
 
       case C_FCN:
-        if (asym->n_numaux == 0) {
+        if (asym->n_numaux == 0 || asym->n_numaux >= nsyms - i) {
           break;
         }
         if (fsym == NULL) {
@@ -1049,7 +1071,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   off_t max_offset;
   struct dwsect_info dwsect[DEBUG_MAX];
   size_t sects_size;
-  size_t syms_size;
+  uint64_t syms_size;
   int32_t str_size;
   int sects_view_valid;
   int linenos_view_valid;
@@ -1155,7 +1177,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     // Symbol table is followed by the string table.  The string table
     // starts with its length (on 4 bytes).
     // Map the symbol table and the length of the string table.
-    syms_size = fhdr.f_nsyms * sizeof(b_xcoff_syment);
+    syms_size = (uint64_t)fhdr.f_nsyms * sizeof(b_xcoff_syment);
 
     if (!backtrace_get_view(state, descriptor,
                             (off_t)((uint64_t)offset + fhdr.f_symptr),
@@ -1177,6 +1199,12 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
         goto fail;
       }
       str_view_valid = 1;
+      if (((const char *)str_view.data)[str_size - 1] != '\0') {
+        error_callback(data, "XCOFF string table is not terminated", 0);
+        goto fail;
+      }
+    } else {
+      str_size = 0;
     }
 
     sdata = ((struct xcoff_syminfo_data *)backtrace_alloc(
@@ -1185,9 +1213,9 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
       goto fail;
     }
 
-    if (!xcoff_initialize_syminfo(state, base_address, syms_view.data,
-                                  fhdr.f_nsyms, str_view.data, (size_t)str_size,
-                                  error_callback, data, sdata)) {
+    if (!xcoff_initialize_syminfo(
+            state, base_address, syms_view.data, fhdr.f_nsyms, fhdr.f_nscns,
+            str_view.data, (size_t)str_size, error_callback, data, sdata)) {
       backtrace_free(state, sdata, sizeof *sdata, error_callback, data);
       goto fail;
     }
@@ -1209,6 +1237,10 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
 
     if ((sects[i].s_flags & 0xffff) != STYP_DWARF || sects[i].s_size == 0) {
       continue;
+    }
+    if (!libbacktrace_is_file_range(sects[i].s_scnptr, sects[i].s_size)) {
+      error_callback(data, "XCOFF section out of range", 0);
+      goto fail;
     }
     // Map DWARF section to array index.
     switch (sects[i].s_flags & 0xffff0000) {
@@ -1282,7 +1314,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   // Read the XCOFF line number entries if DWARF sections not found.
 
   if (!dwarf_view_valid && fhdr.f_symptr != 0 && lnnoptr != 0) {
-    size_t linenos_size = (size_t)nlnno * LINESZ;
+    uint64_t linenos_size = (uint64_t)nlnno * LINESZ;
 
     // We never release this view.
     if (!backtrace_get_view(state, descriptor,
@@ -1292,10 +1324,10 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     }
     linenos_view_valid = 1;
 
-    if (xcoff_initialize_fileline(state, base_address, sects, syms_view.data,
-                                  fhdr.f_nsyms, str_view.data, (size_t)str_size,
-                                  linenos_view.data, linenos_size, lnnoptr,
-                                  error_callback, data)) {
+    if (xcoff_initialize_fileline(
+            state, base_address, sects, fhdr.f_nscns, syms_view.data,
+            fhdr.f_nsyms, str_view.data, (size_t)str_size, linenos_view.data,
+            (size_t)linenos_size, lnnoptr, error_callback, data)) {
       *fileline_fn = xcoff_fileline;
     }
   }

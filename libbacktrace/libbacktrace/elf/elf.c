@@ -225,17 +225,17 @@ typedef struct {
 #define EF_PPC64_ABI 3
 
 typedef struct {
-  b_elf_word sh_name;         // Section name, index in string tbl
-  b_elf_word sh_type;         // Type of section
-  b_elf_wxword sh_flags;      // Miscellaneous section attributes
-  b_elf_addr sh_addr;         // Section virtual addr at execution
-  b_elf_off sh_offset;        // Section file offset
-  b_elf_wxword sh_size;       // Size of section in bytes
-  b_elf_word sh_link;         // Index of another section
-  b_elf_word sh_info;         // Additional section information
-  b_elf_wxword sh_addralign;  // Section alignment
-  b_elf_wxword sh_entsize;    // Entry size if section holds table
-} b_elf_shdr;                 // Elf_Shdr.
+  b_elf_word sh_name;                  // Section name, index in string tbl
+  b_elf_word sh_type;                  // Type of section
+  b_elf_wxword sh_flags;               // Miscellaneous section attributes
+  b_elf_addr sh_addr;                  // Section virtual addr at execution
+  b_elf_off sh_offset;                 // Section file offset
+  b_elf_wxword sh_size;                // Size of section in bytes
+  b_elf_word sh_link;                  // Index of another section
+  b_elf_word sh_info;                  // Additional section information
+  b_elf_wxword sh_addralign;           // Section alignment
+  b_elf_wxword sh_entsize;             // Entry size if section holds table
+} __attribute__((packed)) b_elf_shdr;  // Elf_Shdr.
 
 #define SHN_UNDEF 0x0000      // Undefined section
 #define SHN_LORESERVE 0xFF00  // Begin range of reserved indices
@@ -252,24 +252,24 @@ typedef struct {
 #if BACKTRACE_ELF_SIZE == 32
 
 typedef struct {
-  b_elf_word st_name;      // Symbol name, index in string tbl
-  b_elf_addr st_value;     // Symbol value
-  b_elf_word st_size;      // Symbol size
-  unsigned char st_info;   // Symbol binding and type
-  unsigned char st_other;  // Visibility and other data
-  b_elf_half st_shndx;     // Symbol section index
-} b_elf_sym;               // Elf_Sym.
+  b_elf_word st_name;                 // Symbol name, index in string tbl
+  b_elf_addr st_value;                // Symbol value
+  b_elf_word st_size;                 // Symbol size
+  unsigned char st_info;              // Symbol binding and type
+  unsigned char st_other;             // Visibility and other data
+  b_elf_half st_shndx;                // Symbol section index
+} __attribute__((packed)) b_elf_sym;  // Elf_Sym.
 
 #else  // BACKTRACE_ELF_SIZE != 32
 
 typedef struct {
-  b_elf_word st_name;      // Symbol name, index in string tbl
-  unsigned char st_info;   // Symbol binding and type
-  unsigned char st_other;  // Visibility and other data
-  b_elf_half st_shndx;     // Symbol section index
-  b_elf_addr st_value;     // Symbol value
-  b_elf_xword st_size;     // Symbol size
-} b_elf_sym;               // Elf_Sym.
+  b_elf_word st_name;                 // Symbol name, index in string tbl
+  unsigned char st_info;              // Symbol binding and type
+  unsigned char st_other;             // Visibility and other data
+  b_elf_half st_shndx;                // Symbol section index
+  b_elf_addr st_value;                // Symbol value
+  b_elf_xword st_size;                // Symbol size
+} __attribute__((packed)) b_elf_sym;  // Elf_Sym.
 
 #endif  // BACKTRACE_ELF_SIZE != 32
 
@@ -281,7 +281,7 @@ typedef struct {
   uint32_t descsz;
   uint32_t type;
   char name[1];
-} b_elf_note;
+} __attribute__((packed)) b_elf_note;
 
 #define NT_GNU_BUILD_ID 3
 
@@ -381,7 +381,7 @@ static int elf_get_view(struct backtrace_state *state, int descriptor,
     return backtrace_get_view(state, descriptor, offset, size, error_callback,
                               data, &view->view);
   }
-  if ((uint64_t)offset + size > (uint64_t)memory_size) {
+  if (size > memory_size || (uint64_t)offset > memory_size - size) {
     error_callback(data, "out of range for in-memory file", 0);
     return 0;
   }
@@ -672,10 +672,13 @@ static int elf_initialize_syminfo(
     // Special case PowerPC64 ELFv1 symbols in .opd section, if the symbol
     // is a function descriptor, read the actual code address from the
     // descriptor.
-    if (opd && sym->st_value >= opd->addr &&
-        sym->st_value < opd->addr + opd->size) {
-      elf_symbols[j].address =
-          *(const b_elf_addr *)(opd->data + (sym->st_value - opd->addr));
+    if (opd && sym->st_value >= opd->addr && opd->size >= sizeof(b_elf_addr) &&
+        sym->st_value - opd->addr <= opd->size - sizeof(b_elf_addr)) {
+      b_elf_addr code_address;
+
+      memcpy(&code_address, opd->data + (sym->st_value - opd->addr),
+             sizeof code_address);
+      elf_symbols[j].address = code_address;
     } else {
       elf_symbols[j].address = sym->st_value;
     }
@@ -5915,7 +5918,7 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
     return 0;
   }
   check = compressed[7];
-  if (unlikely((check & 0xf8) != 0)) {
+  if (unlikely((check & 0xf0) != 0)) {
     elf_uncompress_failed();
     return 0;
   }
@@ -6287,8 +6290,8 @@ static int elf_add(struct backtrace_state *state, const char *filename,
 
   if (!elf_get_view(state, descriptor, memory, memory_size,
                     (off_t)((size_t)shoff + sizeof(b_elf_shdr)),
-                    (shnum - 1) * sizeof(b_elf_shdr), error_callback, data,
-                    &shdrs_view)) {
+                    (uint64_t)(shnum - 1) * sizeof(b_elf_shdr), error_callback,
+                    data, &shdrs_view)) {
     goto fail;
   }
   shdrs_view_valid = 1;
@@ -6306,6 +6309,10 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   }
   names_view_valid = 1;
   names = (const char *)names_view.view.data;
+  if (shstr_size > 0 && names[shstr_size - 1] != '\0') {
+    error_callback(data, "ELF section names are not terminated", 0);
+    goto fail;
+  }
 
   symtab_shndx = 0;
   dynsym_shndx = 0;
@@ -6338,6 +6345,11 @@ static int elf_add(struct backtrace_state *state, const char *filename,
 
     for (j = 0; j < (int)DEBUG_MAX; ++j) {
       if (strcmp(name, dwarf_section_names[j]) == 0) {
+        if (shdr->sh_size != 0 &&
+            !libbacktrace_is_file_range(shdr->sh_offset, shdr->sh_size)) {
+          error_callback(data, "ELF debug section out of range", 0);
+          goto fail;
+        }
         sections[j].offset = (off_t)shdr->sh_offset;
         sections[j].size = shdr->sh_size;
         sections[j].compressed = (shdr->sh_flags & SHF_COMPRESSED) != 0;
@@ -6348,6 +6360,11 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     if (name[0] == '.' && name[1] == 'z') {
       for (j = 0; j < (int)DEBUG_MAX; ++j) {
         if (strcmp(name + 2, dwarf_section_names[j] + 1) == 0) {
+          if (shdr->sh_size != 0 &&
+              !libbacktrace_is_file_range(shdr->sh_offset, shdr->sh_size)) {
+            error_callback(data, "ELF debug section out of range", 0);
+            goto fail;
+          }
           zsections[j].offset = (off_t)shdr->sh_offset;
           zsections[j].size = shdr->sh_size;
           break;
@@ -6405,10 +6422,12 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       debuglink_view_valid = 1;
       debuglink_data = (const char *)debuglink_view.view.data;
       crc_offset = strnlen(debuglink_data, shdr->sh_size);
-      crc_offset = (crc_offset + 3) & ~(size_t)3;
+      // The checksum follows the terminating zero, at a multiple of four.
+      crc_offset = (crc_offset + 4) & ~(size_t)3;
       if (crc_offset + 4 <= shdr->sh_size) {
         debuglink_name = debuglink_data;
-        debuglink_crc = *(const uint32_t *)(debuglink_data + crc_offset);
+        memcpy(&debuglink_crc, debuglink_data + crc_offset,
+               sizeof debuglink_crc);
       }
     }
 
@@ -6424,9 +6443,9 @@ static int elf_add(struct backtrace_state *state, const char *filename,
 
       debugaltlink_view_valid = 1;
       debugaltlink_data = (const char *)debugaltlink_view.view.data;
-      debugaltlink_name = debugaltlink_data;
       debugaltlink_name_len = strnlen(debugaltlink_data, shdr->sh_size);
       if (debugaltlink_name_len < shdr->sh_size) {
+        debugaltlink_name = debugaltlink_data;
         // Include terminating zero.
         debugaltlink_name_len += 1;
 
@@ -6501,6 +6520,12 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       goto fail;
     }
     strtab_view_valid = 1;
+    if (strtab_shdr->sh_size > 0 &&
+        ((const char *)strtab_view.view.data)[strtab_shdr->sh_size - 1] !=
+            '\0') {
+      error_callback(data, "ELF symbol names are not terminated", 0);
+      goto fail;
+    }
 
     sdata = ((struct elf_syminfo_data *)backtrace_alloc(state, sizeof *sdata,
                                                         error_callback, data));

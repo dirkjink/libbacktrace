@@ -3,12 +3,15 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/platform_config.h>
+#include <libbacktrace/testing/dwarf_unit.h>
 #include <libbacktrace/testing/object_file.h>
 #include <libbacktrace/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #ifdef HAVE_MACH_O_DYLD_H
 
@@ -22,7 +25,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // Why it matters: the names of functions without debug information come
   //   from here.
   const uintptr_t address = (uintptr_t)&main;
-  const struct lookup result = program_syminfo(argv[0], address);
+  const struct lookup result = path_syminfo(argv[0], address);
 
   check_symbol("main", &result, "main", address);
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
@@ -31,6 +34,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 #else  // !defined(HAVE_MACH_O_DYLD_H)
 
 enum { ADDRESS = 0x4000 };
+
+static const unsigned char build_id[17] = "0123456789abcdef";
 
 // An executable with the symbols "_first" at ADDRESS, "_second" 0x20 bytes
 // later and an undefined one in between. "_end" follows because the reader
@@ -80,20 +85,114 @@ static struct object_file macho_file(int is_64) {
   return file;
 }
 
-int main(int argc ATTRIBUTE_UNUSED, char **argv) {
-  // What is tested: the reader of Mach-O files on small executables, 32-bit
-  //   and 64-bit, that the test writes, and on a file in another format.
-  // Success criteria: an address inside a function gives its name without
-  //   the underscore and its start; an undefined symbol does not count; a
-  //   file without debug information and a foreign file each give one error
-  //   that says so.
-  // Why it matters: it shows on every system that the directory macho/ was
-  //   built in and works; the other tests of the reader need macOS.
+// The other parts of a Mach-O file: a load command with the UUID, and one
+// with the DWARF sections of a unit at ADDRESS.
+static struct object_file macho_debug_file(int is_64, int with_dwarf) {
+  static const char *const names[DEBUG_MAX] = {
+      "__debug_info",     "__debug_line",     "__debug_abbrev",
+      "__debug_ranges",   "__debug_str",      "__debug_addr",
+      "__debug_str_offs", "__debug_line_str", "__debug_rnglists"};
+  static struct dwarf_unit_sections sections;
+  const size_t word = is_64 ? 8 : 4;
+  const size_t header_size = is_64 ? 32 : 28;
+  const size_t segment_size = is_64 ? 72 : 56;
+  const size_t section_size = is_64 ? 80 : 68;
+  const size_t dwarf_size =
+      with_dwarf ? segment_size + ((size_t)DEBUG_MAX * section_size) : 0;
+  const size_t commands_size = 24 + dwarf_size;
+  struct unit_options options = plain_unit(5, ADDRESS);
+  struct object_file file = {.size = 0};
+  size_t offsets[DEBUG_MAX];
+  size_t first;
+
+  memset(&sections, 0, sizeof sections);
+  options.string_form = FORM_STRX1;
+  options.ranges = RANGE_START_LENGTH;
+  (void)add_unit(&sections, &options);
+
+  object_file_put(&file, is_64 ? 0xfeedfacf : 0xfeedface, 4);
+  object_file_put(&file, 0, 8);
+  object_file_put(&file, with_dwarf ? 10 : 2, 4);  // MH_DSYM or MH_EXECUTE
+  object_file_put(&file, with_dwarf ? 2 : 1, 4);   // ncmds
+  object_file_put(&file, commands_size, 4);
+  object_file_pad(&file, header_size);
+
+  object_file_put(&file, 0x1b, 4);  // cmd: LC_UUID
+  object_file_put(&file, 24, 4);
+  object_file_put_bytes(&file, build_id, 16);
+  if (!with_dwarf) {
+    return file;
+  }
+
+  object_file_put(&file, is_64 ? 0x19 : 1, 4);  // cmd: LC_SEGMENT(_64)
+  object_file_put(&file, dwarf_size, 4);
+  object_file_put_text(&file, "__DWARF", 16);
+  object_file_pad(&file, file.size + (4 * word) + 8);
+  object_file_put(&file, DEBUG_MAX, 4);
+  object_file_put(&file, 0, 4);
+  first = file.size;
+  object_file_pad(&file, header_size + commands_size);
+  put_debug_sections(&file, &sections, offsets);
+  for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
+    const size_t at = first + (i * section_size);
+    memcpy(file.data + at, names[i], strlen(names[i]));
+    object_file_set(&file, at + 32 + word, sections.data[i].size, word);
+    object_file_set(&file, at + 32 + (2 * word), offsets[i], 4);
+  }
+  return file;
+}
+
+// A file with two architectures: one that no reader wants, and that of the
+// host with the content of PART.
+static struct object_file fat_file(const struct object_file *part, int is_64,
+                                   int is_swapped) {
+#  if LIBBACKTRACE_IS(CPU_X86_64)
+  const uint32_t type = 0x01000007;
+#  elif LIBBACKTRACE_IS(CPU_X86)
+  const uint32_t type = 7;
+#  elif LIBBACKTRACE_IS(CPU_ARM64)
+  const uint32_t type = 0x0100000c;
+#  else
+  const uint32_t type = 0;
+#  endif
+  const uint32_t types[] = {99, type};
+  const size_t offset = 256;
+  struct object_file file = {.size = 0, .swap = is_swapped};
+
+  object_file_put(&file, is_64 ? 0xcafebabf : 0xcafebabe, 4);
+  object_file_put(&file, 2, 4);
+  for (size_t i = 0; i < 2; ++i) {
+    object_file_put(&file, types[i], 4);
+    object_file_put(&file, 0, 4);
+    object_file_put(&file, offset, is_64 ? 8 : 4);
+    object_file_put(&file, part->size, is_64 ? 8 : 4);
+    object_file_pad(&file, file.size + (is_64 ? 8 : 4));
+  }
+  object_file_pad(&file, offset);
+  object_file_put_bytes(&file, part->data, part->size);
+  return file;
+}
+
+#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+
+static void test_damage(const char *path) {
+  for (int is_64 = 0; is_64 <= 1; ++is_64) {
+    const struct object_file symbols = macho_file(is_64);
+    const struct object_file debug = macho_debug_file(is_64, 1);
+
+    object_file_fail_allocations(&symbols, path, ADDRESS);
+    object_file_fail_allocations(&debug, path, ADDRESS + 0x24);
+    object_file_damage(&symbols, path, ADDRESS);
+    object_file_damage(&debug, path, ADDRESS + 0x24);
+  }
+}
+
+#  endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
+
+static void test_symbols(const char *path) {
   struct object_file file;
   struct lookup result;
-  char path[4096];
 
-  (void)snprintf(path, sizeof path, "%s.input", argv[0]);
   for (int is_64 = 0; is_64 <= 1; ++is_64) {
     file = macho_file(is_64);
     result = object_file_syminfo(&file, path, ADDRESS + 0x18);
@@ -111,7 +210,100 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   object_file_put_text(&file, "\177ELF", 256);
   result = object_file_syminfo(&file, path, ADDRESS);
   check_error("foreign file", &result, "not in Mach-O format");
+  file = macho_file(1);
+  object_file_set(&file, 12, 1, 4);  // filetype: MH_OBJECT
+  result = object_file_syminfo(&file, path, ADDRESS);
+  check_error("object file", &result, "not an executable");
+}
 
+static void test_lines(const char *path) {
+  struct object_file file;
+  struct object_file fat;
+  struct lookup result;
+
+  for (int is_64 = 0; is_64 <= 1; ++is_64) {
+    file = macho_debug_file(is_64, 1);
+    result = object_file_pcinfo(&file, path, ADDRESS + 4);
+    check_plain_line("line", &result);
+    result = object_file_pcinfo(&file, path, ADDRESS + 0x24);
+    check_inlined_line("inlined line", &result);
+    result = object_file_syminfo(&file, path, ADDRESS);
+    check_error("no symbol table", &result, "no symbol table in Mach-O");
+#  if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
+      LIBBACKTRACE_IS(CPU_ARM64)
+    for (int is_swapped = 0; is_swapped <= 1; ++is_swapped) {
+      fat = fat_file(&file, is_64, is_swapped);
+      result = object_file_pcinfo(&fat, path, ADDRESS + 4);
+      check_plain_line("file with two architectures", &result);
+    }
+#  endif
+    fat = fat_file(&file, is_64, 0);
+    object_file_set(&fat, 4, 1, 4);  // Without the one of the host.
+    result = object_file_pcinfo(&fat, path, ADDRESS + 4);
+    check_that("file without the architecture of the host",
+               result.calls == 0 && result.errors > 0);
+  }
+}
+
+// The debug information in <program>.dSYM/Contents/Resources/DWARF/<program>.
+static void test_dsym(const char *path) {
+  static const char *const directories[] = {".dSYM", ".dSYM/Contents",
+                                            ".dSYM/Contents/Resources",
+                                            ".dSYM/Contents/Resources/DWARF"};
+  const char *slash = strrchr(path, '/');
+  const char *name = slash == NULL ? path : slash + 1;
+  const struct object_file program = macho_debug_file(1, 0);
+  struct object_file debug = macho_debug_file(1, 1);
+  char directory[4096];
+  char debug_path[8192];
+  struct lookup result;
+
+  for (size_t i = 0; i < 4; ++i) {
+    (void)snprintf(directory, sizeof directory, "%s%s", path, directories[i]);
+    make_directory(directory);
+  }
+  (void)snprintf(debug_path, sizeof debug_path, "%s/%s", directory, name);
+  object_file_write(&debug, debug_path);
+  result = object_file_pcinfo(&program, path, ADDRESS + 4);
+  check_plain_line("dSYM file", &result);
+
+  debug.data[32 + 8] ^= 1;  // In the UUID.
+  object_file_write(&debug, debug_path);
+  result = object_file_pcinfo(&program, path, ADDRESS + 4);
+  check_error("dSYM file of another program", &result, "no debug info");
+  object_file_remove(debug_path);
+  for (size_t i = 4; i > 0; --i) {
+    (void)snprintf(directory, sizeof directory, "%s%s", path,
+                   directories[i - 1]);
+    object_file_remove(directory);
+  }
+}
+
+int main(int argc ATTRIBUTE_UNUSED, char **argv) {
+  // What is tested: the reader of Mach-O files on small executables, 32-bit
+  //   and 64-bit, that the test writes: symbols, DWARF sections, files with
+  //   two architectures, dSYM files and files in another format. The variant
+  //   "alloc" cuts the files off or changes them at each byte, and makes each
+  //   allocation fail in turn.
+  // Success criteria: an address inside a function gives its name without
+  //   the underscore and its start, or its file and line; an undefined
+  //   symbol and a dSYM file with another UUID do not count; what is missing
+  //   gives one error that says so; a damaged file ends without a crash.
+  // Why it matters: it shows on every system that the directory macho/ works;
+  //   the other tests of the reader need macOS.
+  char path[1024];
+
+  object_file_path(path, sizeof path, argv[0]);
+  for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
+    object_file_set_flags(flags);
+    test_symbols(path);
+    test_lines(path);
+  }
+  object_file_set_flags(0);
+  test_dsym(path);
+#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  test_damage(path);
+#  endif
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 

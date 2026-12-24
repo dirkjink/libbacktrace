@@ -111,6 +111,7 @@ Ubuntu 24.04 (GCC 13.3, x86-64). The CI workflow tests the state of the branch o
 | [not described upstream](#fixes-that-are-not-described-upstream) | Create a dSYM file for `mdtest` on macOS | `161ac252c7b34102f2a994e71d430c0167fecb29` | not reported upstream |
 | [Issue #175](https://github.com/ianlancetaylor/libbacktrace/issues/175) | Set `syminfo_fn` for an unknown executable format | `cdbba4fa9dafb98a0213e7592e25a978ba26f77a` | open upstream |
 | [Issue #174](https://github.com/ianlancetaylor/libbacktrace/issues/174), [#175](https://github.com/ianlancetaylor/libbacktrace/issues/175) | Recognize PE/COFF object files for arm64 | `775a311c51eb71e2f122a92b47c3ed0f9cb4f681` | open upstream |
+| [PR #147](https://github.com/ianlancetaylor/libbacktrace/pull/147) | Support the use of libbacktrace in a Windows DLL; follow-up: fix finding the module handle | `9ade39b3e717f1407cbe9f4f9e9b59d7084c8ef4`<br>`20da80a5ce0dc7d64ad9a13b74e5c84cc1169a04`<br>`9c1f0bce149447183a57db3951a775a936cc4319`<br>`20168e543b822fc60cc0607e010e616e4988e9c4` | open upstream |
 
 ### Fixes that are not described upstream
 
@@ -175,6 +176,22 @@ As of 2026-12-24, no upstream issue or PR describes the following bugs or their 
   so all symbol addresses would be too low by the preferred load address.
 - **Fix:** without `windows.h`, keep using the preferred load address, as upstream does. This variant has only been
   compiled, not run.
+
+#### DLLs loaded later are not found with PR #147
+
+- **Commit:** `20168e543b822fc60cc0607e010e616e4988e9c4`, follow-up to [PR #147](https://github.com/ianlancetaylor/libbacktrace/pull/147)
+- **Affected:** only the code of the PR (`pecoff.c`).
+- **Symptom:** a normal program finds no symbols of DLLs that it loads after the first backtrace.
+- **Cause:** the PR registers for DLL notifications only if the module is the executable. It checks this after the loop
+  over all modules, which has overwritten the variable `module_handle` by then.
+- **Fix:** check before the loop. In addition, look up the module by the full path of the file that was opened, and use
+  the executable if there is no such module.
+- **Evidence:** a test program on Windows x86-64 and arm64. Without the PR, a DLL did not find its own symbols, and the
+  program crashed after unloading the DLL. The PR alone fixes both, but symbols of DLLs loaded later are missing. With the
+  follow-up, all cases work. The program is not part of the test suite.
+- **Remaining limitation:** if a DLL that contains libbacktrace passes no file name to `backtrace_create_state`, the
+  program can still crash when it loads another DLL after unloading that one. libbacktrace has no function to undo the
+  registration. Pass the file name of the DLL to avoid this.
 
 ### Changes in behavior
 

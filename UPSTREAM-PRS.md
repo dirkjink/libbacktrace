@@ -17,7 +17,7 @@ without warnings and passes `make check` (42 of 42).
 
 ## Commits on this branch
 
-The twelve PRs from the "Adopt" group, #70 and #167 are included in the branch `upstream-fixes`. The original author is preserved
+The twelve PRs from the "Adopt" group, #70, #147 and #167 are included in the branch `upstream-fixes`. The original author is preserved
 in each commit.
 
 | PR | Commit on `upstream-fixes` | Original commit in the PR |
@@ -36,6 +36,7 @@ in each commit.
 | #180 | `5086992dfa81d1ea79fd6dc874b369376b640f5b` | `1409a069a4e791ab1719b9f0874e50773c536f00` |
 | #70 | `860539d8d9bfd0d108d0927032801ad25a3be914`<br>`ce1cb4dbfc102574ea5b964a59d2ffeba942cff1` | `df606c6f5fef261568471ba111a9333e37583998`<br>– (our follow-up) |
 | #167 | `47202eb476d9c45769f5a1ee009fe7b433541038`<br>`791deb82a16a0268791b2a1cde2ea9993a043171` | `0ec32ff4354df040785c73fa19902828f8290c39`<br>– (our follow-up) |
+| #147 | `9ade39b3e717f1407cbe9f4f9e9b59d7084c8ef4`<br>`20da80a5ce0dc7d64ad9a13b74e5c84cc1169a04`<br>`9c1f0bce149447183a57db3951a775a936cc4319`<br>`20168e543b822fc60cc0607e010e616e4988e9c4` | `041f309f9798726ceafe9de8902d4b6c241b7797`<br>`ff50f5f869f3331cbf866964350eb694d205855b`<br>`8c232c7dc09fcb8bb21addf44c9b7fab4ff37499`<br>– (our follow-up) |
 | #106 (`getpagesize` check only) | `606a9bc89750eced5cf3c8a9e734742ab3ffdb61` | – (own commit, same correction) |
 
 The follow-up to #70 adapts the style and fixes a memory leak in the PR: the file name was not freed when the loop was
@@ -45,7 +46,10 @@ detected. The follow-up to #167 keeps the preferred load address if `windows.h` 
 The bug in `pecoff.c:976` that is described under #159 is fixed completely in
 `5175aea5b291cd8fe32edd982b8dcac52e54cb6f`; see [BRANCH.md](BRANCH.md).
 
-**Not included yet:** #92, #100 and #147 (changes needed first).
+The follow-up to #147 fixes a bug in the PR: normal programs no longer found symbols of DLLs loaded later. See
+[BRANCH.md](BRANCH.md).
+
+**Not included yet:** #92 and #100 (changes needed first).
 
 ## What was checked
 

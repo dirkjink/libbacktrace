@@ -63,7 +63,6 @@ if(HAVE_DL_ITERATE_PHDR)
 else()
   set(libbacktrace_no_modules)
 endif()
-set(libbacktrace_crafted_build_id_dir ${PROJECT_BINARY_DIR}/crafted-build-id)
 foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
   string(REGEX MATCH "^[a-z]+" base ${format})
   string(REGEX MATCH "[0-9]+$" size ${format})
@@ -97,9 +96,12 @@ foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
       target_compile_definitions(libbacktrace_${library} PRIVATE BACKTRACE_${macro}_SIZE=${size})
     endif()
     if(base STREQUAL "elf")
+      # One directory per variant: they run at the same time and write a debug
+      # file with the same build ID.
+      set(build_id_dir ${PROJECT_BINARY_DIR}/crafted-build-id-${format}${alloc})
       target_compile_definitions(libbacktrace_${library} PRIVATE ${libbacktrace_no_modules}
-        SYSTEM_BUILD_ID_DIR="${libbacktrace_crafted_build_id_dir}/")
-      list(APPEND definitions LIBBACKTRACE_TEST_BUILD_ID_DIR="${libbacktrace_crafted_build_id_dir}")
+        SYSTEM_BUILD_ID_DIR="${build_id_dir}/")
+      list(APPEND definitions LIBBACKTRACE_TEST_BUILD_ID_DIR="${build_id_dir}")
     endif()
     libbacktrace_add_unit_test(libbacktrace/${base}/${base}.test.c VARIANT ${variant}
       LIBRARY libbacktrace_${library}

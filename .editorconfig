@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Editor settings for every file in the repository. For C and C++,
+# .clang-format decides (rule CODE-12); this only sets the editor
+# up the same way before the formatter runs.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{c,cc,cpp,cppm,cxx,h,hh,hpp,hxx,inl,ixx,mxx,hpp.in,h.in}]
+indent_style = space
+indent_size = 2
+max_line_length = 80
+
+[{CMakeLists.txt,*.cmake,*.cmake.in}]
+indent_style = space
+indent_size = 2
+
+[*.{yml,yaml,json,toml}]
+indent_style = space
+indent_size = 2
+
+[*.md]
+indent_style = space
+indent_size = 2
+
+[*.py]
+indent_style = space
+indent_size = 4
+
+# Fuzz corpus files are inputs, exact to the byte (docs/spec/testing.md, TEST-8).
+[**/fuzz/corpus/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset

@@ -36,22 +36,22 @@ POSSIBILITY OF SUCH DAMAGE.  */
    config.h, because it's not wrapped in "#ifndef CONFIG_H\n#define CONFIG_H"
    and "#endif" but that does not seem to be harmful.  */
 
-#include "config.h"
+#include <libbacktrace/private/config.h>
 
 #include <errno.h>
 #include <stdlib.h>
 #include <sys/types.h>
 #include <inttypes.h>
 
-#include "backtrace.h"
-#include "internal.h"
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/private/internal.h>
 
 extern void *instrumented_malloc (size_t size);
 extern void *instrumented_realloc (void *ptr, size_t size);
 
 #define malloc instrumented_malloc
 #define realloc instrumented_realloc
-#include "alloc.c"
+#include <libbacktrace/alloc.c>
 #undef malloc
 #undef realloc
 

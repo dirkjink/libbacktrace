@@ -40,13 +40,13 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <unistd.h>
 #include <sys/stat.h>
 
-#include "filenames.h"
+#include <libbacktrace/private/filenames.h>
 
-#include "backtrace.h"
-#include "backtrace-supported.h"
-#include "internal.h"
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
+#include <libbacktrace/private/internal.h>
 
-#include "testlib.h"
+#include <libbacktrace/testing/testlib.h>
 
 /* Used to collect moredata info from backtraces.  */
 
@@ -165,9 +165,9 @@ f3 (int f1line, int f2line)
       data.bdata.failed = 1;
     }
 
-  check ("test1", 0, all, f3line, "f3", "mdtest.c", &data.bdata.failed);
-  check ("test1", 1, all, f2line, "f2", "mdtest.c", &data.bdata.failed);
-  check ("test1", 2, all, f1line, "test1", "mdtest.c", &data.bdata.failed);
+  check ("test1", 0, all, f3line, "f3", "moredata.test.c", &data.bdata.failed);
+  check ("test1", 1, all, f2line, "f2", "moredata.test.c", &data.bdata.failed);
+  check ("test1", 2, all, f1line, "test1", "moredata.test.c", &data.bdata.failed);
 
   if (!data.bdata.failed)
     {
@@ -239,9 +239,9 @@ f13 (int f1line, int f2line)
       data.bdata.failed = 1;
     }
 
-  check ("test2", 0, all, f3line, "f13", "mdtest.c", &data.bdata.failed);
-  check ("test2", 1, all, f2line, "f12", "mdtest.c", &data.bdata.failed);
-  check ("test2", 2, all, f1line, "test2", "mdtest.c", &data.bdata.failed);
+  check ("test2", 0, all, f3line, "f13", "moredata.test.c", &data.bdata.failed);
+  check ("test2", 1, all, f2line, "f12", "moredata.test.c", &data.bdata.failed);
+  check ("test2", 2, all, f1line, "test2", "moredata.test.c", &data.bdata.failed);
 
   printf ("%s: backtrace_full inline\n", data.bdata.failed ? "FAIL" : "PASS");
 

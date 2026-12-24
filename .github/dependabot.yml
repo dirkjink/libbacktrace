@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+version: 2
+updates:
+  # vcpkg: the registry baseline in vcpkg-configuration.json (rule
+  # DEP-6). A baseline update is its own, traceable change. Every nested
+  # workspace (workspaces/<name>/) pins the same baseline, and the layout
+  # check fails when they differ (rule DEP-3): the group updates all of them in
+  # one pull request. GitHub documents group-by for several directories;
+  # with vcpkg it is not tested here. Should the pull requests come one per
+  # directory, the layout check fails them, and the pins are moved together
+  # by hand.
+  # The baseline is a master commit, which Dependabot takes for older than
+  # any release tag: it proposes tags that are older than the baseline (a
+  # step back, see #4). All tags up to the newest one older than the
+  # baseline are ignored; when the baseline moves past a newer tag by hand,
+  # raise the bound to that tag.
+  - package-ecosystem: vcpkg
+    directories:
+      - /
+      - /workspaces/*
+    schedule:
+      interval: weekly
+    groups:
+      vcpkg-baseline:
+        group-by: dependency-name
+    ignore:
+      - dependency-name: "https://github.com/microsoft/vcpkg"
+        # every tag up to 2026.10.16 is older than the baseline 0e54c56 of
+        # 2026-12-05
+        versions: ["<= 2026.10.16"]
+  # The SHA-pinned actions of the workflows and of the composite actions
+  # under .github/actions. The steps of codeql-action (init, autobuild,
+  # analyze, upload-sarif) come in one pull request: merged one at a time,
+  # they run in different versions, and CodeQL fails on master.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+    groups:
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
+  # The hash-pinned Python tools: codespell and reuse for the build workflow
+  # (.github/requirements.txt), Zensical and MkDocs Material for the docs
+  # workflow (.github/docs-requirements.txt, .github/mkdocs-requirements.txt).
+  # Pinning keeps a compromised release out, Dependabot keeps the pins from
+  # going stale. zensical requires one exact version of zensical-ui, so the
+  # two come in one pull request: alone, neither can be installed.
+  - package-ecosystem: pip
+    directory: /.github
+    schedule:
+      interval: weekly
+    groups:
+      zensical:
+        patterns:
+          - "zensical*"

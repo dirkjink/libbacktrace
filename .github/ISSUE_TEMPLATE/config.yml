@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/dirkjink/libbacktrace/security/advisories/new
+    about: Please report security issues privately, not as a public issue.

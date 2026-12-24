@@ -30,7 +30,7 @@ STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
 IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.  */
 
-#include "config.h"
+#include <libbacktrace/private/config.h>
 
 #include <errno.h>
 #include <stdlib.h>
@@ -41,8 +41,8 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <sys/ldr.h>
 #endif
 
-#include "backtrace.h"
-#include "internal.h"
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/private/internal.h>
 
 /* The configure script must tell us whether we are 32-bit or 64-bit
    XCOFF.  We could make this code test and support either possibility,

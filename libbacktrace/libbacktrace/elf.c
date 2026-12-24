@@ -30,7 +30,7 @@ STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
 IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.  */
 
-#include "config.h"
+#include <libbacktrace/private/config.h>
 
 #include <errno.h>
 #include <stdlib.h>
@@ -48,8 +48,8 @@ POSSIBILITY OF SUCH DAMAGE.  */
  #endif
 #endif
 
-#include "backtrace.h"
-#include "internal.h"
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/private/internal.h>
 
 #ifndef S_ISLNK
  #ifndef S_IFLNK
@@ -933,7 +933,11 @@ elf_readlink (struct backtrace_state *state, const char *filename,
     }
 }
 
+/* The tests use a directory of their own.  */
+
+#ifndef SYSTEM_BUILD_ID_DIR
 #define SYSTEM_BUILD_ID_DIR "/usr/lib/debug/.build-id/"
+#endif
 
 /* Open a separate debug info file, using the build ID to find it.
    Returns an open file descriptor, or -1.

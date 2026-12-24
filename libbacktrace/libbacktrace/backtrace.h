@@ -37,6 +37,8 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <stdint.h>
 #include <stdio.h>
 
+#include <libbacktrace/export.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -110,7 +112,7 @@ typedef void (*backtrace_error_callback) (void *data, const char *msg,
    expected to call this function at most once and to save the return
    value for all later calls to backtrace functions.  */
 
-extern struct backtrace_state *backtrace_create_state (
+LIBBACKTRACE_EXPORT extern struct backtrace_state *backtrace_create_state (
     const char *filename, int threaded,
     backtrace_error_callback error_callback, void *data);
 
@@ -140,7 +142,7 @@ typedef int (*backtrace_full_callback) (void *data, uintptr_t pc,
    make at least one call to either CALLBACK or ERROR_CALLBACK.  This
    function requires debug info for the executable.  */
 
-extern int backtrace_full (struct backtrace_state *state, int skip,
+LIBBACKTRACE_EXPORT extern int backtrace_full (struct backtrace_state *state, int skip,
 			   backtrace_full_callback callback,
 			   backtrace_error_callback error_callback,
 			   void *data);
@@ -159,7 +161,7 @@ typedef int (*backtrace_simple_callback) (void *data, uintptr_t pc);
    make at least one call to either CALLBACK or ERROR_CALLBACK.  This
    function does not require any debug info for the executable.  */
 
-extern int backtrace_simple (struct backtrace_state *state, int skip,
+LIBBACKTRACE_EXPORT extern int backtrace_simple (struct backtrace_state *state, int skip,
 			     backtrace_simple_callback callback,
 			     backtrace_error_callback error_callback,
 			     void *data);
@@ -169,7 +171,7 @@ extern int backtrace_simple (struct backtrace_state *state, int skip,
    error messages are printed to stderr.  This function requires debug
    info for the executable.  */
 
-extern void backtrace_print (struct backtrace_state *state, int skip, FILE *);
+LIBBACKTRACE_EXPORT extern void backtrace_print (struct backtrace_state *state, int skip, FILE *);
 
 /* Given PC, a program counter in the current program, call the
    callback function with filename, line number, and function name
@@ -180,7 +182,7 @@ extern void backtrace_print (struct backtrace_state *state, int skip, FILE *);
    at least one call to either CALLBACK or ERROR_CALLBACK.  This
    returns the first non-zero value returned by CALLBACK, or 0.  */
 
-extern int backtrace_pcinfo (struct backtrace_state *state, uintptr_t pc,
+LIBBACKTRACE_EXPORT extern int backtrace_pcinfo (struct backtrace_state *state, uintptr_t pc,
 			     backtrace_full_callback callback,
 			     backtrace_error_callback error_callback,
 			     void *data);
@@ -209,7 +211,7 @@ typedef void (*backtrace_syminfo_callback) (void *data, uintptr_t pc,
    table, CALLBACK will be called with a NULL SYMNAME argument.
    Returns 1 on success, 0 on error.  */
 
-extern int backtrace_syminfo (struct backtrace_state *state, uintptr_t addr,
+LIBBACKTRACE_EXPORT extern int backtrace_syminfo (struct backtrace_state *state, uintptr_t addr,
 			      backtrace_syminfo_callback callback,
 			      backtrace_error_callback error_callback,
 			      void *data);

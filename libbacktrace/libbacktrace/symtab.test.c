@@ -42,10 +42,10 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <stdlib.h>
 #include <string.h>
 
-#include "backtrace.h"
-#include "backtrace-supported.h"
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
 
-#include "testlib.h"
+#include <libbacktrace/testing/testlib.h>
 
 static int test1 (void) __attribute__ ((noinline, noclone, optnone, unused));
 static int f2 (int) __attribute__ ((noinline, noclone));

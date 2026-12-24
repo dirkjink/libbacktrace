@@ -30,14 +30,14 @@ STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
 IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.  */
 
-#include "config.h"
+#include <libbacktrace/private/config.h>
 
 #include <string.h>
 #include <sys/types.h>
 
-#include "backtrace.h"
-#include "backtrace-supported.h"
-#include "internal.h"
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
+#include <libbacktrace/private/internal.h>
 
 /* Create the backtrace state.  This will then be passed to all the
    other routines.  */

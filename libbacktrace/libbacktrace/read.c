@@ -30,15 +30,15 @@ STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
 IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.  */
 
-#include "config.h"
+#include <libbacktrace/private/config.h>
 
 #include <errno.h>
 #include <stdlib.h>
 #include <sys/types.h>
 #include <unistd.h>
 
-#include "backtrace.h"
-#include "internal.h"
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/private/internal.h>
 
 /* This file implements file views when mmap is not available.  */
 

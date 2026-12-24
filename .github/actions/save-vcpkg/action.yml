@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Saves vcpkg's binary cache if the job added packages to it, and its
+# registry cache if setup-vcpkg found none for this manifest, under the keys
+# setup-vcpkg chose (see there). Use it right after the step that installs
+# the packages (configuring), with `if: always() && env.VCPKG_ROOT != ''`:
+# always, so that a failing build or test keeps them too, but only once
+# setup-vcpkg has run (it sets VCPKG_ROOT first). A job whose checkout
+# failed has no copy of this action, and calling it would add a second,
+# misleading error ("Can't find 'action.yml'") to the real one.
+
+name: Save vcpkg packages
+description: The binary cache of vcpkg, if this job built packages, and its registry cache
+
+runs:
+  using: composite
+  steps:
+    - name: Count vcpkg packages
+      id: count
+      shell: bash
+      run: |
+        count=0
+        if [ -d .vcpkg-cache ]; then
+          count=$(find .vcpkg-cache -type f | wc -l | tr -d ' ')
+        fi
+        echo "packages restored: ${VCPKG_CACHE_FILES:-none}, now: $count"
+        if [ -n "${VCPKG_CACHE_KEY:-}" ] && [ "$count" -gt "${VCPKG_CACHE_FILES:-0}" ]; then
+          echo "save=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Save vcpkg packages
+      if: steps.count.outputs.save == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .vcpkg-cache
+        key: ${{ env.VCPKG_CACHE_KEY }}
+
+    # A workspace without dependencies fetches no registry: nothing to save.
+    - name: Check the registry cache
+      id: registries
+      shell: bash
+      run: |
+        if [ -n "${VCPKG_REGISTRIES_KEY:-}" ] && [ -n "$(ls -A "$X_VCPKG_REGISTRIES_CACHE" 2>/dev/null)" ]; then
+          echo "save=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Save vcpkg's registry cache
+      if: steps.registries.outputs.save == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/vcpkg-registries
+        key: ${{ env.VCPKG_REGISTRIES_KEY }}

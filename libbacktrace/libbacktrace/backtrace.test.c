@@ -40,12 +40,12 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <unistd.h>
 #include <sys/stat.h>
 
-#include "filenames.h"
+#include <libbacktrace/private/filenames.h>
 
-#include "backtrace.h"
-#include "backtrace-supported.h"
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
 
-#include "testlib.h"
+#include <libbacktrace/testing/testlib.h>
 
 /* Test the backtrace function with non-inlined functions.  */
 
@@ -97,9 +97,9 @@ f3 (int f1line, int f2line)
       data.failed = 1;
     }
 
-  check ("test1", 0, all, f3line, "f3", "btest.c", &data.failed);
-  check ("test1", 1, all, f2line, "f2", "btest.c", &data.failed);
-  check ("test1", 2, all, f1line, "test1", "btest.c", &data.failed);
+  check ("test1", 0, all, f3line, "f3", "backtrace.test.c", &data.failed);
+  check ("test1", 1, all, f2line, "f2", "backtrace.test.c", &data.failed);
+  check ("test1", 2, all, f1line, "test1", "backtrace.test.c", &data.failed);
 
   printf ("%s: backtrace_full noinline\n", data.failed ? "FAIL" : "PASS");
 
@@ -149,9 +149,9 @@ f13 (int f1line, int f2line)
       data.failed = 1;
     }
 
-  check ("test2", 0, all, f3line, "f13", "btest.c", &data.failed);
-  check ("test2", 1, all, f2line, "f12", "btest.c", &data.failed);
-  check ("test2", 2, all, f1line, "test2", "btest.c", &data.failed);
+  check ("test2", 0, all, f3line, "f13", "backtrace.test.c", &data.failed);
+  check ("test2", 1, all, f2line, "f12", "backtrace.test.c", &data.failed);
+  check ("test2", 2, all, f1line, "test2", "backtrace.test.c", &data.failed);
 
   printf ("%s: backtrace_full inline\n", data.failed ? "FAIL" : "PASS");
 
@@ -234,9 +234,9 @@ f23 (int f1line, int f2line)
 	    }
 	}
 
-      check ("test3", 0, all, f3line, "f23", "btest.c", &bdata.failed);
-      check ("test3", 1, all, f2line, "f22", "btest.c", &bdata.failed);
-      check ("test3", 2, all, f1line, "test3", "btest.c", &bdata.failed);
+      check ("test3", 0, all, f3line, "f23", "backtrace.test.c", &bdata.failed);
+      check ("test3", 1, all, f2line, "f22", "backtrace.test.c", &bdata.failed);
+      check ("test3", 2, all, f1line, "test3", "backtrace.test.c", &bdata.failed);
 
       if (bdata.failed)
 	data.failed = 1;
@@ -372,9 +372,9 @@ f33 (int f1line, int f2line)
 	  bdata.failed = 1;
 	}
 
-      check ("test4", 0, all, f3line, "f33", "btest.c", &bdata.failed);
-      check ("test4", 1, all, f2line, "f32", "btest.c", &bdata.failed);
-      check ("test4", 2, all, f1line, "test4", "btest.c", &bdata.failed);
+      check ("test4", 0, all, f3line, "f33", "backtrace.test.c", &bdata.failed);
+      check ("test4", 1, all, f2line, "f32", "backtrace.test.c", &bdata.failed);
+      check ("test4", 2, all, f1line, "test4", "backtrace.test.c", &bdata.failed);
 
       if (bdata.failed)
 	data.failed = 1;
@@ -531,8 +531,8 @@ f43 (int skip, int moredata, int f1line, int f2line)
     }
 
   if (skip == 1)
-    check ("test6", 0, all, f2line, "f42", "btest.c", &data.failed);
-  check ("test6", 2 - skip, all, f1line, "test6", "btest.c", &data.failed);
+    check ("test6", 0, all, f2line, "f42", "backtrace.test.c", &data.failed);
+  check ("test6", 2 - skip, all, f1line, "test6", "backtrace.test.c", &data.failed);
 
   printf ("%s: backtrace_full inline skip %d%s\n",
 	  data.failed ? "FAIL" : "PASS", skip, moredata ? " moredata" : "");

@@ -35,11 +35,11 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <stdlib.h>
 #include <string.h>
 
-#include "filenames.h"
+#include <libbacktrace/private/filenames.h>
 
-#include "backtrace.h"
+#include <libbacktrace/backtrace.h>
 
-#include "testlib.h"
+#include <libbacktrace/testing/testlib.h>
 
 /* The backtrace state.  */
 

@@ -39,12 +39,12 @@ POSSIBILITY OF SUCH DAMAGE.  */
 
 #include <pthread.h>
 
-#include "filenames.h"
+#include <libbacktrace/private/filenames.h>
 
-#include "backtrace.h"
-#include "backtrace-supported.h"
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
 
-#include "testlib.h"
+#include <libbacktrace/testing/testlib.h>
 
 static int f2 (int) __attribute__ ((noinline)) ATTRIBUTE_NOIPA;
 static int f3 (int, int) __attribute__ ((noinline)) ATTRIBUTE_NOIPA;
@@ -96,9 +96,9 @@ f3 (int f1line, int f2line)
       data.failed = 1;
     }
 
-  check ("test1", 0, all, f3line, "f3", "ttest.c", &data.failed);
-  check ("test1", 1, all, f2line, "f2", "ttest.c", &data.failed);
-  check ("test1", 2, all, f1line, "test1_thread", "ttest.c", &data.failed);
+  check ("test1", 0, all, f3line, "f3", "threads.test.c", &data.failed);
+  check ("test1", 1, all, f2line, "f2", "threads.test.c", &data.failed);
+  check ("test1", 2, all, f1line, "test1_thread", "threads.test.c", &data.failed);
 
   return data.failed;
 }

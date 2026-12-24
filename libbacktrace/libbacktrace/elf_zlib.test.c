@@ -30,7 +30,7 @@ STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
 IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.  */
 
-#include "config.h"
+#include <libbacktrace/private/config.h>
 
 #include <errno.h>
 #include <stdio.h>
@@ -44,11 +44,11 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <zlib.h>
 #endif
 
-#include "backtrace.h"
-#include "backtrace-supported.h"
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
 
-#include "internal.h"
-#include "testlib.h"
+#include <libbacktrace/private/internal.h>
+#include <libbacktrace/testing/testlib.h>
 
 #ifndef HAVE_CLOCK_GETTIME
 
@@ -327,8 +327,8 @@ test_large (struct backtrace_state *state ATTRIBUTE_UNUSED)
   size_t ctimes[16];
   size_t ztimes[16];
   static const char * const names[] = {
-    "Isaac.Newton-Opticks.txt",
-    "../libgo/go/testdata/Isaac.Newton-Opticks.txt",
+    "isaac_newton_opticks.txt",
+    "../libgo/go/testdata/isaac_newton_opticks.txt",
   };
 
   orig_buf = NULL;
@@ -345,14 +345,14 @@ test_large (struct backtrace_state *state ATTRIBUTE_UNUSED)
       char *rbuf;
       size_t got;
 
-      len = strlen (SRCDIR) + strlen (names[i]) + 2;
+      len = strlen (LIBBACKTRACE_TEST_DATA_DIR) + strlen (names[i]) + 2;
       namebuf = malloc (len);
       if (namebuf == NULL)
 	{
 	  perror ("malloc");
 	  goto fail;
 	}
-      snprintf (namebuf, len, "%s/%s", SRCDIR, names[i]);
+      snprintf (namebuf, len, "%s/%s", LIBBACKTRACE_TEST_DATA_DIR, names[i]);
       e = fopen (namebuf, "r");
       free (namebuf);
       if (e == NULL)

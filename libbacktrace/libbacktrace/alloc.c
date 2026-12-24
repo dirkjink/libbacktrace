@@ -30,14 +30,14 @@ STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
 IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.  */
 
-#include "config.h"
+#include <libbacktrace/private/config.h>
 
 #include <errno.h>
 #include <stdlib.h>
 #include <sys/types.h>
 
-#include "backtrace.h"
-#include "internal.h"
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/private/internal.h>
 
 /* Allocation routines to use on systems that do not support anonymous
    mmap.  This implementation just uses malloc, which means that the

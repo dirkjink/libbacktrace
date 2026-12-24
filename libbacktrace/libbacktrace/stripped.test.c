@@ -36,11 +36,11 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <stdlib.h>
 #include <string.h>
 
-#include "backtrace.h"
-#include "backtrace-supported.h"
-#include "internal.h"
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
+#include <libbacktrace/private/internal.h>
 
-#include "testlib.h"
+#include <libbacktrace/testing/testlib.h>
 
 /* Used to collect moredata info from backtraces.  */
 

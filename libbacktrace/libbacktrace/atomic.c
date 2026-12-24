@@ -30,13 +30,13 @@ STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
 IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.  */
 
-#include "config.h"
+#include <libbacktrace/private/config.h>
 
 #include <sys/types.h>
 
-#include "backtrace.h"
-#include "backtrace-supported.h"
-#include "internal.h"
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
+#include <libbacktrace/private/internal.h>
 
 /* This file holds implementations of the atomic functions that are
    used if the host compiler has the sync functions but not the atomic

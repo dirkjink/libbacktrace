@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Copyright and license of the files that carry no header of their own
+# (rule LIC-1, docs/guide/licensing.md); read by "reuse lint".
+version = 1
+
+# Documentation (its code examples may show license lines of their own),
+# JSON (no comments) and the fixtures of the layout checker, whose bytes
+# matter.
+[[annotations]]
+path = [
+    "**.md",
+    "**.json",
+    ".github/layout-fixtures/**",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 dirkjink"
+SPDX-License-Identifier = "BSD-3-Clause"

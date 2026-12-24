@@ -33,12 +33,14 @@
 
 set -e
 
-if [ ! -f ./allocfail ]; then
+program=$1
+
+if [ ! -f "$program" ]; then
     # Hard failure.
     exit 99
 fi
 
-allocs=$(./allocfail 2>&1)
+allocs=$("$program" 2>&1)
 if [ "$allocs" = "" ]; then
     # Hard failure.
     exit 99
@@ -68,7 +70,7 @@ i=1
 passes=0
 prev_status=-1
 while [ $i -le $allocs ]; do
-    if ./allocfail $i >/dev/null 2>&1; status=$?; then
+    if "$program" $i >/dev/null 2>&1; status=$?; then
 	true
     fi
     if [ $status -gt 1 ]; then

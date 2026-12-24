@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+---
+BasedOnStyle: Google
+DerivePointerAlignment: false
+PointerAlignment: Left
+InsertBraces: true
+# Nested preprocessor directives show their nesting after the '#', which
+# stays in the first column (docs/guide/code.md, "Formatting").
+IndentPPDirectives: AfterHash
+# The include order of rule CODE-10, sorted and grouped by clang-format 19
+# or newer (MainIncludeChar): the header the file implements alone first
+# (found by its name: libbacktrace.cpp, libbacktrace.test.cpp, text.fuzz.cpp ->
+# text.hpp), then the headers of the same package, of other packages and
+# third-party libraries, the C++ standard library, C and system headers.
+# The headers of the same package are known only to the package: each
+# package's .clang-format repeats this list with its own prefix as
+# priority 1 (IncludeCategories replaces the parent's list). Here, without
+# that entry, they share the group of the other packages.
+IncludeBlocks: Regroup
+IncludeIsMainRegex: "$"
+MainIncludeChar: AngleBracket
+IncludeCategories:
+  # the C++ standard library: <string>, <cstdint>
+  - Regex: '^<[a-z0-9_]+>$'
+    Priority: 3
+  # C and system headers: <unistd.h>, <sys/types.h>
+  - Regex: '^<[^/]+\.h>$|^<(sys|arpa|net|netinet|linux)/'
+    Priority: 4
+  # other packages and third-party libraries: <libbacktrace/...>, <fmt/...>
+  - Regex: '.*'
+    Priority: 2
+...

@@ -35,14 +35,14 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <string.h>
 #include <unistd.h>
 
-#include "filenames.h"
+#include <libbacktrace/private/filenames.h>
 
-#include "backtrace.h"
-#include "backtrace-supported.h"
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
 
-#include "testlib.h"
+#include <libbacktrace/testing/testlib.h>
 
-#include "internal.h"
+#include <libbacktrace/private/internal.h>
 
 static unsigned count;
 

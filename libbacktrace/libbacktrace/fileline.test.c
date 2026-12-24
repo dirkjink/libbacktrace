@@ -29,7 +29,7 @@ STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
 IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.  */
 
-#include "config.h"
+#include <libbacktrace/private/config.h>
 
 #include <assert.h>
 #include <stdio.h>
@@ -37,11 +37,11 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <string.h>
 #include <sys/types.h>
 
-#include "backtrace.h"
-#include "backtrace-supported.h"
-#include "internal.h"
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
+#include <libbacktrace/private/internal.h>
 
-#include "testlib.h"
+#include <libbacktrace/testing/testlib.h>
 
 static int test1 (void) __attribute__ ((noinline, noclone, optnone, unused))
   ATTRIBUTE_NOIPA;
@@ -86,9 +86,9 @@ f3 (int f1line, int f2line)
       data.failed = 1;
     }
 
-  check ("test1", 0, all, f3line, "f3", "edtest.c", &data.failed);
-  check ("test1", 1, all, f2line, "f2", "edtest2_build.c", &data.failed);
-  check ("test1", 2, all, f1line, "test1", "edtest.c", &data.failed);
+  check ("test1", 0, all, f3line, "f3", "fileline.test.c", &data.failed);
+  check ("test1", 1, all, f2line, "f2", "fileline_other_directory.c", &data.failed);
+  check ("test1", 2, all, f1line, "test1", "fileline.test.c", &data.failed);
 
   printf ("%s: backtrace_full alloc stress\n", data.failed ? "FAIL" : "PASS");
 

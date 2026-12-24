@@ -1,24 +1,43 @@
-# Builds the branch "upstream-fixes" and runs "make check" on the platforms
-# that its fixes are for (see BRANCH.md). The job "Build" summarizes all
-# others, so that a branch protection needs only that one check.
+# SPDX-FileCopyrightText: 2026 dirkjink
 #
-# Known failures are listed per platform in "xfail" and passed to Automake as
-# XFAIL_TESTS. The job fails if any other test fails, and also if a listed
-# test passes: then remove it from the list.
-#
-# GitHub often has no free macOS runner and cancels the job after a while.
-# That does not make "Build" fail, but it prints a warning: macOS has not been
-# tested then. A macOS job that did start must succeed.
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Runs the checks of docs/spec/enforcement.md that build or read the
+# sources: the workflow presets "ci" (on every supported compiler,
+# docs/spec/toolset.md) and "multi", the presets "shared", "asan" and
+# "tidy", every value of every platform switch <PKG>_PLATFORM, the
+# standalone build of every package against an installation,
+# the standalone build of every nested workspace, the layout check, the
+# formatting check, codespell, the license check and the gitlink check. Further jobs check that
+# the build is reproducible and that every test carries a well-formed
+# rationale block. Packages and nested workspaces come from the layout
+# discovery (.github/scripts/discover-layout.cmake), never from a list
+# here. The dependency scan runs alongside, outside the required check.
+# The job "Build" summarizes all of them and is the required status check
+# for "master". A pull request that changes only documentation skips the jobs
+# that build, test or scan the code (job "Changes"); in a pull request "tidy"
+# analyzes only the files the change can affect
+# (.github/scripts/tidy-changed.py), a push to master and the scheduled run
+# every file. Every job that configures gets vcpkg at the registry baseline
+# (.github/actions/setup-vcpkg, docs/guide/vcpkg.md).
 #
 # All actions are pinned to commit SHAs, not mutable tags: a moved tag would
-# otherwise run foreign code with this workflow's token.
+# otherwise run foreign code with this workflow's token. Dependabot keeps the
+# pins current.
 
 name: Build
 
 on:
   push:
-    branches: [upstream-fixes]
+    branches: [master]
   pull_request:
+  # Weekly, so that a change outside the repository surfaces even when
+  # nothing was committed: a newly published advisory for a dependency, a
+  # new runner image, compiler or CMake release, or a vcpkg package that no
+  # longer builds from the binary cache.
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -34,25 +53,130 @@ defaults:
     shell: bash
 
 jobs:
+  # Whether a pull request changes more than documentation. The jobs that
+  # build, test or scan the code run only if it does; formatting, spelling,
+  # the rationale check, the build check and the docs site (docs.yml) run
+  # always. Documentation are the Markdown files, mkdocs.yml and the issue
+  # forms, and the files that only those always-running checks read: the
+  # docs workflow with its scripts and Python requirements, and codespell's
+  # configuration and requirements. A project whose
+  # build reads a Markdown file, or that keeps vcpkg overlay ports (their
+  # files are part of a port's vcpkg hash), lists that directory as code. A
+  # push to master, the weekly run and a manual one always run every job.
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Check out
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Classify the changed files
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            # A failing git diff ends the step (bash -e), and an empty list
+            # keeps code=true: when in doubt, every job runs.
+            files=$(git diff --name-only "$BASE...$HEAD")
+            printf '%s\n' "$files"
+            if [ -n "$files" ]; then
+              code=false
+              while IFS= read -r file; do
+                case "$file" in
+                  *.md | mkdocs.yml | .github/ISSUE_TEMPLATE/*) ;;
+                  .github/workflows/docs.yml | .github/docs-requirements.txt | \
+                    .github/mkdocs-requirements.txt) ;;
+                  .github/scripts/generate-doc-pages.py | \
+                    .github/scripts/generate-coverage-badge.py | \
+                    .github/scripts/generate-test-catalog.py) ;;
+                  .codespellrc | .github/requirements.txt) ;;
+                  *) code=true ;;
+                esac
+              done <<<"$files"
+            fi
+          fi
+          echo "code: $code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   linux:
+    name: Linux (${{ matrix.compiler.name }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler:
+          - { name: gcc-13, cc: gcc-13, cxx: g++-13 }
+          - { name: gcc-14, cc: gcc-14, cxx: g++-14 }
+          - { name: clang-18, cc: clang-18, cxx: clang++-18, packages: clang-18 clang-tools-18 }
+          - { name: clang-20, cc: clang-20, cxx: clang++-20, packages: clang-20 clang-tools-20 }
+    env:
+      CC: ${{ matrix.compiler.cc }}
+      CXX: ${{ matrix.compiler.cxx }}
+      PACKAGES: ${{ matrix.compiler.packages }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The runner image ships Clang 16 to 18 only; 20 comes from the Ubuntu
+      # archive. With C++20, CMake scans the sources for modules (CMP0155);
+      # with Clang that needs clang-scan-deps from clang-tools-<N>, which
+      # --no-install-recommends leaves out. GCC needs nothing extra.
+      - name: Install the compiler
+        if: matrix.compiler.packages
+        run: command -v "$CXX" && command -v "clang-scan-deps-${CC#clang-}" || .github/scripts/apt-install.sh $PACKAGES
+
+      - name: Set up vcpkg
+        uses: ./.github/actions/setup-vcpkg
+        with:
+          cache-key: ${{ matrix.compiler.name }}
+
+      - name: Configure, build and test
+        run: cmake --workflow --preset ci
+
+      # vcpkg's new packages for later runs, also when the step failed
+      - name: Keep the vcpkg packages
+        if: always() && env.VCPKG_ROOT != ''
+        uses: ./.github/actions/save-vcpkg
+
+  # The platforms and settings that the template does not cover but
+  # libbacktrace supports: 32-bit and arm64, no optimization and link time
+  # optimization, which change what a backtrace sees. Without the presets:
+  # their vcpkg toolchain has nothing to install here, and the settings
+  # differ.
+  variants:
     name: Linux (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: x86-64 gcc, runner: ubuntu-24.04, cc: gcc }
-          - { name: x86-64 clang, runner: ubuntu-24.04, cc: clang }
-          - { name: x86-64 gcc -O0, runner: ubuntu-24.04, cc: gcc, cflags: -g -O0 }
-          - { name: x86-64 gcc LTO, runner: ubuntu-24.04, cc: gcc, cflags: -g -O3 -flto=auto }
-          - { name: i386 gcc, runner: ubuntu-24.04, cc: gcc -m32, packages: gcc-multilib }
-          - { name: arm64 gcc, runner: ubuntu-24.04-arm, cc: gcc }
+          - { name: i386 gcc, runner: ubuntu-24.04, flags: -m32 -O2, packages: gcc-multilib }
+          - { name: arm64 gcc, runner: ubuntu-24.04-arm, flags: -O2 }
+          - { name: x86-64 gcc -O0, runner: ubuntu-24.04, flags: -O0 }
+          - { name: x86-64 gcc LTO, runner: ubuntu-24.04, flags: -O3 -flto=auto }
     env:
-      CC: ${{ matrix.cc }}
-      CFLAGS: ${{ matrix.cflags || '-g -O2' }}
+      CC: gcc
+      CFLAGS: ${{ matrix.flags }}
       PACKAGES: ${{ matrix.packages }}
-      XFAIL: ${{ matrix.xfail }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,30 +186,20 @@ jobs:
       # dwz and the compression libraries enable tests that are skipped
       # without them.
       - name: Install the tools
+        run: .github/scripts/apt-install.sh dwz liblzma-dev libzstd-dev zlib1g-dev $PACKAGES
+
+      - name: Configure, build and test
         run: |
-          sudo apt-get update
-          # shellcheck disable=SC2086 # a list of packages
-          sudo apt-get install -y --no-install-recommends \
-            dwz liblzma-dev libzstd-dev zlib1g-dev $PACKAGES
+          cmake -S libbacktrace -B build/libbacktrace -G Ninja -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build/libbacktrace
+          ctest --test-dir build/libbacktrace --output-on-failure --no-tests=error -j4
 
-      - name: Configure
-        run: |
-          mkdir build
-          cd build
-          ../configure --enable-werror
-
-      - name: Build
-        run: make -C build -j4
-
-      - name: Test
-        run: make -C build -j4 check XFAIL_TESTS="$XFAIL"
-
-      - name: Show the test logs
-        if: failure()
-        run: cat build/test-suite.log build/config.log
-
+  # GitHub often has no free macOS runner and cancels the job after a while.
+  # That does not make "Build" fail, see there.
   macos:
     name: macOS (${{ matrix.runner }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
@@ -93,59 +207,39 @@ jobs:
       matrix:
         include:
           - { runner: macos-15 }
-    env:
-      XFAIL: ${{ matrix.xfail }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Print the versions
-        run: sw_vers && uname -m && cc --version
-
-      - name: Configure
+      - name: Configure, build and test
         run: |
-          mkdir build
-          cd build
-          ../configure --enable-werror
+          sw_vers && uname -m && cc --version && cmake --version
+          cmake -S libbacktrace -B build/libbacktrace -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build/libbacktrace -j4
+          ctest --test-dir build/libbacktrace --output-on-failure --no-tests=error -j4
 
-      - name: Build
-        run: make -C build -j4
-
-      - name: Test
-        run: make -C build -j4 check XFAIL_TESTS="$XFAIL"
-
-      - name: Show the test logs
-        if: failure()
-        run: cat build/test-suite.log build/config.log
-
+  # The two tests of external debug files are expected to fail on Windows
+  # (libbacktrace/cmake/libbacktrace-unit-tests.cmake).
   windows:
     name: Windows (${{ matrix.msystem }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          # External debug files are not supported for PE: upstream issue #173
-          - msystem: UCRT64
-            runner: windows-2025
-            cc: gcc
-            xfail: >-
-              btest_gnudebuglink btest_gnudebuglinkfull
-          - msystem: CLANGARM64
-            runner: windows-11-arm
-            cc: clang
-            xfail: btest_gnudebuglink btest_gnudebuglinkfull
+          - { msystem: UCRT64, runner: windows-2025, cc: gcc }
+          - { msystem: CLANGARM64, runner: windows-11-arm, cc: clang }
     env:
       CC: ${{ matrix.cc }}
-      XFAIL: ${{ matrix.xfail }}
     defaults:
       run:
         shell: msys2 {0}
     steps:
-      # The generated scripts must keep their line endings.
       - name: Keep the line endings
         shell: bash
         run: git config --global core.autocrlf false
@@ -159,29 +253,468 @@ jobs:
         uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
           msystem: ${{ matrix.msystem }}
-          install: make
-          pacboy: cc:p
+          pacboy: cc:p cmake:p ninja:p
 
-      - name: Configure
+      - name: Configure, build and test
         run: |
-          mkdir build
-          cd build
-          ../configure --enable-werror
+          cmake -S libbacktrace -B build/libbacktrace -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build/libbacktrace
+          ctest --test-dir build/libbacktrace --output-on-failure --no-tests=error -j4
 
-      - name: Build
-        run: make -C build -j4
+  # The other presets (docs/guide/quality.md, "Running the checks
+  # locally"), with GCC 13, the compiler of the reference jobs. "multi",
+  # "shared" and "asan" are configured with warnings as errors first (rule
+  # PRE-6): the presets leave it off for local work, CI does not; the
+  # workflow preset "multi" keeps the cached value. "tidy" needs CMake 3.30
+  # or newer (docs/spec/toolset.md); the runner image's CMake is printed
+  # first. In a pull request "tidy" only
+  # configures and runs clang-tidy on the changed source files and on those
+  # that include a changed header or one generated from a changed file
+  # (.github/scripts/tidy-changed.py, which builds the generated files: a build
+  # file of a program package adds the package's files, one of a tests/
+  # tree that tree's files; one of a workspace or a library, .clang-tidy,
+  # the presets or vcpkg build the whole preset; changed comments in CMake files count for
+  # nothing; rule QA-4). A push to master, the weekly and a
+  # manual run build the whole preset, so what the selection misses
+  # surfaces there.
+  presets:
+    name: Preset ${{ matrix.preset }} (gcc-13)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [multi, shared, asan, tidy]
+    env:
+      CC: gcc-13
+      CXX: g++-13
+    steps:
+      # tidy in a pull request diffs against the base branch: whole history.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ (matrix.preset == 'tidy' && github.event_name == 'pull_request') && '0' || '1' }}
 
-      - name: Test
-        run: make -C build -j4 check XFAIL_TESTS="$XFAIL"
+      # clang-tidy 20 from the Ubuntu archive, as tested in docs/spec/toolset.md; the
+      # preset calls the unversioned name, which the image may not provide.
+      - name: Install clang-tidy
+        if: matrix.preset == 'tidy'
+        run: |
+          .github/scripts/apt-install.sh clang-tidy-20
+          clang-tidy-20 --version
 
-      - name: Show the test logs
-        if: failure()
-        run: cat build/test-suite.log build/config.log
+      - name: Set up vcpkg
+        uses: ./.github/actions/setup-vcpkg
+        with:
+          cache-key: ${{ matrix.preset }}-gcc-13
 
+      - name: Configure, build and test
+        env:
+          PRESET: ${{ matrix.preset }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          cmake --version
+          case "$PRESET" in
+            multi)
+              cmake --preset multi -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+              cmake --workflow --preset multi ;;
+            tidy)
+              cmake --preset tidy -DCMAKE_C_CLANG_TIDY=clang-tidy-20 -DCMAKE_CXX_CLANG_TIDY=clang-tidy-20
+              if [ "$EVENT" = pull_request ]; then
+                python3 .github/scripts/tidy-changed.py --build-dir build/tidy \
+                  --base "$BASE" --head "$HEAD" --clang-tidy clang-tidy-20
+              else
+                cmake --build --preset tidy
+              fi ;;
+            *)
+              cmake --preset "$PRESET" -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+              cmake --build --preset "$PRESET"
+              ctest --preset "$PRESET" ;;
+          esac
+
+      # vcpkg's new packages for later runs, also when the step failed
+      - name: Keep the vcpkg packages
+        if: always() && env.VCPKG_ROOT != ''
+        uses: ./.github/actions/save-vcpkg
+
+  # The layout of the repository, for the jobs that need a matrix: the
+  # nested workspaces (workspaces/<name>/), found by their marker files.
+  discover:
+    name: Discover
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      nested: ${{ steps.discover.outputs.nested }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Discover the layout
+        id: discover
+        run: |
+          cmake -P .github/scripts/discover-layout.cmake
+          nested=$(cmake -D LAYOUT_SELECT=nested -P .github/scripts/discover-layout.cmake)
+          echo "nested=$nested" >> "$GITHUB_OUTPUT"
+
+  # The layout rules (docs/spec/enforcement.md, "Layout checker") on the
+  # repository, then on the fixture trees: each valid tree must pass, each
+  # violation must fail with exactly the rule it is named after. Reads the sources
+  # only, so it runs for every change, like the formatting check.
+  layout:
+    name: Layout
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the layout
+        run: |
+          cmake --version
+          cmake -P .github/scripts/check-layout.cmake
+
+      - name: Check the checker on its fixtures
+        run: cmake -P .github/scripts/check-layout-fixtures.cmake
+
+  # Every platform directory, not only the one "auto" picks: every value of
+  # every package's switch <PKG>_PLATFORM, read from the cache of the preset
+  # "ci", built and tested with that preset, and a value outside them must
+  # stop the configuration (.github/scripts/check-platforms.sh; rules PLAT-2,
+  # PLAT-3). The switches come from the build, never from a list here.
+  platforms:
+    name: Platform switches (gcc-13)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CC: gcc-13
+      CXX: g++-13
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up vcpkg
+        uses: ./.github/actions/setup-vcpkg
+        with:
+          cache-key: platforms-gcc-13
+
+      - name: Build and test every value of every platform switch
+        run: .github/scripts/check-platforms.sh
+
+      # vcpkg's new packages for later runs, also when the step failed
+      - name: Keep the vcpkg packages
+        if: always() && env.VCPKG_ROOT != ''
+        uses: ./.github/actions/save-vcpkg
+
+  # Each package on its own, then its functional tests against the
+  # installation, static and shared (rule TEST-3), in build order and with
+  # the manifest of its workspace (.github/scripts/standalone-build.sh).
+  # Only this build catches a package that includes a sibling's private
+  # headers (rule CODE-9), and, the shared run, a missing export or RPATH
+  # of an installed library. With a prefix per workspace it also catches a
+  # package of a nested workspace that uses a package outside it. Without the presets, the vcpkg
+  # toolchain and the workspace manifest are passed explicitly
+  # (rule DEP-1; docs/guide/vcpkg.md, "Recipes").
+  standalone:
+    name: Standalone against an installation (${{ matrix.libraries }}, gcc-13)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        libraries: [static, shared]
+    env:
+      CC: gcc-13
+      CXX: g++-13
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up vcpkg
+        uses: ./.github/actions/setup-vcpkg
+        with:
+          cache-key: standalone-gcc-13
+
+      - name: Build, test and install every package, test against the installation
+        env:
+          LIBRARIES: ${{ matrix.libraries }}
+        run: .github/scripts/standalone-build.sh "$RUNNER_TEMP/prefix" "$LIBRARIES"
+
+      # vcpkg's new packages for later runs, also when the step failed
+      - name: Keep the vcpkg packages
+        if: always() && env.VCPKG_ROOT != ''
+        uses: ./.github/actions/save-vcpkg
+
+  # Every nested workspace on its own, with its own presets and manifest, as
+  # it builds after moving into a repository of its own: the proof that its
+  # vcpkg.json lists what it needs (rule DEP-1). Skipped when
+  # there is none; the job "Build" accepts that.
+  workspace:
+    name: Workspace ${{ matrix.workspace.name }} standalone (gcc-13)
+    needs: [changes, discover]
+    if: needs.changes.outputs.code == 'true' && needs.discover.outputs.nested != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace: ${{ fromJSON(needs.discover.outputs.nested) }}
+    env:
+      CC: gcc-13
+      CXX: g++-13
+      WORKSPACE: ${{ matrix.workspace.path }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up vcpkg
+        uses: ./.github/actions/setup-vcpkg
+        with:
+          cache-key: workspace-gcc-13
+
+      - name: Configure, build and test with the workspace's presets
+        working-directory: ${{ matrix.workspace.path }}
+        run: cmake --workflow --preset ci
+
+      # vcpkg's new packages for later runs, also when the step failed
+      - name: Keep the vcpkg packages
+        if: always() && env.VCPKG_ROOT != ''
+        uses: ./.github/actions/save-vcpkg
+
+  # The workspace is built twice from copies of the source at different
+  # paths; both builds must give the same bytes. This guards the preset
+  # "ci"'s -ffile-prefix-map and -Wdate-time (rule QA-2): a
+  # build that embeds its path or time fails here. With debug information
+  # (RelWithDebInfo), which records the source and build paths, and with the
+  # preset's build directory below the sources, which the map covers. The
+  # copies come from the source archive of the release, submodules included
+  # (docs/guide/releasing.md).
+  reproducible:
+    name: Reproducible (${{ matrix.compiler.name }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler:
+          - { name: gcc-13, cc: gcc-13, cxx: g++-13 }
+          - { name: clang-20, cc: clang-20, cxx: clang++-20, packages: clang-20 clang-tools-20 }
+    env:
+      CC: ${{ matrix.compiler.cc }}
+      CXX: ${{ matrix.compiler.cxx }}
+      PACKAGES: ${{ matrix.compiler.packages }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the compiler
+        if: matrix.compiler.packages
+        run: command -v "$CXX" && command -v "clang-scan-deps-${CC#clang-}" || .github/scripts/apt-install.sh $PACKAGES
+
+      - name: Set up vcpkg
+        uses: ./.github/actions/setup-vcpkg
+        with:
+          cache-key: reproducible-${{ matrix.compiler.name }}
+
+      - name: Build twice at different paths and compare
+        run: |
+          .github/scripts/source-archive.sh src "$RUNNER_TEMP/src.tar.gz"
+          for dir in "$RUNNER_TEMP/a" "$RUNNER_TEMP/b/other/place"; do
+            mkdir -p "$dir"
+            tar -xzf "$RUNNER_TEMP/src.tar.gz" -C "$dir"
+            (cd "$dir/src" \
+              && cmake --preset ci -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF \
+              && cmake --build --preset ci)
+          done
+          # Every package's library or program (layout discovery): a
+          # library lib<name> builds lib<name>.a, a program its own name.
+          layout=$(cmake -P .github/scripts/discover-layout.cmake)
+          mapfile -t files < <(jq -r '.packages[]
+            | if .kind == "library" then "\(.path)/\(.name).a" else "\(.path)/\(.name)" end' <<<"$layout")
+          test "${#files[@]}" -gt 0
+          for file in "${files[@]}"; do
+            sha256sum "$RUNNER_TEMP/a/src/build/ci/$file" \
+              "$RUNNER_TEMP/b/other/place/src/build/ci/$file" | tee hashes.txt
+            test "$(cut -d' ' -f1 hashes.txt | sort -u | wc -l)" -eq 1
+          done
+
+      # vcpkg's new packages for later runs, also when the step failed
+      - name: Keep the vcpkg packages
+        if: always() && env.VCPKG_ROOT != ''
+        uses: ./.github/actions/save-vcpkg
+
+  # Formatting (.clang-format), spelling (.codespellrc), copyright and
+  # license of every file (REUSE.toml, rule LIC-1) and the gitlinks of
+  # the submodules (rule DEP-13). Reads the sources only, no
+  # build needed.
+  style:
+    name: Format, spelling and submodules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # clang-format 20 from the Ubuntu archive; every version from 19 on
+      # gives the same output (docs/spec/toolset.md).
+      - name: Install clang-format
+        run: .github/scripts/apt-install.sh clang-format-20
+
+      - name: Check the formatting
+        run: |
+          clang-format-20 --version
+          git ls-files -z '*.hpp' '*.cpp' '*.cppm' '*.h' '*.c' | xargs -0 -r clang-format-20 --dry-run --Werror
+
+      # In a virtual environment: the runner's Python is externally managed
+      # (PEP 668). Hash-pinned, see .github/requirements.txt.
+      - name: Install codespell and reuse
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --require-hashes -r .github/requirements.txt
+
+      - name: Check the spelling
+        run: |
+          "$RUNNER_TEMP/venv/bin/codespell" --version
+          "$RUNNER_TEMP/venv/bin/codespell"
+
+      - name: Check the copyright and license of every file
+        run: |
+          "$RUNNER_TEMP/venv/bin/reuse" --version
+          "$RUNNER_TEMP/venv/bin/reuse" lint
+
+      # A repository committed into the work tree without .gitmodules entry
+      # is no submodule: clones leave it empty without an error.
+      - name: Check the gitlinks
+        run: .github/scripts/check-gitlinks.sh
+
+      # The scripts' own regression tests: the incremental clang-tidy
+      # selection, the test-evidence check, the SBOM and the dependency
+      # scan (with a stub for the OSV API).
+      - name: Test the scripts
+        run: |
+          python3 .github/scripts/test-tidy-changed.py
+          python3 .github/scripts/test-reports.py
+
+  # SBOM of what ships, scanned against OSV (rule QA-9; docs/guide/vcpkg.md,
+  # "Vulnerability scan"). Deliberately not part of the required check
+  # "Build": a newly published advisory must be visible at once, but it must
+  # not block unrelated pull requests. vcpkg installs the manifest without
+  # test-only features, so the SBOM holds exactly the shipped ports.
+  dependency-scan:
+    name: Dependency vulnerability scan
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Same compiler and cache as the job "Linux (gcc-13)".
+      CC: gcc-13
+      CXX: g++-13
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up vcpkg
+        uses: ./.github/actions/setup-vcpkg
+        with:
+          cache-key: gcc-13
+
+      # A test-only feature (e.g. "tests") would be left out here.
+      - name: Install the shipped dependencies
+        run: '"$VCPKG_ROOT/vcpkg" install --triplet x64-linux --x-install-root=build/sbom/vcpkg_installed'
+
+      # vcpkg's new packages for later runs, also when the step failed
+      - name: Keep the vcpkg packages
+        if: always() && env.VCPKG_ROOT != ''
+        uses: ./.github/actions/save-vcpkg
+
+      - name: Generate the SPDX SBOM
+        run: python3 .github/scripts/vcpkg-sbom.py build/sbom/vcpkg_installed/x64-linux build/sbom/libbacktrace.spdx.json
+
+      # Fails the job when a dependency is affected by a known advisory.
+      # Exceptions go into osv-scanner.toml with reason and expiry date, see
+      # the script.
+      - name: Scan the SBOM against the OSV database
+        run: python3 .github/scripts/osv-scan.py build/sbom/libbacktrace.spdx.json
+
+      # Kept regardless of the scan result, so a red run leaves behind the
+      # exact dependency set it judged.
+      - name: Upload SBOM
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-spdx
+          path: build/sbom/libbacktrace.spdx.json
+          if-no-files-found: error
+
+  # The rationale blocks of the tests feed the test-evidence page of the docs
+  # site (docs/spec/testing.md, TEST-7); a missing or malformed one fails here,
+  # before it can reach the page. Reads the sources only, no build needed,
+  # so it runs for every change: the job "Changes" counts its script,
+  # generate-test-catalog.py, as documentation.
+  test-rationale:
+    name: Test rationale
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the rationale blocks
+        run: python3 .github/scripts/generate-test-catalog.py --check
+
+  # The required status check for "master": succeeds only if every job above
+  # succeeded (a skipped or canceled one fails it too). For a pull request
+  # that changes only documentation, the jobs that "changes" leaves out count
+  # as passed when skipped; the discovery, the layout check, the formatting
+  # and spelling check and the rationale check must still pass. "workspace"
+  # also counts as passed when skipped because there is no nested workspace.
   build:
     name: Build
     if: always()
-    needs: [linux, macos, windows]
+    needs:
+      - changes
+      - discover
+      - layout
+      - linux
+      - variants
+      - macos
+      - windows
+      - presets
+      - platforms
+      - standalone
+      - workspace
+      - reproducible
+      - style
+      - test-rationale
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -190,12 +723,16 @@ jobs:
       - name: Check results
         env:
           NEEDS: ${{ toJSON(needs) }}
+          CODE: ${{ needs.changes.outputs.code }}
+          NESTED: ${{ needs.discover.outputs.nested }}
           GH_TOKEN: ${{ github.token }}
           JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100
         run: |
+          echo "code changed: ${CODE:-unknown}"
+          echo "nested workspaces: ${NESTED:-unknown}"
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
 
-          # "cancelled" is also the result of a job that exceeds its time
+          # "canceled" is also the result of a job that exceeds its time
           # limit, for example because a test hangs. Only a job that never got
           # a runner has the runner ID 0.
           if jq -e '.macos.result == "cancelled"' <<<"$NEEDS" >/dev/null; then
@@ -213,4 +750,11 @@ jobs:
             fi
           fi
 
-          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null
+          jq -e --arg code "$CODE" --arg nested "$NESTED" 'to_entries
+            | all(.[]; .value.result == "success"
+                or ($code == "false" and .value.result == "skipped"
+                    and .key != "changes" and .key != "discover"
+                    and .key != "layout" and .key != "style"
+                    and .key != "test-rationale")
+                or (.key == "workspace" and $nested == "[]"
+                    and .value.result == "skipped"))' <<<"$NEEDS" >/dev/null

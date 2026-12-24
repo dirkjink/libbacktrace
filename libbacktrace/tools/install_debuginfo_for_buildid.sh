@@ -37,30 +37,26 @@
 
 set -e
 
-sed=@SED@
-awk=@AWK@
-grep=@GREP@
-objcopy=@OBJCOPY@
-readelf=@READELF@
-mkdir_p="@MKDIR_P@"
+objcopy=${OBJCOPY:-objcopy}
+readelf=${READELF:-readelf}
 
 build_id_dir="$1"
 src="$2"
 
-buildid=$(LANG=C $readelf -n $src \
-	      | $grep "Build ID" \
-	      | $awk '{print $3}')
+buildid=$(LC_ALL=C "$readelf" -n "$src" \
+	      | grep "Build ID" \
+	      | awk '{print $3}')
 
 prefix=$(echo $buildid \
-	     | $sed 's/^\(.\{2\}\).*/\1/')
+	     | sed 's/^\(.\{2\}\).*/\1/')
 
 remainder=$(echo $buildid \
-		| $sed 's/^.\{2\}//')
+		| sed 's/^.\{2\}//')
 
 dir=$build_id_dir/$prefix
 dst=$dir/$remainder.debug
 
-$mkdir_p $dir
+mkdir -p "$dir"
 
-$objcopy --only-keep-debug $src $dst.$$
-mv -f $dst.$$ $dst
+"$objcopy" --only-keep-debug "$src" "$dst.$$"
+mv -f "$dst.$$" "$dst"

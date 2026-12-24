@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# A package in C: the C style of pointers (rule CODE-12), and the package's
+# own headers for the include order of rule CODE-10 (rule CODE-38): the list
+# of the workspace root's .clang-format, with <libbacktrace/...> as the group
+# after the file's own header.
+BasedOnStyle: InheritParentConfig
+PointerAlignment: Right
+IncludeCategories:
+  - Regex: '^<libbacktrace/'
+    Priority: 1
+  - Regex: '^<[a-z0-9_]+>$'
+    Priority: 3
+  - Regex: '^<[^/]+\.h>$|^<(sys|arpa|net|netinet|linux)/'
+    Priority: 4
+  - Regex: '.*'
+    Priority: 2

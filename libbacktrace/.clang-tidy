@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# A package in C: the workspace's checks with the C names of rule CODE-20.
+# readability-implicit-bool-conversion is off: in C, a comparison and "!"
+# give an int, so with the bool of C23 it reports every condition that is
+# returned or stored as bool (docs/guide/code.md, "C names").
+InheritParentConfig: true
+Checks: "-readability-implicit-bool-conversion"
+CheckOptions:
+  readability-identifier-naming.StructCase: lower_case
+  readability-identifier-naming.UnionCase: lower_case
+  readability-identifier-naming.EnumCase: lower_case
+  readability-identifier-naming.TypedefCase: lower_case
+  readability-identifier-naming.EnumConstantCase: UPPER_CASE

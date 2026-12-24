@@ -758,6 +758,13 @@ test_files (void)
   set (&file, SECTION + 16, 1, 4);
   set (&file, SECTION + 20, 0x40, 4);
   expect_error ("offset of the section name", &file, TEXT, 1, "DWARF");
+
+  pecoff_file (&file);
+  memcpy (file.data + SECTION, "/20\0\0\0\0", 8);
+  set (&file, SECTION + 16, 16, 4);
+  set (&file, SECTION + 20, 0, 4);
+  expect_error ("debug section at the start of the file", &file, TEXT, 1,
+		"debug section out of range");
 }
 
 #endif /* defined (TEST_PECOFF) && defined (TEST_FILES) */

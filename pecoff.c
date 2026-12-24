@@ -852,6 +852,13 @@ coff_add (struct backtrace_state *state, int descriptor,
 	      sections[j].offset = s->pointer_to_raw_data;
 	      sections[j].size = s->virtual_size <= s->size_of_raw_data ?
 		s->virtual_size : s->size_of_raw_data;
+	      if (sections[j].size != 0
+		  && !libbacktrace_is_file_range (s->pointer_to_raw_data,
+						  sections[j].size))
+		{
+		  error_callback (data, "COFF debug section out of range", 0);
+		  goto fail;
+		}
 	      break;
 	    }
 	}

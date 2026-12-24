@@ -80,3 +80,14 @@ Ubuntu 24.04 (GCC 13.3, x86-64). Other platforms have not been tested.
 | [Issue #163](https://github.com/ianlancetaylor/libbacktrace/issues/163) | Keep local data symbols in the minidebug tests | `b9226e825b4c7ba7ab44e69cc1d9a412feff69db` | open upstream |
 | [Issue #134](https://github.com/ianlancetaylor/libbacktrace/issues/134) | Pass `--sysroot` through when linking | `8c35e3c5e0cd8d766772b65926a4fa9b4ab8d51c` | open upstream |
 | [Issue #172](https://github.com/ianlancetaylor/libbacktrace/issues/172) | Fix `make check` on MSYS2 (patch by Bruno Haible from the issue) | `932a79de44559a51a3bc98d60fc5627242580481` | open upstream |
+| [Issue #72](https://github.com/ianlancetaylor/libbacktrace/issues/72), [#91](https://github.com/ianlancetaylor/libbacktrace/issues/91) | Make relative directories in the line table absolute (with test) | `b31b7732847f8de7dca494163c1363381c661e7f` | open upstream |
+| [Issue #60](https://github.com/ianlancetaylor/libbacktrace/issues/60) | Count inlined functions when skipping frames (with test) | `32d0ce7ccb680f1e247ca0fff42e0685587d6ad9` | open upstream |
+
+### Changes in behavior
+
+Two fixes change results that callers can see:
+
+- **#72/#91:** file names that were reported relative to the compilation directory are now absolute. They stay relative
+  if the compilation directory itself is relative, for example because of `-ffile-prefix-map`.
+- **#60:** the `skip` argument of `backtrace_full` and `backtrace_print` now counts inlined functions as separate frames.
+  Callers that adjusted `skip` to work around the old behavior must undo that. `backtrace_simple` is unchanged.

@@ -1,34 +1,9 @@
-/* ztest.c -- Test for libbacktrace zstd code.
-   Copyright (C) 2022-2026 Free Software Foundation, Inc.
-   Written by Ian Lance Taylor, Google.
+// SPDX-FileCopyrightText: 2022-2026 Free Software Foundation, Inc.
+// SPDX-FileContributor: Ian Lance Taylor, Google
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
+// Test for libbacktrace zstd code.
 
 #include <libbacktrace/private/config.h>
 
@@ -64,7 +39,7 @@ static int xclock_gettime(xclockid_t id ATTRIBUTE_UNUSED,
 #  undef CLOCK_REALTIME
 #  define CLOCK_REALTIME 0
 
-#endif /* !defined(HAVE_CLOCK_GETTIME) */
+#endif  // !defined(HAVE_CLOCK_GETTIME)
 
 #ifdef CLOCK_PROCESS_CPUTIME_ID
 #  define ZSTD_CLOCK_GETTIME_ARG CLOCK_PROCESS_CPUTIME_ID
@@ -72,7 +47,7 @@ static int xclock_gettime(xclockid_t id ATTRIBUTE_UNUSED,
 #  define ZSTD_CLOCK_GETTIME_ARG CLOCK_REALTIME
 #endif
 
-/* Some tests for the local zstd inflation code.  */
+// Some tests for the local zstd inflation code.
 
 struct zstd_test {
   const char *name;
@@ -82,7 +57,7 @@ struct zstd_test {
   size_t compressed_len;
 };
 
-/* Error callback.  */
+// Error callback.
 
 static void error_callback_compress(void *vdata ATTRIBUTE_UNUSED,
                                     const char *msg, int errnum) {
@@ -182,8 +157,8 @@ static const struct zstd_test tests[] = {
         "hello, world\n",
         0,
         ("\x28\xb5\x2f\xfd"
-         "\x04" /* no Single_Segment_flag; Frame_Content_Size_flag = 0 */
-         "\x00" /* Window_Descriptor */
+         "\x04"  // no Single_Segment_flag; Frame_Content_Size_flag = 0
+         "\x00"  // Window_Descriptor
          "\x69\x00\x00"
          "\x68\x65\x6c\x6c\x6f\x2c\x20\x77\x6f\x72\x6c\x64\x0a"
          "\x4c\x1f\xf9\xf1"),
@@ -194,9 +169,9 @@ static const struct zstd_test tests[] = {
         "hello, world\n",
         0,
         ("\x28\xb5\x2f\xfd"
-         "\x84" /* no Single_Segment_flag; Frame_Content_Size_flag = 2 */
-         "\x00" /* Window_Descriptor */
-         "\x0d\x00\x00\x00" /* Frame_Content_Size */
+         "\x84"  // no Single_Segment_flag; Frame_Content_Size_flag = 2
+         "\x00"  // Window_Descriptor
+         "\x0d\x00\x00\x00"  // Frame_Content_Size
          "\x69\x00\x00"
          "\x68\x65\x6c\x6c\x6f\x2c\x20\x77\x6f\x72\x6c\x64\x0a"
          "\x4c\x1f\xf9\xf1"),
@@ -207,22 +182,22 @@ static const struct zstd_test tests[] = {
         "AAAA",
         0,
         ("\x28\xb5\x2f\xfd"
-         "\x20"         /* Single_Segment_flag; Frame_Content_Size_flag = 0 */
-         "\x04"         /* Frame_Content_Size */
-         "\x45\x00\x00" /* Last_Block, Compressed_Block, size 8 */
-         "\x08"         /* Raw_Literals_Block, Regenerated_Size 1 */
+         "\x20"          // Single_Segment_flag; Frame_Content_Size_flag = 0
+         "\x04"          // Frame_Content_Size
+         "\x45\x00\x00"  // Last_Block, Compressed_Block, size 8
+         "\x08"          // Raw_Literals_Block, Regenerated_Size 1
          "A"
-         "\x01"   /* Number_of_Sequences */
-         "\x54"   /* RLE literals length, offset, and match length tables */
-         "\x01"   /* literal length code: 1 */
-         "\x00"   /* offset code: repeat offset 1 */
-         "\x00"   /* match length code: 3 */
-         "\x80"), /* bitstream end marker */
+         "\x01"    // Number_of_Sequences
+         "\x54"    // RLE literals length, offset, and match length tables
+         "\x01"    // literal length code: 1
+         "\x00"    // offset code: repeat offset 1
+         "\x00"    // match length code: 3
+         "\x80"),  // bitstream end marker
         17,
     },
 };
 
-/* Test the hand coded samples.  */
+// Test the hand coded samples.
 
 static void test_samples(struct backtrace_state *state) {
   size_t i;
@@ -274,8 +249,8 @@ static void test_samples(struct backtrace_state *state) {
 
 #ifdef HAVE_ZSTD
 
-/* Given a set of TRIALS timings, discard the lowest and highest
-   values and return the mean average of the rest.  */
+// Given a set of TRIALS timings, discard the lowest and highest
+// values and return the mean average of the rest.
 
 static size_t average_time(const size_t *times, size_t trials) {
   size_t imax;
@@ -311,7 +286,7 @@ static size_t average_time(const size_t *times, size_t trials) {
 
 #endif
 
-/* Test a larger text, if available.  */
+// Test a larger text, if available.
 
 static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
 #ifdef HAVE_ZSTD
@@ -382,13 +357,13 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   }
 
   if (orig_buf == NULL) {
-    /* We couldn't find an input file.  */
+    // We couldn't find an input file.
     printf("UNSUPPORTED: zstd large\n");
     return;
   }
 
-  /* Split the input into 100K chunks. This is to approximate the fact that lld
-     splits the input into 1M shards. */
+  // Split the input into 100K chunks. This is to approximate the fact that lld
+  // splits the input into 1M shards.
 
   compressed_size = 0;
   compressed_buf = NULL;
@@ -498,7 +473,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
     ztimes[i] = ztime;
   }
 
-  /* Toss the highest and lowest times and average the rest.  */
+  // Toss the highest and lowest times and average the rest.
   ctime = average_time(ctimes, trials);
   ztime = average_time(ztimes, trials);
 
@@ -522,14 +497,19 @@ fail:
     free(uncompressed_buf);
   }
 
-#else /* !HAVE_ZSTD */
+#else  // !HAVE_ZSTD
 
   printf("UNSUPPORTED: zstd large\n");
 
-#endif /* !HAVE_ZSTD */
+#endif  // !HAVE_ZSTD
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
+  // What is tested: the zstd decompressor of elf.c on small samples and
+  //   on a book that libzstd compresses, where libzstd is installed.
+  // Success criteria: the decompressed bytes are the original ones.
+  // Why it matters: debug sections may be compressed with zstd; the
+  //   library must not depend on libzstd to read them.
   struct backtrace_state *state;
 
   state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,

@@ -1,33 +1,8 @@
-/* edtest.c -- Test for libbacktrace storage allocation stress handling
-   Copyright (C) 2017-2026 Free Software Foundation, Inc.
+// SPDX-FileCopyrightText: 2017-2026 Free Software Foundation, Inc.
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
+// Test for libbacktrace storage allocation stress handling.
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
@@ -42,13 +17,14 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <sys/types.h>
 
 static int test1(void)
-    __attribute__((noinline, noclone, optnone, unused)) ATTRIBUTE_NOIPA;
+    __attribute__((noinline, noclone,
+                   unused)) ATTRIBUTE_OPTNONE ATTRIBUTE_NOIPA;
 extern int f2(int) ATTRIBUTE_NOIPA;
 extern int f3(int, int) ATTRIBUTE_NOIPA;
 
 static int test1(void) {
-  /* Returning a value here and elsewhere avoids a tailcall which
-     would mess up the backtrace.  */
+  // Returning a value here and elsewhere avoids a tailcall which
+  // would mess up the backtrace.
   return f2(__LINE__) + 1;
 }
 
@@ -92,6 +68,12 @@ int f3(int f1line, int f2line) {
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
+  // What is tested: a backtrace through a source file in another
+  //   directory while the allocator is locked.
+  // Success criteria: each frame has the right file, line and function,
+  //   although no freed memory can be used again.
+  // Why it matters: in a program with several threads the lock is often
+  //   taken; the library then allocates new memory each time.
   state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
                                  error_callback_create, NULL);
 

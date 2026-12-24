@@ -1,34 +1,9 @@
-/* elf.c -- Get debug data from a Mach-O file for backtraces.
-   Copyright (C) 2020-2026 Free Software Foundation, Inc.
-   Written by Ian Lance Taylor, Google.
+// SPDX-FileCopyrightText: 2020-2026 Free Software Foundation, Inc.
+// SPDX-FileContributor: Ian Lance Taylor, Google
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
+// Get debug data from a Mach-O file for backtraces.
 
 #include <libbacktrace/private/config.h>
 
@@ -43,40 +18,41 @@ POSSIBILITY OF SUCH DAMAGE.  */
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/internal.h>
+#include <libbacktrace/private/platform_config.h>
 
-/* Mach-O file header for a 32-bit executable.  */
+// Mach-O file header for a 32-bit executable.
 
 struct macho_header_32 {
-  uint32_t magic;      /* Magic number (MACH_O_MAGIC_32) */
-  uint32_t cputype;    /* CPU type */
-  uint32_t cpusubtype; /* CPU subtype */
-  uint32_t filetype;   /* Type of file (object, executable) */
-  uint32_t ncmds;      /* Number of load commands */
-  uint32_t sizeofcmds; /* Total size of load commands */
-  uint32_t flags;      /* Flags for special features */
+  uint32_t magic;       // Magic number (MACH_O_MAGIC_32)
+  uint32_t cputype;     // CPU type
+  uint32_t cpusubtype;  // CPU subtype
+  uint32_t filetype;    // Type of file (object, executable)
+  uint32_t ncmds;       // Number of load commands
+  uint32_t sizeofcmds;  // Total size of load commands
+  uint32_t flags;       // Flags for special features
 };
 
-/* Mach-O file header for a 64-bit executable.  */
+// Mach-O file header for a 64-bit executable.
 
 struct macho_header_64 {
-  uint32_t magic;      /* Magic number (MACH_O_MAGIC_64) */
-  uint32_t cputype;    /* CPU type */
-  uint32_t cpusubtype; /* CPU subtype */
-  uint32_t filetype;   /* Type of file (object, executable) */
-  uint32_t ncmds;      /* Number of load commands */
-  uint32_t sizeofcmds; /* Total size of load commands */
-  uint32_t flags;      /* Flags for special features */
-  uint32_t reserved;   /* Reserved */
+  uint32_t magic;       // Magic number (MACH_O_MAGIC_64)
+  uint32_t cputype;     // CPU type
+  uint32_t cpusubtype;  // CPU subtype
+  uint32_t filetype;    // Type of file (object, executable)
+  uint32_t ncmds;       // Number of load commands
+  uint32_t sizeofcmds;  // Total size of load commands
+  uint32_t flags;       // Flags for special features
+  uint32_t reserved;    // Reserved
 };
 
-/* Mach-O file header for a fat executable.  */
+// Mach-O file header for a fat executable.
 
 struct macho_header_fat {
-  uint32_t magic;     /* Magic number (MACH_O_MH_(MAGIC|CIGAM)_FAT(_64)?) */
-  uint32_t nfat_arch; /* Number of components */
+  uint32_t magic;      // Magic number (MACH_O_MH_(MAGIC|CIGAM)_FAT(_64)?)
+  uint32_t nfat_arch;  // Number of components
 };
 
-/* Values for the header magic field.  */
+// Values for the header magic field.
 
 #define MACH_O_MH_MAGIC_32 0xfeedface
 #define MACH_O_MH_MAGIC_64 0xfeedfacf
@@ -85,39 +61,39 @@ struct macho_header_fat {
 #define MACH_O_MH_MAGIC_FAT_64 0xcafebabf
 #define MACH_O_MH_CIGAM_FAT_64 0xbfbafeca
 
-/* Value for the header filetype field.  */
+// Value for the header filetype field.
 
 #define MACH_O_MH_EXECUTE 0x02
 #define MACH_O_MH_DYLIB 0x06
 #define MACH_O_MH_DSYM 0x0a
 
-/* A component of a fat file.  A fat file starts with a
-   macho_header_fat followed by nfat_arch instances of this
-   struct.  */
+// A component of a fat file.  A fat file starts with a
+// macho_header_fat followed by nfat_arch instances of this
+// struct.
 
 struct macho_fat_arch {
-  uint32_t cputype;    /* CPU type */
-  uint32_t cpusubtype; /* CPU subtype */
-  uint32_t offset;     /* File offset of this entry */
-  uint32_t size;       /* Size of this entry */
-  uint32_t align;      /* Alignment of this entry */
+  uint32_t cputype;     // CPU type
+  uint32_t cpusubtype;  // CPU subtype
+  uint32_t offset;      // File offset of this entry
+  uint32_t size;        // Size of this entry
+  uint32_t align;       // Alignment of this entry
 };
 
-/* A component of a 64-bit fat file.  This is used if the magic field
-   is MAGIC_FAT_64.  This is only used when some file size or file
-   offset is too large to represent in the 32-bit format.  */
+// A component of a 64-bit fat file.  This is used if the magic field
+// is MAGIC_FAT_64.  This is only used when some file size or file
+// offset is too large to represent in the 32-bit format.
 
 struct macho_fat_arch_64 {
-  uint32_t cputype;    /* CPU type */
-  uint32_t cpusubtype; /* CPU subtype */
-  uint64_t offset;     /* File offset of this entry */
-  uint64_t size;       /* Size of this entry */
-  uint32_t align;      /* Alignment of this entry */
-  uint32_t reserved;   /* Reserved */
+  uint32_t cputype;     // CPU type
+  uint32_t cpusubtype;  // CPU subtype
+  uint64_t offset;      // File offset of this entry
+  uint64_t size;        // Size of this entry
+  uint32_t align;       // Alignment of this entry
+  uint32_t reserved;    // Reserved
 };
 
-/* Values for the fat_arch cputype field (and the header cputype
-   field).  */
+// Values for the fat_arch cputype field (and the header cputype
+// field).
 
 #define MACH_O_CPU_ARCH_ABI64 0x01000000
 
@@ -129,171 +105,171 @@ struct macho_fat_arch_64 {
 #define MACH_O_CPU_TYPE_ARM64 (MACH_O_CPU_TYPE_ARM | MACH_O_CPU_ARCH_ABI64)
 #define MACH_O_CPU_TYPE_PPC64 (MACH_O_CPU_TYPE_PPC | MACH_O_CPU_ARCH_ABI64)
 
-/* The header of a load command.  */
+// The header of a load command.
 
 struct macho_load_command {
-  uint32_t cmd;     /* The type of load command */
-  uint32_t cmdsize; /* Size in bytes of the entire command */
+  uint32_t cmd;      // The type of load command
+  uint32_t cmdsize;  // Size in bytes of the entire command
 };
 
-/* Values for the load_command cmd field.  */
+// Values for the load_command cmd field.
 
 #define MACH_O_LC_SEGMENT 0x01
 #define MACH_O_LC_SYMTAB 0x02
 #define MACH_O_LC_SEGMENT_64 0x19
 #define MACH_O_LC_UUID 0x1b
 
-/* The length of a section of segment name.  */
+// The length of a section of segment name.
 
 #define MACH_O_NAMELEN (16)
 
-/* LC_SEGMENT load command.  */
+// LC_SEGMENT load command.
 
 struct macho_segment_command {
-  uint32_t cmd;                 /* The type of load command (LC_SEGMENT) */
-  uint32_t cmdsize;             /* Size in bytes of the entire command */
-  char segname[MACH_O_NAMELEN]; /* Segment name */
-  uint32_t vmaddr;              /* Virtual memory address */
-  uint32_t vmsize;              /* Virtual memory size */
-  uint32_t fileoff;             /* Offset of data to be mapped */
-  uint32_t filesize;            /* Size of data in file */
-  uint32_t maxprot;             /* Maximum permitted virtual protection */
-  uint32_t initprot;            /* Initial virtual memory protection */
-  uint32_t nsects;              /* Number of sections in this segment */
-  uint32_t flags;               /* Flags */
+  uint32_t cmd;                  // The type of load command (LC_SEGMENT)
+  uint32_t cmdsize;              // Size in bytes of the entire command
+  char segname[MACH_O_NAMELEN];  // Segment name
+  uint32_t vmaddr;               // Virtual memory address
+  uint32_t vmsize;               // Virtual memory size
+  uint32_t fileoff;              // Offset of data to be mapped
+  uint32_t filesize;             // Size of data in file
+  uint32_t maxprot;              // Maximum permitted virtual protection
+  uint32_t initprot;             // Initial virtual memory protection
+  uint32_t nsects;               // Number of sections in this segment
+  uint32_t flags;                // Flags
 };
 
-/* LC_SEGMENT_64 load command.  */
+// LC_SEGMENT_64 load command.
 
 struct macho_segment_64_command {
-  uint32_t cmd;                 /* The type of load command (LC_SEGMENT) */
-  uint32_t cmdsize;             /* Size in bytes of the entire command */
-  char segname[MACH_O_NAMELEN]; /* Segment name */
-  uint64_t vmaddr;              /* Virtual memory address */
-  uint64_t vmsize;              /* Virtual memory size */
-  uint64_t fileoff;             /* Offset of data to be mapped */
-  uint64_t filesize;            /* Size of data in file */
-  uint32_t maxprot;             /* Maximum permitted virtual protection */
-  uint32_t initprot;            /* Initial virtual memory protection */
-  uint32_t nsects;              /* Number of sections in this segment */
-  uint32_t flags;               /* Flags */
+  uint32_t cmd;                  // The type of load command (LC_SEGMENT)
+  uint32_t cmdsize;              // Size in bytes of the entire command
+  char segname[MACH_O_NAMELEN];  // Segment name
+  uint64_t vmaddr;               // Virtual memory address
+  uint64_t vmsize;               // Virtual memory size
+  uint64_t fileoff;              // Offset of data to be mapped
+  uint64_t filesize;             // Size of data in file
+  uint32_t maxprot;              // Maximum permitted virtual protection
+  uint32_t initprot;             // Initial virtual memory protection
+  uint32_t nsects;               // Number of sections in this segment
+  uint32_t flags;                // Flags
 };
 
-/* LC_SYMTAB load command.  */
+// LC_SYMTAB load command.
 
 struct macho_symtab_command {
-  uint32_t cmd;     /* The type of load command (LC_SEGMENT) */
-  uint32_t cmdsize; /* Size in bytes of the entire command */
-  uint32_t symoff;  /* File offset of symbol table */
-  uint32_t nsyms;   /* Number of symbols */
-  uint32_t stroff;  /* File offset of string table */
-  uint32_t strsize; /* String table size */
+  uint32_t cmd;      // The type of load command (LC_SEGMENT)
+  uint32_t cmdsize;  // Size in bytes of the entire command
+  uint32_t symoff;   // File offset of symbol table
+  uint32_t nsyms;    // Number of symbols
+  uint32_t stroff;   // File offset of string table
+  uint32_t strsize;  // String table size
 };
 
-/* The length of a Mach-O uuid.  */
+// The length of a Mach-O uuid.
 
 #define MACH_O_UUID_LEN (16)
 
-/* LC_UUID load command.  */
+// LC_UUID load command.
 
 struct macho_uuid_command {
-  uint32_t cmd;                        /* Type of load command (LC_UUID) */
-  uint32_t cmdsize;                    /* Size in bytes of command */
-  unsigned char uuid[MACH_O_UUID_LEN]; /* UUID */
+  uint32_t cmd;                         // Type of load command (LC_UUID)
+  uint32_t cmdsize;                     // Size in bytes of command
+  unsigned char uuid[MACH_O_UUID_LEN];  // UUID
 };
 
-/* 32-bit section header within a LC_SEGMENT segment.  */
+// 32-bit section header within a LC_SEGMENT segment.
 
 struct macho_section {
-  char sectname[MACH_O_NAMELEN]; /* Section name */
-  char segment[MACH_O_NAMELEN];  /* Segment of this section */
-  uint32_t addr;                 /* Address in memory */
-  uint32_t size;                 /* Section size */
-  uint32_t offset;               /* File offset */
-  uint32_t align;                /* Log2 of section alignment */
-  uint32_t reloff;               /* File offset of relocations */
-  uint32_t nreloc;               /* Number of relocs for this section */
-  uint32_t flags;                /* Flags */
+  char sectname[MACH_O_NAMELEN];  // Section name
+  char segment[MACH_O_NAMELEN];   // Segment of this section
+  uint32_t addr;                  // Address in memory
+  uint32_t size;                  // Section size
+  uint32_t offset;                // File offset
+  uint32_t align;                 // Log2 of section alignment
+  uint32_t reloff;                // File offset of relocations
+  uint32_t nreloc;                // Number of relocs for this section
+  uint32_t flags;                 // Flags
   uint32_t reserved1;
   uint32_t reserved2;
 };
 
-/* 64-bit section header within a LC_SEGMENT_64 segment.   */
+// 64-bit section header within a LC_SEGMENT_64 segment.
 
 struct macho_section_64 {
-  char sectname[MACH_O_NAMELEN]; /* Section name */
-  char segment[MACH_O_NAMELEN];  /* Segment of this section */
-  uint64_t addr;                 /* Address in memory */
-  uint64_t size;                 /* Section size */
-  uint32_t offset;               /* File offset */
-  uint32_t align;                /* Log2 of section alignment */
-  uint32_t reloff;               /* File offset of section relocations */
-  uint32_t nreloc;               /* Number of relocs for this section */
-  uint32_t flags;                /* Flags */
+  char sectname[MACH_O_NAMELEN];  // Section name
+  char segment[MACH_O_NAMELEN];   // Segment of this section
+  uint64_t addr;                  // Address in memory
+  uint64_t size;                  // Section size
+  uint32_t offset;                // File offset
+  uint32_t align;                 // Log2 of section alignment
+  uint32_t reloff;                // File offset of section relocations
+  uint32_t nreloc;                // Number of relocs for this section
+  uint32_t flags;                 // Flags
   uint32_t reserved1;
   uint32_t reserved2;
   uint32_t reserved3;
 };
 
-/* 32-bit symbol data.  */
+// 32-bit symbol data.
 
 struct macho_nlist {
-  uint32_t n_strx;  /* Index of name in string table */
-  uint8_t n_type;   /* Type flag */
-  uint8_t n_sect;   /* Section number */
-  uint16_t n_desc;  /* Stabs description field */
-  uint32_t n_value; /* Value */
+  uint32_t n_strx;   // Index of name in string table
+  uint8_t n_type;    // Type flag
+  uint8_t n_sect;    // Section number
+  uint16_t n_desc;   // Stabs description field
+  uint32_t n_value;  // Value
 };
 
-/* 64-bit symbol data.  */
+// 64-bit symbol data.
 
 struct macho_nlist_64 {
-  uint32_t n_strx;  /* Index of name in string table */
-  uint8_t n_type;   /* Type flag */
-  uint8_t n_sect;   /* Section number */
-  uint16_t n_desc;  /* Stabs description field */
-  uint64_t n_value; /* Value */
+  uint32_t n_strx;   // Index of name in string table
+  uint8_t n_type;    // Type flag
+  uint8_t n_sect;    // Section number
+  uint16_t n_desc;   // Stabs description field
+  uint64_t n_value;  // Value
 };
 
-/* Value found in nlist n_type field.  */
+// Value found in nlist n_type field.
 
-#define MACH_O_N_STAB 0xe0 /* Stabs debugging symbol */
-#define MACH_O_N_TYPE 0x0e /* Mask for type bits */
+#define MACH_O_N_STAB 0xe0  // Stabs debugging symbol
+#define MACH_O_N_TYPE 0x0e  // Mask for type bits
 
-/* Values found after masking with MACH_O_N_TYPE.  */
-#define MACH_O_N_UNDF 0x00 /* Undefined symbol */
-#define MACH_O_N_ABS 0x02  /* Absolute symbol */
-#define MACH_O_N_SECT 0x0e /* Defined in section from n_sect field */
+// Values found after masking with MACH_O_N_TYPE.
+#define MACH_O_N_UNDF 0x00  // Undefined symbol
+#define MACH_O_N_ABS 0x02   // Absolute symbol
+#define MACH_O_N_SECT 0x0e  // Defined in section from n_sect field
 
-/* Information we keep for a Mach-O symbol.  */
+// Information we keep for a Mach-O symbol.
 
 struct macho_symbol {
-  const char *name;  /* Symbol name */
-  uintptr_t address; /* Symbol address */
+  const char *name;   // Symbol name
+  uintptr_t address;  // Symbol address
 };
 
-/* Information to pass to macho_syminfo.  */
+// Information to pass to macho_syminfo.
 
 struct macho_syminfo_data {
-  struct macho_syminfo_data *next; /* Next module */
-  struct macho_symbol *symbols;    /* Symbols sorted by address */
-  size_t count;                    /* Number of symbols */
+  struct macho_syminfo_data *next;  // Next module
+  struct macho_symbol *symbols;     // Symbols sorted by address
+  size_t count;                     // Number of symbols
 };
 
-/* Names of sections, indexed by enum dwarf_section in internal.h.  */
+// Names of sections, indexed by enum dwarf_section in internal.h.
 
 static const char *const dwarf_section_names[DEBUG_MAX] = {
     "__debug_info",     "__debug_line",     "__debug_abbrev",
     "__debug_ranges",   "__debug_str",      "__debug_addr",
     "__debug_str_offs", "__debug_line_str", "__debug_rnglists"};
 
-/* Forward declaration.  */
+// Forward declaration.
 
 static int macho_add(struct backtrace_state *, const char *, int, off_t,
                      const unsigned char *, struct libbacktrace_base_address,
                      int, backtrace_error_callback, void *, fileline *, int *);
 
-/* A dummy callback function used when we can't find any debug info.  */
+// A dummy callback function used when we can't find any debug info.
 
 static int macho_nodebug(struct backtrace_state *state ATTRIBUTE_UNUSED,
                          uintptr_t pc ATTRIBUTE_UNUSED,
@@ -306,8 +282,8 @@ static int macho_nodebug(struct backtrace_state *state ATTRIBUTE_UNUSED,
   return 0;
 }
 
-/* A dummy callback function used when we can't find a symbol
-   table.  */
+// A dummy callback function used when we can't find a symbol
+// table.
 
 static void macho_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
                          uintptr_t addr ATTRIBUTE_UNUSED,
@@ -316,8 +292,8 @@ static void macho_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
   error_callback(data, "no symbol table in Mach-O executable", -1);
 }
 
-/* Add a single DWARF section to DWARF_SECTIONS, if we need the
-   section.  Returns 1 on success, 0 on failure.  */
+// Add a single DWARF section to DWARF_SECTIONS, if we need the
+// section.  Returns 1 on success, 0 on failure.
 
 static int macho_add_dwarf_section(struct backtrace_state *state,
                                    int descriptor, const char *sectname,
@@ -332,9 +308,9 @@ static int macho_add_dwarf_section(struct backtrace_state *state,
         strncmp(sectname, dwarf_section_names[i], MACH_O_NAMELEN) == 0) {
       struct backtrace_view section_view;
 
-      /* FIXME: Perhaps it would be better to try to use a single
-         view to read all the DWARF data, as we try to do for
-         ELF.  */
+      // FIXME: Perhaps it would be better to try to use a single
+      // view to read all the DWARF data, as we try to do for
+      // ELF.
 
       if (!backtrace_get_view(state, descriptor, offset, size, error_callback,
                               data, &section_view)) {
@@ -348,8 +324,8 @@ static int macho_add_dwarf_section(struct backtrace_state *state,
   return 1;
 }
 
-/* Collect DWARF sections from a DWARF segment.  Returns 1 on success,
-   0 on failure.  */
+// Collect DWARF sections from a DWARF segment.  Returns 1 on success,
+// 0 on failure.
 
 static int macho_add_dwarf_segment(struct backtrace_state *state,
                                    int descriptor, off_t offset,
@@ -376,7 +352,7 @@ static int macho_add_dwarf_segment(struct backtrace_state *state,
   secoffset = 0;
   for (i = 0; i < nsects; ++i) {
     if (secoffset + sec_header_size > sizesecs) {
-      error_callback(data, "section overflow withing segment", 0);
+      error_callback(data, "section overflow within segment", 0);
       return 0;
     }
 
@@ -409,7 +385,7 @@ static int macho_add_dwarf_segment(struct backtrace_state *state,
   return 1;
 }
 
-/* Compare struct macho_symbol for qsort.  */
+// Compare struct macho_symbol for qsort.
 
 static int macho_symbol_compare(const void *v1, const void *v2) {
   const struct macho_symbol *m1 = (const struct macho_symbol *)v1;
@@ -424,9 +400,9 @@ static int macho_symbol_compare(const void *v1, const void *v2) {
   }
 }
 
-/* Compare an address against a macho_symbol for bsearch.  We allocate
-   one extra entry in the array so that this can safely look at the
-   next entry.  */
+// Compare an address against a macho_symbol for bsearch.  We allocate
+// one extra entry in the array so that this can safely look at the
+// next entry.
 
 static int macho_symbol_search(const void *vkey, const void *ventry) {
   const uintptr_t *key = (const uintptr_t *)vkey;
@@ -448,8 +424,8 @@ static int macho_symbol_search(const void *vkey, const void *ventry) {
   }
 }
 
-/* Return whether the symbol type field indicates a symbol table entry
-   that we care about: a function or data symbol.  */
+// Return whether the symbol type field indicates a symbol table entry
+// that we care about: a function or data symbol.
 
 static int macho_defined_symbol(uint8_t type) {
   if ((type & MACH_O_N_STAB) != 0) {
@@ -467,7 +443,7 @@ static int macho_defined_symbol(uint8_t type) {
   }
 }
 
-/* Add symbol table information for a Mach-O file.  */
+// Add symbol table information for a Mach-O file.
 
 static int macho_add_symtab(struct backtrace_state *state, int descriptor,
                             struct libbacktrace_base_address base_address,
@@ -531,7 +507,7 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
     }
   }
 
-  /* Add 1 to ndefs to make room for a sentinel.  */
+  // Add 1 to ndefs to make room for a sentinel.
   macho_symbol_size = (ndefs + 1) * sizeof(struct macho_symbol);
   macho_symbols = ((struct macho_symbol *)backtrace_alloc(
       state, macho_symbol_size, error_callback, data));
@@ -590,14 +566,14 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
     goto fail;
   }
 
-  /* We need to keep the string table since it holds the names, but we
-     can release the symbol table.  */
+  // We need to keep the string table since it holds the names, but we
+  // can release the symbol table.
 
   backtrace_release_view(state, &sym_view, error_callback, data);
   sym_view_valid = 0;
   str_view_valid = 0;
 
-  /* Add a trailing sentinel symbol.  */
+  // Add a trailing sentinel symbol.
   macho_symbols[j].name = "";
   macho_symbols[j].address = ~(uintptr_t)0;
 
@@ -653,7 +629,7 @@ fail:
   return 0;
 }
 
-/* Return the symbol name and value for an ADDR.  */
+// Return the symbol name and value for an ADDR.
 
 static void macho_syminfo(
     struct backtrace_state *state, uintptr_t addr,
@@ -712,8 +688,8 @@ static void macho_syminfo(
   }
 }
 
-/* Look through a fat file to find the relevant executable.  Returns 1
-   on success, 0 on failure (in both cases descriptor is closed).  */
+// Look through a fat file to find the relevant executable.  Returns 1
+// on success, 0 on failure (in both cases descriptor is closed).
 
 static int macho_add_fat(struct backtrace_state *state, const char *filename,
                          int descriptor, int swapped, off_t offset,
@@ -730,17 +706,17 @@ static int macho_add_fat(struct backtrace_state *state, const char *filename,
 
   arch_view_valid = 0;
 
-#if defined(__x86_64__)
+#if LIBBACKTRACE_IS(CPU_X86_64)
   cputype = MACH_O_CPU_TYPE_X86_64;
-#elif defined(__i386__)
+#elif LIBBACKTRACE_IS(CPU_X86)
   cputype = MACH_O_CPU_TYPE_X86;
-#elif defined(__aarch64__)
+#elif LIBBACKTRACE_IS(CPU_ARM64)
   cputype = MACH_O_CPU_TYPE_ARM64;
-#elif defined(__arm__)
+#elif LIBBACKTRACE_IS(CPU_ARM)
   cputype = MACH_O_CPU_TYPE_ARM;
-#elif defined(__ppc__)
+#elif LIBBACKTRACE_IS(CPU_PPC)
   cputype = MACH_O_CPU_TYPE_PPC;
-#elif defined(__ppc64__)
+#elif LIBBACKTRACE_IS(CPU_PPC64)
   cputype = MACH_O_CPU_TYPE_PPC64;
 #else
   error_callback(data, "unknown Mach-O architecture", 0);
@@ -787,7 +763,7 @@ static int macho_add_fat(struct backtrace_state *state, const char *filename,
     }
 
     if (fcputype == cputype) {
-      /* FIXME: What about cpusubtype?  */
+      // FIXME: What about cpusubtype?
       backtrace_release_view(state, &arch_view, error_callback, data);
       return macho_add(state, filename, descriptor, foffset, match_uuid,
                        base_address, skip_symtab, error_callback, data,
@@ -807,9 +783,9 @@ fail:
   return 0;
 }
 
-/* Look for the dsym file for FILENAME.  This is called if FILENAME
-   does not have debug info or a symbol table.  Returns 1 on success,
-   0 on failure.  */
+// Look for the dsym file for FILENAME.  This is called if FILENAME
+// does not have debug info or a symbol table.  Returns 1 on success,
+// 0 on failure.
 
 static int macho_add_dsym(struct backtrace_state *state, const char *filename,
                           struct libbacktrace_base_address base_address,
@@ -884,8 +860,8 @@ static int macho_add_dsym(struct backtrace_state *state, const char *filename,
 
   d = backtrace_open(dsym, error_callback, data, &does_not_exist);
   if (d < 0) {
-    /* The file does not exist, so we can't read the debug info.
-       Just return success.  */
+    // The file does not exist, so we can't read the debug info.
+    // Just return success.
     backtrace_free(state, dsym, dsymlen, error_callback, data);
     return 1;
   }
@@ -909,18 +885,17 @@ fail:
   return 0;
 }
 
-/* Add the backtrace data for a Macho-O file.  Returns 1 on success, 0
-   on failure (in both cases descriptor is closed).
-
-   FILENAME: the name of the executable.
-   DESCRIPTOR: an open descriptor for the executable, closed here.
-   OFFSET: the offset within the file of this executable, for fat files.
-   MATCH_UUID: if not NULL, UUID that must match.
-   BASE_ADDRESS: the load address of the executable.
-   SKIP_SYMTAB: if non-zero, ignore the symbol table; used for dSYM files.
-   FILELINE_FN: set to the fileline function, by backtrace_dwarf_add.
-   FOUND_SYM: set to non-zero if we found the symbol table.
-*/
+// Add the backtrace data for a Macho-O file.  Returns 1 on success, 0
+// on failure (in both cases descriptor is closed).
+//
+// FILENAME: the name of the executable.
+// DESCRIPTOR: an open descriptor for the executable, closed here.
+// OFFSET: the offset within the file of this executable, for fat files.
+// MATCH_UUID: if not NULL, UUID that must match.
+// BASE_ADDRESS: the load address of the executable.
+// SKIP_SYMTAB: if non-zero, ignore the symbol table; used for dSYM files.
+// FILELINE_FN: set to the fileline function, by backtrace_dwarf_add.
+// FOUND_SYM: set to non-zero if we found the symbol table.
 
 static int macho_add(struct backtrace_state *state, const char *filename,
                      int descriptor, off_t offset,
@@ -945,9 +920,9 @@ static int macho_add(struct backtrace_state *state, const char *filename,
 
   cmds_view_valid = 0;
 
-  /* The 32-bit and 64-bit file headers start out the same, so we can
-     just always read the 32-bit version.  A fat header is shorter but
-     it will always be followed by data, so it's OK to read extra.  */
+  // The 32-bit and 64-bit file headers start out the same, so we can
+  // just always read the 32-bit version.  A fat header is shorter but
+  // it will always be followed by data, so it's OK to read extra.
 
   if (!backtrace_get_view(state, descriptor, offset,
                           sizeof(struct macho_header_32), error_callback, data,
@@ -1104,8 +1079,8 @@ static int macho_add(struct backtrace_state *state, const char *filename,
   cmds_view_valid = 0;
 
   if (match_uuid != NULL) {
-    /* If we don't have a UUID, or it doesn't match, just ignore
-       this file.  */
+    // If we don't have a UUID, or it doesn't match, just ignore
+    // this file.
     if (!have_uuid || memcmp(match_uuid, &uuid[0], MACH_O_UUID_LEN) != 0) {
       return 1;
     }
@@ -1115,10 +1090,8 @@ static int macho_add(struct backtrace_state *state, const char *filename,
     int is_big_endian;
 
     is_big_endian = 0;
-#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__)
-#  if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#if LIBBACKTRACE_IS(ORDER_BIG)
     is_big_endian = 1;
-#  endif
 #endif
 
     if (!backtrace_dwarf_add(state, base_address, &dwarf_sections,
@@ -1149,8 +1122,8 @@ fail:
 
 #ifdef HAVE_MACH_O_DYLD_H
 
-/* Initialize the backtrace data we need from a Mach-O executable
-   using the dyld support functions.  This closes descriptor.  */
+// Initialize the backtrace data we need from a Mach-O executable
+// using the dyld support functions.  This closes descriptor.
 
 int backtrace_initialize(struct backtrace_state *state, const char *filename,
                          int descriptor,
@@ -1239,11 +1212,11 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
   return 1;
 }
 
-#else /* !defined (HAVE_MACH_O_DYLD_H) */
+#else  // !defined (HAVE_MACH_O_DYLD_H)
 
-/* Initialize the backtrace data we need from a Mach-O executable
-   without using the dyld support functions.  This closes
-   descriptor.  */
+// Initialize the backtrace data we need from a Mach-O executable
+// without using the dyld support functions.  This closes
+// descriptor.
 
 int backtrace_initialize(struct backtrace_state *state, const char *filename,
                          int descriptor,
@@ -1288,4 +1261,4 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
   return 1;
 }
 
-#endif /* !defined (HAVE_MACH_O_DYLD_H) */
+#endif  // !defined (HAVE_MACH_O_DYLD_H)

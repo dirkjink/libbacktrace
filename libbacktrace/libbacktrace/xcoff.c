@@ -1,34 +1,8 @@
-/* xcoff.c -- Get debug data from an XCOFF file for backtraces.
-   Copyright (C) 2012-2026 Free Software Foundation, Inc.
-   Adapted from elf.c.
+// SPDX-FileCopyrightText: 2012-2026 Free Software Foundation, Inc.
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
+// Get debug data from an XCOFF file for backtraces. Adapted from elf.c.
 
 #include <libbacktrace/private/config.h>
 
@@ -44,17 +18,17 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/internal.h>
 
-/* The configure script must tell us whether we are 32-bit or 64-bit
-   XCOFF.  We could make this code test and support either possibility,
-   but there is no point.  This code only works for the currently
-   running executable, which means that we know the XCOFF mode at
-   configure time.  */
+// The configure script must tell us whether we are 32-bit or 64-bit
+// XCOFF.  We could make this code test and support either possibility,
+// but there is no point.  This code only works for the currently
+// running executable, which means that we know the XCOFF mode at
+// configure time.
 
 #if BACKTRACE_XCOFF_SIZE != 32 && BACKTRACE_XCOFF_SIZE != 64
 #  error "Unknown BACKTRACE_XCOFF_SIZE"
 #endif
 
-/* XCOFF file header.  */
+// XCOFF file header.
 
 #if BACKTRACE_XCOFF_SIZE == 32
 
@@ -70,7 +44,7 @@ typedef struct {
 
 #  define XCOFF_MAGIC 0737
 
-#else /* BACKTRACE_XCOFF_SIZE != 32 */
+#else  // BACKTRACE_XCOFF_SIZE != 32
 
 typedef struct {
   uint16_t f_magic;
@@ -84,11 +58,11 @@ typedef struct {
 
 #  define XCOFF_MAGIC 0767
 
-#endif /* BACKTRACE_XCOFF_SIZE != 32 */
+#endif  // BACKTRACE_XCOFF_SIZE != 32
 
-#define F_SHROBJ 0x2000 /* File is a shared object.  */
+#define F_SHROBJ 0x2000  // File is a shared object.
 
-/* XCOFF section header.  */
+// XCOFF section header.
 
 #if BACKTRACE_XCOFF_SIZE == 32
 
@@ -107,7 +81,7 @@ typedef struct {
 
 #  define _OVERFLOW_MARKER 65535
 
-#else /* BACKTRACE_XCOFF_SIZE != 32 */
+#else  // BACKTRACE_XCOFF_SIZE != 32
 
 typedef struct {
   char name[8];
@@ -122,20 +96,20 @@ typedef struct {
   uint32_t s_flags;
 } b_xcoff_scnhdr;
 
-#endif /* BACKTRACE_XCOFF_SIZE != 32 */
+#endif  // BACKTRACE_XCOFF_SIZE != 32
 
-#define STYP_DWARF 0x10    /* DWARF debugging section.  */
-#define STYP_TEXT 0x20     /* Executable text (code) section.  */
-#define STYP_OVRFLO 0x8000 /* Line-number field overflow section.  */
+#define STYP_DWARF 0x10     // DWARF debugging section.
+#define STYP_TEXT 0x20      // Executable text (code) section.
+#define STYP_OVRFLO 0x8000  // Line-number field overflow section.
 
-#define SSUBTYP_DWINFO 0x10000  /* DWARF info section.  */
-#define SSUBTYP_DWLINE 0x20000  /* DWARF line-number section.  */
-#define SSUBTYP_DWARNGE 0x50000 /* DWARF aranges section.  */
-#define SSUBTYP_DWABREV 0x60000 /* DWARF abbreviation section.  */
-#define SSUBTYP_DWSTR 0x70000   /* DWARF strings section.  */
-#define SSUBTYP_DWRNGES 0x80000 /* DWARF ranges section.  */
+#define SSUBTYP_DWINFO 0x10000   // DWARF info section.
+#define SSUBTYP_DWLINE 0x20000   // DWARF line-number section.
+#define SSUBTYP_DWARNGE 0x50000  // DWARF aranges section.
+#define SSUBTYP_DWABREV 0x60000  // DWARF abbreviation section.
+#define SSUBTYP_DWSTR 0x70000    // DWARF strings section.
+#define SSUBTYP_DWRNGES 0x80000  // DWARF ranges section.
 
-/* XCOFF symbol.  */
+// XCOFF symbol.
 
 #define SYMNMLEN 8
 
@@ -160,7 +134,7 @@ typedef struct {
   uint8_t n_numaux;
 } __attribute__((packed)) b_xcoff_syment;
 
-#else /* BACKTRACE_XCOFF_SIZE != 32 */
+#else  // BACKTRACE_XCOFF_SIZE != 32
 
 typedef struct {
   uint64_t n_value;
@@ -171,21 +145,21 @@ typedef struct {
   uint8_t n_numaux;
 } __attribute__((packed)) b_xcoff_syment;
 
-#endif /* BACKTRACE_XCOFF_SIZE != 32 */
+#endif  // BACKTRACE_XCOFF_SIZE != 32
 
 #define SYMESZ 18
 
-#define C_EXT 2       /* External symbol.  */
-#define C_FCN 101     /* Beginning or end of function.  */
-#define C_FILE 103    /* Source file name.  */
-#define C_HIDEXT 107  /* Unnamed external symbol.  */
-#define C_BINCL 108   /* Beginning of include file.  */
-#define C_EINCL 109   /* End of include file.  */
-#define C_WEAKEXT 111 /* Weak external symbol.  */
+#define C_EXT 2        // External symbol.
+#define C_FCN 101      // Beginning or end of function.
+#define C_FILE 103     // Source file name.
+#define C_HIDEXT 107   // Unnamed external symbol.
+#define C_BINCL 108    // Beginning of include file.
+#define C_EINCL 109    // End of include file.
+#define C_WEAKEXT 111  // Weak external symbol.
 
 #define ISFCN(x) ((x) & 0x0020)
 
-/* XCOFF AUX entry.  */
+// XCOFF AUX entry.
 
 #define AUXESZ 18
 #define FILNMLEN 14
@@ -231,7 +205,7 @@ typedef union {
   } x_auxtype;
 } __attribute__((packed)) b_xcoff_auxent;
 
-/* XCOFF line number entry.  */
+// XCOFF line number entry.
 
 #if BACKTRACE_XCOFF_SIZE == 32
 
@@ -245,7 +219,7 @@ typedef struct {
 
 #  define LINESZ 6
 
-#else /* BACKTRACE_XCOFF_SIZE != 32 */
+#else  // BACKTRACE_XCOFF_SIZE != 32
 
 typedef struct {
   union {
@@ -257,7 +231,7 @@ typedef struct {
 
 #  define LINESZ 12
 
-#endif /* BACKTRACE_XCOFF_SIZE != 32 */
+#endif  // BACKTRACE_XCOFF_SIZE != 32
 
 #if BACKTRACE_XCOFF_SIZE == 32
 #  define XCOFF_AIX_TEXTBASE 0x10000000u
@@ -265,133 +239,133 @@ typedef struct {
 #  define XCOFF_AIX_TEXTBASE 0x100000000ul
 #endif
 
-/* AIX big archive fixed-length header.  */
+// AIX big archive fixed-length header.
 
 #define AIAMAGBIG "<bigaf>\n"
 
 typedef struct {
-  char fl_magic[8];     /* Archive magic string.  */
-  char fl_memoff[20];   /* Offset to member table.  */
-  char fl_gstoff[20];   /* Offset to global symbol table.  */
-  char fl_gst64off[20]; /* Offset to global symbol table for 64-bit objects.  */
-  char fl_fstmoff[20];  /* Offset to first archive member.  */
-  char fl_freeoff[20];  /* Offset to first member on free list.  */
+  char fl_magic[8];      // Archive magic string.
+  char fl_memoff[20];    // Offset to member table.
+  char fl_gstoff[20];    // Offset to global symbol table.
+  char fl_gst64off[20];  // Offset to global symbol table for 64-bit objects.
+  char fl_fstmoff[20];   // Offset to first archive member.
+  char fl_freeoff[20];   // Offset to first member on free list.
 } b_ar_fl_hdr;
 
-/* AIX big archive file member header.  */
+// AIX big archive file member header.
 
 typedef struct {
-  char ar_size[20];   /* File member size - decimal.  */
-  char ar_nxtmem[20]; /* Next member offset - decimal.  */
-  char ar_prvmem[20]; /* Previous member offset - decimal.  */
-  char ar_date[12];   /* File member date - decimal.  */
-  char ar_uid[12];    /* File member userid - decimal.  */
-  char ar_gid[12];    /* File member group id - decimal.  */
-  char ar_mode[12];   /* File member mode - octal.  */
-  char ar_namlen[4];  /* File member name length - decimal.  */
-  char ar_name[2];    /* Start of member name.  */
+  char ar_size[20];    // File member size - decimal.
+  char ar_nxtmem[20];  // Next member offset - decimal.
+  char ar_prvmem[20];  // Previous member offset - decimal.
+  char ar_date[12];    // File member date - decimal.
+  char ar_uid[12];     // File member userid - decimal.
+  char ar_gid[12];     // File member group id - decimal.
+  char ar_mode[12];    // File member mode - octal.
+  char ar_namlen[4];   // File member name length - decimal.
+  char ar_name[2];     // Start of member name.
 } b_ar_hdr;
 
-/* Information we keep for an XCOFF symbol.  */
+// Information we keep for an XCOFF symbol.
 
 struct xcoff_symbol {
-  /* The name of the symbol.  */
+  // The name of the symbol.
   const char *name;
-  /* The address of the symbol.  */
+  // The address of the symbol.
   uintptr_t address;
-  /* The size of the symbol.  */
+  // The size of the symbol.
   size_t size;
 };
 
-/* Information to pass to xcoff_syminfo.  */
+// Information to pass to xcoff_syminfo.
 
 struct xcoff_syminfo_data {
-  /* Symbols for the next module.  */
+  // Symbols for the next module.
   struct xcoff_syminfo_data *next;
-  /* The XCOFF symbols, sorted by address.  */
+  // The XCOFF symbols, sorted by address.
   struct xcoff_symbol *symbols;
-  /* The number of symbols.  */
+  // The number of symbols.
   size_t count;
 };
 
-/* Information about an include file.  */
+// Information about an include file.
 
 struct xcoff_incl {
-  /* File name.  */
+  // File name.
   const char *filename;
-  /* Offset to first line number from the include file.  */
+  // Offset to first line number from the include file.
   uintptr_t begin;
-  /* Offset to last line number from the include file.  */
+  // Offset to last line number from the include file.
   uintptr_t end;
 };
 
-/* A growable vector of include files information.  */
+// A growable vector of include files information.
 
 struct xcoff_incl_vector {
-  /* Memory.  This is an array of struct xcoff_incl.  */
+  // Memory.  This is an array of struct xcoff_incl.
   struct backtrace_vector vec;
-  /* Number of include files.  */
+  // Number of include files.
   size_t count;
 };
 
-/* A growable vector of functions information.  */
+// A growable vector of functions information.
 
 struct xcoff_func {
-  /* PC.  */
+  // PC.
   uintptr_t pc;
-  /* The size of the function.  */
+  // The size of the function.
   size_t size;
-  /* Function name.  */
+  // Function name.
   const char *name;
-  /* File name.  */
+  // File name.
   const char *filename;
-  /* Pointer to first lnno entry.  */
+  // Pointer to first lnno entry.
   uintptr_t lnnoptr;
-  /* Base address of containing section.  */
+  // Base address of containing section.
   uintptr_t sect_base;
-  /* Starting source line number.  */
+  // Starting source line number.
   int lnno;
 };
 
-/* A growable vector of function information.  This is used while
-   reading the function symbols.  */
+// A growable vector of function information.  This is used while
+// reading the function symbols.
 
 struct xcoff_func_vector {
-  /* Memory.  This is an array of struct xcoff_func.  */
+  // Memory.  This is an array of struct xcoff_func.
   struct backtrace_vector vec;
-  /* Number of valid mappings.  */
+  // Number of valid mappings.
   size_t count;
 };
 
-/* The information we need to map a PC to a file and line.  */
+// The information we need to map a PC to a file and line.
 
 struct xcoff_fileline_data {
-  /* The data for the next file we know about.  */
+  // The data for the next file we know about.
   struct xcoff_fileline_data *next;
-  /* Functions information.  */
+  // Functions information.
   struct xcoff_func_vector func_vec;
-  /* Include files information.  */
+  // Include files information.
   struct xcoff_incl_vector incl_vec;
-  /* Line numbers information.  */
+  // Line numbers information.
   const unsigned char *linenos;
   size_t linenos_size;
   uint64_t lnnoptr0;
-  /* Loader address.  */
+  // Loader address.
   struct libbacktrace_base_address base_address;
 };
 
-/* Information we gather for the DWARF sections we care about.  */
+// Information we gather for the DWARF sections we care about.
 
 struct dwsect_info {
-  /* Section file offset.  */
+  // Section file offset.
   off_t offset;
-  /* Section size.  */
+  // Section size.
   size_t size;
-  /* Section contents, after read from file.  */
+  // Section contents, after read from file.
   const unsigned char *data;
 };
 
-/* A dummy callback function used when we can't find any debug info.  */
+// A dummy callback function used when we can't find any debug info.
 
 static int xcoff_nodebug(struct backtrace_state *state ATTRIBUTE_UNUSED,
                          uintptr_t pc ATTRIBUTE_UNUSED,
@@ -401,8 +375,8 @@ static int xcoff_nodebug(struct backtrace_state *state ATTRIBUTE_UNUSED,
   return 0;
 }
 
-/* A dummy callback function used when we can't find a symbol
-   table.  */
+// A dummy callback function used when we can't find a symbol
+// table.
 
 static void xcoff_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
                          uintptr_t addr ATTRIBUTE_UNUSED,
@@ -411,7 +385,7 @@ static void xcoff_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
   error_callback(data, "no symbol table in XCOFF executable", -1);
 }
 
-/* Compare struct xcoff_symbol for qsort.  */
+// Compare struct xcoff_symbol for qsort.
 
 static int xcoff_symbol_compare(const void *v1, const void *v2) {
   const struct xcoff_symbol *e1 = (const struct xcoff_symbol *)v1;
@@ -426,7 +400,7 @@ static int xcoff_symbol_compare(const void *v1, const void *v2) {
   }
 }
 
-/* Compare an ADDR against an xcoff_symbol for bsearch.  */
+// Compare an ADDR against an xcoff_symbol for bsearch.
 
 static int xcoff_symbol_search(const void *vkey, const void *ventry) {
   const uintptr_t *key = (const uintptr_t *)vkey;
@@ -444,7 +418,7 @@ static int xcoff_symbol_search(const void *vkey, const void *ventry) {
   }
 }
 
-/* Add XDATA to the list in STATE.  */
+// Add XDATA to the list in STATE.
 
 static void xcoff_add_syminfo_data(struct backtrace_state *state,
                                    struct xcoff_syminfo_data *xdata) {
@@ -479,7 +453,7 @@ static void xcoff_add_syminfo_data(struct backtrace_state *state,
   }
 }
 
-/* Return the symbol name and value for an ADDR.  */
+// Return the symbol name and value for an ADDR.
 
 static void xcoff_syminfo(
     struct backtrace_state *state ATTRIBUTE_UNUSED, uintptr_t addr,
@@ -535,7 +509,7 @@ static void xcoff_syminfo(
     callback(mdata, addr, NULL, 0, 0);
   } else {
     name = sym->name;
-    /* AIX prepends a '.' to function entry points, remove it.  */
+    // AIX prepends a '.' to function entry points, remove it.
     if (name && *name == '.') {
       ++name;
     }
@@ -543,14 +517,14 @@ static void xcoff_syminfo(
   }
 }
 
-/* Return the name of an XCOFF symbol.  */
+// Return the name of an XCOFF symbol.
 
 static const char *xcoff_symname(const b_xcoff_syment *asym,
                                  const unsigned char *strtab,
                                  size_t strtab_size) {
 #if BACKTRACE_XCOFF_SIZE == 32
   if (asym->n_zeroes != 0) {
-    /* Make a copy as we will release the symtab view.  */
+    // Make a copy as we will release the symtab view.
     char name[SYMNMLEN + 1];
     strncpy(name, asym->n_name, SYMNMLEN);
     name[SYMNMLEN] = '\0';
@@ -558,7 +532,7 @@ static const char *xcoff_symname(const b_xcoff_syment *asym,
   }
 #endif
   if (asym->n_sclass & 0x80) {
-    return NULL; /* .debug */
+    return NULL;  // .debug
   }
   if (asym->n_offset_ >= strtab_size) {
     return NULL;
@@ -566,7 +540,7 @@ static const char *xcoff_symname(const b_xcoff_syment *asym,
   return (const char *)strtab + asym->n_offset_;
 }
 
-/* Initialize the symbol table info for xcoff_syminfo.  */
+// Initialize the symbol table info for xcoff_syminfo.
 
 static int xcoff_initialize_syminfo(
     struct backtrace_state *state,
@@ -580,7 +554,7 @@ static int xcoff_initialize_syminfo(
   size_t i;
   unsigned int j;
 
-  /* We only care about function symbols.  Count them.  */
+  // We only care about function symbols.  Count them.
   xcoff_symbol_count = 0;
   for (i = 0; i < nsyms; ++i) {
     const b_xcoff_syment *asym = &syms[i];
@@ -610,7 +584,7 @@ static int xcoff_initialize_syminfo(
       xcoff_symbols[j].name = xcoff_symname(asym, strtab, strtab_size);
       xcoff_symbols[j].address =
           libbacktrace_add_base(asym->n_value, base_address);
-      /* x_fsize will be 0 if there is no debug information.  */
+      // x_fsize will be 0 if there is no debug information.
       xcoff_symbols[j].size = aux->x_fcn.x_fsize;
       ++j;
     }
@@ -628,7 +602,7 @@ static int xcoff_initialize_syminfo(
   return 1;
 }
 
-/* Compare struct xcoff_func for qsort.  */
+// Compare struct xcoff_func for qsort.
 
 static int xcoff_func_compare(const void *v1, const void *v2) {
   const struct xcoff_func *fn1 = (const struct xcoff_func *)v1;
@@ -643,7 +617,7 @@ static int xcoff_func_compare(const void *v1, const void *v2) {
   }
 }
 
-/* Compare a PC against an xcoff_func for bsearch.  */
+// Compare a PC against an xcoff_func for bsearch.
 
 static int xcoff_func_search(const void *vkey, const void *ventry) {
   const uintptr_t *key = (const uintptr_t *)vkey;
@@ -661,7 +635,7 @@ static int xcoff_func_search(const void *vkey, const void *ventry) {
   }
 }
 
-/* Compare struct xcoff_incl for qsort.  */
+// Compare struct xcoff_incl for qsort.
 
 static int xcoff_incl_compare(const void *v1, const void *v2) {
   const struct xcoff_incl *in1 = (const struct xcoff_incl *)v1;
@@ -676,7 +650,7 @@ static int xcoff_incl_compare(const void *v1, const void *v2) {
   }
 }
 
-/* Find a lnnoptr in an include file.  */
+// Find a lnnoptr in an include file.
 
 static int xcoff_incl_search(const void *vkey, const void *ventry) {
   const uintptr_t *key = (const uintptr_t *)vkey;
@@ -693,10 +667,10 @@ static int xcoff_incl_search(const void *vkey, const void *ventry) {
   }
 }
 
-/* Look for a PC in the function vector for one module.  On success,
-   call CALLBACK and return whatever it returns.  On error, call
-   ERROR_CALLBACK and return 0.  Sets *FOUND to 1 if the PC is found,
-   0 if not.  */
+// Look for a PC in the function vector for one module.  On success,
+// call CALLBACK and return whatever it returns.  On error, call
+// ERROR_CALLBACK and return 0.  Sets *FOUND to 1 if the PC is found,
+// 0 if not.
 
 static int xcoff_lookup_pc(
     struct backtrace_state *state, struct xcoff_fileline_data *fdata,
@@ -718,7 +692,7 @@ static int xcoff_lookup_pc(
     ++pc;
   }
 
-  /* Find the function first.  */
+  // Find the function first.
   fn = ((struct xcoff_func *)bsearch(
       &pc, fdata->func_vec.vec.base, fdata->func_vec.count,
       sizeof(struct xcoff_func), xcoff_func_search));
@@ -729,9 +703,9 @@ static int xcoff_lookup_pc(
 
   filename = fn->filename;
 
-  /* Find the line number next.  */
+  // Find the line number next.
 
-  /* Skip first entry that points to symtab.  */
+  // Skip first entry that points to symtab.
   lnnoptr = fn->lnnoptr + LINESZ;
   match = lnnoptr;
 
@@ -752,9 +726,9 @@ static int xcoff_lookup_pc(
     lineptr += LINESZ;
   }
 
-  /* If part of a function other than the beginning comes from an
-     include file, the line numbers are absolute, rather than
-     relative to the beginning of the function.  */
+  // If part of a function other than the beginning comes from an
+  // include file, the line numbers are absolute, rather than
+  // relative to the beginning of the function.
   incl = ((struct xcoff_incl *)bsearch(
       &match, fdata->incl_vec.vec.base, fdata->incl_vec.count,
       sizeof(struct xcoff_incl), xcoff_incl_search));
@@ -771,7 +745,7 @@ static int xcoff_lookup_pc(
   }
 
   function = fn->name;
-  /* AIX prepends a '.' to function entry points, remove it.  */
+  // AIX prepends a '.' to function entry points, remove it.
   if (function != NULL && *function == '.') {
     ++function;
   }
@@ -788,8 +762,8 @@ static int xcoff_lookup_pc(
   }
 }
 
-/* Return the file/line information for a PC using the XCOFF lineno
-   mapping we built earlier.  */
+// Return the file/line information for a PC using the XCOFF lineno
+// mapping we built earlier.
 
 static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
                           backtrace_full_callback callback,
@@ -829,7 +803,7 @@ static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
     }
   }
 
-  /* FIXME: See if any libraries have been dlopen'ed.  */
+  // FIXME: See if any libraries have been dlopen'ed.
 
   if (!state->moredata) {
     return callback(data, pc, NULL, 0, NULL);
@@ -843,7 +817,7 @@ static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
   }
 }
 
-/* Initialize the function vector info for xcoff_fileline.  */
+// Initialize the function vector info for xcoff_fileline.
 
 static int xcoff_initialize_fileline(
     struct backtrace_state *state,
@@ -910,16 +884,16 @@ static int xcoff_initialize_fileline(
           break;
         }
 
-        /* If the file auxiliary entry is not used, the symbol name is
-           the name of the source file. If the file auxiliary entry is
-           used, then the symbol name should be .file, and the first
-           file auxiliary entry (by convention) contains the source
-           file name.  */
+        // If the file auxiliary entry is not used, the symbol name is
+        // the name of the source file. If the file auxiliary entry is
+        // used, then the symbol name should be .file, and the first
+        // file auxiliary entry (by convention) contains the source
+        // file name.
 
         if (asym->n_numaux > 0 && strcmp(filename, ".file") == 0) {
           aux = (const b_xcoff_auxent *)(asym + 1);
           if (aux->x_file._x.x_zeroes != 0) {
-            /* Make a copy as we will release the symtab view.  */
+            // Make a copy as we will release the symtab view.
             char name[FILNMLEN + 1];
             strncpy(name, aux->x_file.x_fname, FILNMLEN);
             name[FILNMLEN] = '\0';
@@ -949,7 +923,7 @@ static int xcoff_initialize_fileline(
         if (lnnoptr < lnnoptr0 || lnnoptr + LINESZ > lnnoptr0 + linenos_size) {
           break;
         }
-        /* x_fsize will be 0 if there is no debug information.  */
+        // x_fsize will be 0 if there is no debug information.
         fsize = aux->x_fcn.x_fsize;
         fsym = asym;
         break;
@@ -1042,8 +1016,8 @@ fail:
   return 0;
 }
 
-/* Add the backtrace data for one XCOFF file.  Returns 1 on success,
-   0 on failure (in both cases descriptor is closed).  */
+// Add the backtrace data for one XCOFF file.  Returns 1 on success,
+// 0 on failure (in both cases descriptor is closed).
 
 static int xcoff_add(struct backtrace_state *state, int descriptor,
                      off_t offset,
@@ -1087,7 +1061,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
 
   str_size = 0;
 
-  /* Map the XCOFF file header.  */
+  // Map the XCOFF file header.
   if (!backtrace_get_view(state, descriptor, offset, sizeof(b_xcoff_filhdr),
                           error_callback, data, &fhdr_view)) {
     goto fail;
@@ -1105,13 +1079,13 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     goto fail;
   }
 
-  /* Verify object is of expected type.  */
+  // Verify object is of expected type.
   if ((exe && (fhdr.f_flags & F_SHROBJ)) ||
       (!exe && !(fhdr.f_flags & F_SHROBJ))) {
     goto fail;
   }
 
-  /* Read the section headers.  */
+  // Read the section headers.
 
   sects_size = fhdr.f_nscns * sizeof(b_xcoff_scnhdr);
 
@@ -1123,7 +1097,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   sects_view_valid = 1;
   sects = (const b_xcoff_scnhdr *)sects_view.data;
 
-  /* FIXME: assumes only one .text section.  */
+  // FIXME: assumes only one .text section.
   for (i = 0; i < fhdr.f_nscns; ++i) {
     if ((sects[i].s_flags & 0xffff) == STYP_TEXT) {
       break;
@@ -1135,13 +1109,13 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
 
   stext = &sects[i];
 
-  /* base_address represents the difference between the
-     virtual memory address of the shared object or a loaded
-     executable and the offset of that object in the file
-     from which it was loaded.
-     On AIX, virtual address is either fixed for executable
-     or given by ldinfo.  This address will include the XCOFF
-     headers.  */
+  // base_address represents the difference between the
+  // virtual memory address of the shared object or a loaded
+  // executable and the offset of that object in the file
+  // from which it was loaded.
+  // On AIX, virtual address is either fixed for executable
+  // or given by ldinfo.  This address will include the XCOFF
+  // headers.
   base_address.m = ((exe ? XCOFF_AIX_TEXTBASE : base_address.m) +
                     stext->s_scnptr - stext->s_paddr);
 
@@ -1151,7 +1125,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
 #if BACKTRACE_XCOFF_SIZE == 32
   if (nlnno == _OVERFLOW_MARKER) {
     int sntext = i + 1;
-    /* Find the matching .ovrflo section.  */
+    // Find the matching .ovrflo section.
     for (i = 0; i < fhdr.f_nscns; ++i) {
       if (((sects[i].s_flags & 0xffff) == STYP_OVRFLO) &&
           sects[i].s_nlnno == sntext) {
@@ -1162,14 +1136,14 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   }
 #endif
 
-  /* Read the symbol table and the string table.  */
+  // Read the symbol table and the string table.
 
   if (fhdr.f_symptr != 0) {
     struct xcoff_syminfo_data *sdata;
 
-    /* Symbol table is followed by the string table.  The string table
-       starts with its length (on 4 bytes).
-       Map the symbol table and the length of the string table.  */
+    // Symbol table is followed by the string table.  The string table
+    // starts with its length (on 4 bytes).
+    // Map the symbol table and the length of the string table.
     syms_size = fhdr.f_nsyms * sizeof(b_xcoff_syment);
 
     if (!backtrace_get_view(state, descriptor, offset + fhdr.f_symptr,
@@ -1183,7 +1157,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     str_off = fhdr.f_symptr + syms_size;
 
     if (str_size > 4) {
-      /* Map string table (including the length word).  */
+      // Map string table (including the length word).
 
       if (!backtrace_get_view(state, descriptor, offset + str_off, str_size,
                               error_callback, data, &str_view)) {
@@ -1210,8 +1184,8 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     xcoff_add_syminfo_data(state, sdata);
   }
 
-  /* Read all the DWARF sections in a single view, since they are
-     probably adjacent in the file.  We never release this view.  */
+  // Read all the DWARF sections in a single view, since they are
+  // probably adjacent in the file.  We never release this view.
 
   min_offset = 0;
   max_offset = 0;
@@ -1223,7 +1197,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     if ((sects[i].s_flags & 0xffff) != STYP_DWARF || sects[i].s_size == 0) {
       continue;
     }
-    /* Map DWARF section to array index.  */
+    // Map DWARF section to array index.
     switch (sects[i].s_flags & 0xffff0000) {
       case SSUBTYP_DWINFO:
         idx = DEBUG_INFO;
@@ -1284,20 +1258,20 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     dwarf_sections.size[DEBUG_STR] = dwsect[DEBUG_STR].size;
 
     if (!backtrace_dwarf_add(state, base_address, &dwarf_sections,
-                             1,    /* big endian */
-                             NULL, /* altlink */
+                             1,     // big endian
+                             NULL,  // altlink
                              error_callback, data, fileline_fn,
                              NULL /* returned fileline_entry */)) {
       goto fail;
     }
   }
 
-  /* Read the XCOFF line number entries if DWARF sections not found.  */
+  // Read the XCOFF line number entries if DWARF sections not found.
 
   if (!dwarf_view_valid && fhdr.f_symptr != 0 && lnnoptr != 0) {
     size_t linenos_size = (size_t)nlnno * LINESZ;
 
-    /* We never release this view.  */
+    // We never release this view.
     if (!backtrace_get_view(state, descriptor, offset + lnnoptr, linenos_size,
                             error_callback, data, &linenos_view)) {
       goto fail;
@@ -1319,7 +1293,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   }
   syms_view_valid = 0;
 
-  /* We've read all we need from the executable.  */
+  // We've read all we need from the executable.
   if (!backtrace_close(descriptor, error_callback, data)) {
     goto fail;
   }
@@ -1351,8 +1325,8 @@ fail:
 
 #ifdef HAVE_LOADQUERY
 
-/* Read an integer value in human-readable format from an AIX
-   big archive fixed-length or member header.  */
+// Read an integer value in human-readable format from an AIX
+// big archive fixed-length or member header.
 
 static int xcoff_parse_decimal(const char *buf, size_t size, off_t *off) {
   char str[32];
@@ -1371,8 +1345,8 @@ static int xcoff_parse_decimal(const char *buf, size_t size, off_t *off) {
   return 1;
 }
 
-/* Add the backtrace data for a member of an AIX big archive.
-   Returns 1 on success, 0 on failure.  */
+// Add the backtrace data for a member of an AIX big archive.
+// Returns 1 on success, 0 on failure.
 
 static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
                            struct libbacktrace_base_address base_address,
@@ -1388,7 +1362,7 @@ static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
 
   *found_sym = 0;
 
-  /* Map archive fixed-length header.  */
+  // Map archive fixed-length header.
 
   if (!backtrace_get_view(state, descriptor, 0, sizeof(b_ar_fl_hdr),
                           error_callback, data, &view)) {
@@ -1405,12 +1379,12 @@ static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
 
   memlen = strlen(member);
 
-  /* Read offset of first archive member.  */
+  // Read offset of first archive member.
   if (!xcoff_parse_decimal(fl_hdr.fl_fstmoff, sizeof fl_hdr.fl_fstmoff, &off)) {
     goto fail;
   }
   while (off != 0) {
-    /* Map archive member header and member name.  */
+    // Map archive member header and member name.
 
     if (!backtrace_get_view(state, descriptor, off, sizeof(b_ar_hdr) + memlen,
                             error_callback, data, &view)) {
@@ -1419,7 +1393,7 @@ static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
 
     ar_hdr = (const b_ar_hdr *)view.data;
 
-    /* Read archive member name length.  */
+    // Read archive member name length.
     if (!xcoff_parse_decimal(ar_hdr->ar_namlen, sizeof ar_hdr->ar_namlen,
                              &len)) {
       backtrace_release_view(state, &view, error_callback, data);
@@ -1428,8 +1402,8 @@ static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
     if (len == memlen && !memcmp(ar_hdr->ar_name, member, memlen)) {
       off = (off + sizeof(b_ar_hdr) + memlen + 1) & ~1;
 
-      /* The archive can contain several members with the same name
-         (e.g. 32-bit and 64-bit), so continue if not ok.  */
+      // The archive can contain several members with the same name
+      // (e.g. 32-bit and 64-bit), so continue if not ok.
 
       if (xcoff_add(state, descriptor, off, base_address, error_callback, data,
                     fileline_fn, found_sym, 0)) {
@@ -1438,7 +1412,7 @@ static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
       }
     }
 
-    /* Read offset of next archive member.  */
+    // Read offset of next archive member.
     if (!xcoff_parse_decimal(ar_hdr->ar_nxtmem, sizeof ar_hdr->ar_nxtmem,
                              &off)) {
       backtrace_release_view(state, &view, error_callback, data);
@@ -1448,12 +1422,12 @@ static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
   }
 
 fail:
-  /* No matching member found.  */
+  // No matching member found.
   backtrace_close(descriptor, error_callback, data);
   return 0;
 }
 
-/* Add the backtrace data for dynamically loaded libraries.  */
+// Add the backtrace data for dynamically loaded libraries.
 
 static void xcoff_add_shared_libs(struct backtrace_state *state,
                                   backtrace_error_callback error_callback,
@@ -1468,7 +1442,7 @@ static void xcoff_add_shared_libs(struct backtrace_state *state,
   int lib_found_sym;
   int ret;
 
-  /* Retrieve the list of loaded libraries.  */
+  // Retrieve the list of loaded libraries.
 
   buf = NULL;
   buflen = 512;
@@ -1503,7 +1477,7 @@ static void xcoff_add_shared_libs(struct backtrace_state *state,
       goto next;
     }
 
-    /* Check if it is an archive (member name not empty).  */
+    // Check if it is an archive (member name not empty).
 
     member = ldinfo->ldinfo_filename + strlen(ldinfo->ldinfo_filename) + 1;
     memset(&base_address, 0, sizeof base_address);
@@ -1529,10 +1503,10 @@ static void xcoff_add_shared_libs(struct backtrace_state *state,
 
   free(buf);
 }
-#endif /* HAVE_LOADQUERY */
+#endif  // HAVE_LOADQUERY
 
-/* Initialize the backtrace data we need from an XCOFF executable.
-   Returns 1 on success, 0 on failure.  */
+// Initialize the backtrace data we need from an XCOFF executable.
+// Returns 1 on success, 0 on failure.
 
 int backtrace_initialize(struct backtrace_state *state,
                          const char *filename ATTRIBUTE_UNUSED, int descriptor,
@@ -1570,8 +1544,8 @@ int backtrace_initialize(struct backtrace_state *state,
     }
   }
 
-  /* If another thread has already initialized the information, return
-     its function.  The caller stores what we return.  */
+  // If another thread has already initialized the information, return
+  // its function.  The caller stores what we return.
   if (!state->threaded) {
     *fileline_fn = state->fileline_fn;
   } else {

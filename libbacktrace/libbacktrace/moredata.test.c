@@ -1,37 +1,12 @@
-/* mdtest.c -- Test for libbacktrace library with moredata flag
-   Copyright (C) 2026 Free Software Foundation, Inc.
-   Written by Ian Lance Taylor.
+// SPDX-FileCopyrightText: 2026 Free Software Foundation, Inc.
+// SPDX-FileContributor: Ian Lance Taylor
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
+// Test for libbacktrace library with moredata flag.
 
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
-
-/* This program tests the externally visible interfaces of the
-   libbacktrace library.  */
+// This program tests the externally visible interfaces of the
+// libbacktrace library.
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
@@ -46,21 +21,21 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <sys/stat.h>
 #include <unistd.h>
 
-/* Used to collect moredata info from backtraces.  */
+// Used to collect moredata info from backtraces.
 
 struct mdinfo {
   int decl_lineno;
 };
 
-/* We pass a pointer to this as the data field to the backtrace
-   functions.  */
+// We pass a pointer to this as the data field to the backtrace
+// functions.
 
 struct mddata {
   struct bdata bdata;
   struct mdinfo *mdall;
 };
 
-/* backtrace_full_callback with moredata flag.  */
+// backtrace_full_callback with moredata flag.
 
 static int md_callback_one(void *vdata, uintptr_t pc, const char *filename,
                            int lineno, const char *function) {
@@ -83,7 +58,7 @@ static int md_callback_one(void *vdata, uintptr_t pc, const char *filename,
   return callback_one((void *)data, pc, filename, lineno, function);
 }
 
-/* backtrace_syminfo_callback with moredata flag.  */
+// backtrace_syminfo_callback with moredata flag.
 
 static void md_callback_three(void *vdata, uintptr_t pc, const char *symname,
                               uintptr_t symval, uintptr_t symsize) {
@@ -108,9 +83,10 @@ static void md_callback_three(void *vdata, uintptr_t pc, const char *symname,
   callback_three((void *)data, pc, symname, symval, symsize);
 }
 
-/* Test the backtrace function with non-inlined functions.  */
+// Test the backtrace function with non-inlined functions.
 
-static int test1(void) __attribute__((noinline, noclone, optnone, unused));
+static int test1(void)
+    __attribute__((noinline, noclone, unused)) ATTRIBUTE_OPTNONE;
 static int f2(int) __attribute__((noinline, noclone));
 static int f3(int, int) __attribute__((noinline, noclone));
 
@@ -151,8 +127,8 @@ static int f3(int f1line, int f2line) {
         &data.bdata.failed);
 
   if (!data.bdata.failed) {
-    /* This assumes a particular pattern for the definitions of f1 and
-       f2, above.  */
+    // This assumes a particular pattern for the definitions of f1 and
+    // f2, above.
     if (data.mdall[1].decl_lineno != f2line) {
       fprintf(stderr, "test1: incorrect f2 decl_lineno; got %d, expected %d\n",
               data.mdall[1].decl_lineno, f2line);
@@ -174,7 +150,7 @@ static int f3(int f1line, int f2line) {
   return failures;
 }
 
-/* Test the backtrace function with inlined functions.  */
+// Test the backtrace function with inlined functions.
 
 static inline int test2(void) __attribute__((always_inline, unused));
 static inline int f12(int) __attribute__((always_inline));
@@ -274,9 +250,16 @@ static int test5(void) {
   return failures;
 }
 
-/* Run all the tests.  */
+// Run all the tests.
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
+  // What is tested: the flag MOREDATA of backtrace_create_state(): the
+  //   callbacks get a struct backtrace_moredata.
+  // Success criteria: the struct has the version expected and the line
+  //   of the declaration of each function, also of inlined ones.
+  // Why it matters: the flag changes what the first argument of a
+  //   callback points to; a callback that relies on it would read other
+  //   data.
   state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS | 2,
                                  error_callback_create, NULL);
 

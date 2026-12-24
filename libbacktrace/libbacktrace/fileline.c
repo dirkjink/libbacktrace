@@ -1,36 +1,12 @@
-/* fileline.c -- Get file and line number information in a backtrace.
-   Copyright (C) 2012-2026 Free Software Foundation, Inc.
-   Written by Ian Lance Taylor, Google.
+// SPDX-FileCopyrightText: 2012-2026 Free Software Foundation, Inc.
+// SPDX-FileContributor: Ian Lance Taylor, Google
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
+// Get file and line number information in a backtrace.
 
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/platform_config.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -48,7 +24,7 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #  include <mach-o/dyld.h>
 #endif
 
-#ifdef __hpux__
+#if LIBBACKTRACE_IS(OS_HPUX)
 #  include <dl.h>
 #endif
 
@@ -71,7 +47,7 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #  define getexecname() NULL
 #endif
 
-#ifdef __hpux__
+#if LIBBACKTRACE_IS(OS_HPUX)
 static char *hpux_get_executable_path(struct backtrace_state *state,
                                       backtrace_error_callback error_callback,
                                       void *data) {
@@ -102,7 +78,7 @@ static char *hpux_get_executable_path(struct backtrace_state *state,
 #  define sysctl_exec_name1(state, error_callback, data) NULL
 #  define sysctl_exec_name2(state, error_callback, data) NULL
 
-#else /* defined (HAVE_KERN_PROC_ARGS) || |defined (HAVE_KERN_PROC) */
+#else  // defined (HAVE_KERN_PROC_ARGS) || |defined (HAVE_KERN_PROC)
 
 static char *sysctl_exec_name(struct backtrace_state *state, int mib0, int mib1,
                               int mib2, int mib3,
@@ -138,7 +114,7 @@ static char *sysctl_exec_name(struct backtrace_state *state, int mib0, int mib1,
 static char *sysctl_exec_name1(struct backtrace_state *state,
                                backtrace_error_callback error_callback,
                                void *data) {
-  /* This variant is used on NetBSD.  */
+  // This variant is used on NetBSD.
   return sysctl_exec_name(state, CTL_KERN, KERN_PROC_ARGS, -1,
                           KERN_PROC_PATHNAME, error_callback, data);
 }
@@ -154,7 +130,7 @@ static char *sysctl_exec_name1(struct backtrace_state *state,
 static char *sysctl_exec_name2(struct backtrace_state *state,
                                backtrace_error_callback error_callback,
                                void *data) {
-  /* This variant is used on FreeBSD.  */
+  // This variant is used on FreeBSD.
   return sysctl_exec_name(state, CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1,
                           error_callback, data);
 }
@@ -165,7 +141,7 @@ static char *sysctl_exec_name2(struct backtrace_state *state,
 
 #  endif
 
-#endif /* defined (HAVE_KERN_PROC_ARGS) || |defined (HAVE_KERN_PROC) */
+#endif  // defined (HAVE_KERN_PROC_ARGS) || |defined (HAVE_KERN_PROC)
 
 #ifdef HAVE_MACH_O_DYLD_H
 
@@ -190,21 +166,21 @@ static char *macho_get_executable_path(struct backtrace_state *state,
   return name;
 }
 
-#else /* !defined (HAVE_MACH_O_DYLD_H) */
+#else  // !defined (HAVE_MACH_O_DYLD_H)
 
 #  define macho_get_executable_path(state, error_callback, data) NULL
 
-#endif /* !defined (HAVE_MACH_O_DYLD_H) */
+#endif  // !defined (HAVE_MACH_O_DYLD_H)
 
 #if HAVE_DECL__PGMPTR
 
 #  define windows_executable_filename() _pgmptr
 
-#else /* !HAVE_DECL__PGMPTR */
+#else  // !HAVE_DECL__PGMPTR
 
 #  define windows_executable_filename() NULL
 
-#endif /* !HAVE_DECL__PGMPTR */
+#endif  // !HAVE_DECL__PGMPTR
 
 #ifdef HAVE_WINDOWS_H
 
@@ -226,15 +202,15 @@ static char *windows_get_executable_path(
   return buf;
 }
 
-#else /* !defined (HAVE_WINDOWS_H) */
+#else  // !defined (HAVE_WINDOWS_H)
 
 #  define windows_get_executable_path(buf, error_callback, data) NULL
 #  define FILENAME_BUF_SIZE 64
 
-#endif /* !defined (HAVE_WINDOWS_H) */
+#endif  // !defined (HAVE_WINDOWS_H)
 
-/* Initialize the fileline information from the executable.  Returns 1
-   on success, 0 on failure.  */
+// Initialize the fileline information from the executable.  Returns 1
+// on success, 0 on failure.
 
 static int fileline_initialize(struct backtrace_state *state,
                                backtrace_error_callback error_callback,
@@ -267,7 +243,7 @@ static int fileline_initialize(struct backtrace_state *state,
     return 1;
   }
 
-  /* We have not initialized the information.  Do it now.  */
+  // We have not initialized the information.  Do it now.
 
   descriptor = -1;
   called_error_callback = 0;
@@ -282,8 +258,8 @@ static int fileline_initialize(struct backtrace_state *state,
         filename = getexecname();
         break;
       case 2:
-        /* Test this before /proc/self/exe, as the latter exists but points
-           to the wine binary (and thus doesn't work).  */
+        // Test this before /proc/self/exe, as the latter exists but points
+        // to the wine binary (and thus doesn't work).
         filename = windows_executable_filename();
         break;
       case 3:
@@ -363,14 +339,14 @@ static int fileline_initialize(struct backtrace_state *state,
   } else {
     backtrace_atomic_store_pointer(&state->fileline_fn, fileline_fn);
 
-    /* Note that if two threads initialize at once, one of the data
-       sets may be leaked.  */
+    // Note that if two threads initialize at once, one of the data
+    // sets may be leaked.
   }
 
   return 1;
 }
 
-/* Given a PC, find the file name, line number, and function name.  */
+// Given a PC, find the file name, line number, and function name.
 
 int backtrace_pcinfo(struct backtrace_state *state, uintptr_t pc,
                      backtrace_full_callback callback,
@@ -386,7 +362,7 @@ int backtrace_pcinfo(struct backtrace_state *state, uintptr_t pc,
   return state->fileline_fn(state, pc, callback, error_callback, data);
 }
 
-/* Given a PC, find the symbol for it, and its value.  */
+// Given a PC, find the symbol for it, and its value.
 
 int backtrace_syminfo(struct backtrace_state *state, uintptr_t pc,
                       backtrace_syminfo_callback callback,
@@ -403,9 +379,9 @@ int backtrace_syminfo(struct backtrace_state *state, uintptr_t pc,
   return 1;
 }
 
-/* A backtrace_syminfo_callback that can call into a
-   backtrace_full_callback, used when we have a symbol table but no
-   debug info.  */
+// A backtrace_syminfo_callback that can call into a
+// backtrace_full_callback, used when we have a symbol table but no
+// debug info.
 
 void backtrace_syminfo_to_full_callback(void *data, uintptr_t pc,
                                         const char *symname,
@@ -416,8 +392,8 @@ void backtrace_syminfo_to_full_callback(void *data, uintptr_t pc,
   bdata->ret = bdata->full_callback(bdata->full_data, pc, NULL, 0, symname);
 }
 
-/* An error callback that corresponds to
-   backtrace_syminfo_to_full_callback.  */
+// An error callback that corresponds to
+// backtrace_syminfo_to_full_callback.
 
 void backtrace_syminfo_to_full_error_callback(void *data, const char *msg,
                                               int errnum) {

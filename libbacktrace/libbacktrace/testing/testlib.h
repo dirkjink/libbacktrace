@@ -1,70 +1,36 @@
-/* testlib.h -- Header for test functions for libbacktrace library
-   Copyright (C) 2012-2026 Free Software Foundation, Inc.
-   Written by Ian Lance Taylor, Google.
+// SPDX-FileCopyrightText: 2012-2026 Free Software Foundation, Inc.
+// SPDX-FileContributor: Ian Lance Taylor, Google
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
+// Header for test functions for libbacktrace library.
 
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
-
-#ifndef LIBBACKTRACE_TESTLIB_H
-#define LIBBACKTRACE_TESTLIB_H
+#pragma once
 
 #include <stddef.h>
 #include <stdint.h>
-
-/* Portable attribute syntax.  Actually some of these tests probably
-   won't work if the attributes are not recognized.  */
-
-#ifndef GCC_VERSION
-#  define GCC_VERSION (__GNUC__ * 1000 + __GNUC_MINOR__)
-#endif
-
-#if (GCC_VERSION < 2007)
-#  define __attribute__(x)
-#endif
 
 #ifndef ATTRIBUTE_UNUSED
 #  define ATTRIBUTE_UNUSED __attribute__((__unused__))
 #endif
 
-/* Keep the compiler from cloning or otherwise changing a function based on
-   its callers.  With LTO it would rename functions that the tests look
-   for.  */
+// Keep the compiler from cloning or otherwise changing a function based on
+// its callers.  With LTO it would rename functions that the tests look
+// for.
 
-#ifdef __has_attribute
-#  if __has_attribute(noipa)
-#    define ATTRIBUTE_NOIPA __attribute__((noipa))
-#  endif
-#endif
-#ifndef ATTRIBUTE_NOIPA
+// GCC has noipa, Clang optnone.
+#if __has_attribute(noipa)
+#  define ATTRIBUTE_NOIPA __attribute__((noipa))
+#else
 #  define ATTRIBUTE_NOIPA
 #endif
+#if __has_attribute(optnone)
+#  define ATTRIBUTE_OPTNONE __attribute__((optnone))
+#else
+#  define ATTRIBUTE_OPTNONE
+#endif
 
-/* Used to collect backtrace info.  */
+// Used to collect backtrace info.
 
 struct info {
   char *filename;
@@ -72,7 +38,7 @@ struct info {
   char *function;
 };
 
-/* Passed to backtrace callback function.  */
+// Passed to backtrace callback function.
 
 struct bdata {
   struct info *all;
@@ -81,7 +47,7 @@ struct bdata {
   int failed;
 };
 
-/* Passed to backtrace_simple callback function.  */
+// Passed to backtrace_simple callback function.
 
 struct sdata {
   uintptr_t *addrs;
@@ -90,7 +56,7 @@ struct sdata {
   int failed;
 };
 
-/* Passed to backtrace_syminfo callback function.  */
+// Passed to backtrace_syminfo callback function.
 
 struct symdata {
   const char *name;
@@ -98,11 +64,11 @@ struct symdata {
   int failed;
 };
 
-/* The backtrace state.  */
+// The backtrace state.
 
 extern void *state;
 
-/* The number of failures.  */
+// The number of failures.
 
 extern int failures;
 
@@ -118,5 +84,3 @@ extern void callback_three(void *, uintptr_t, const char *, uintptr_t,
                            uintptr_t);
 extern void error_callback_three(void *, const char *, int);
 extern void error_callback_create(void *, const char *, int);
-
-#endif /* !defined(LIBBACKTRACE_TESTLIB_H) */

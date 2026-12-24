@@ -1,34 +1,9 @@
-/* ztest.c -- Test for libbacktrace inflate code.
-   Copyright (C) 2017-2026 Free Software Foundation, Inc.
-   Written by Ian Lance Taylor, Google.
+// SPDX-FileCopyrightText: 2017-2026 Free Software Foundation, Inc.
+// SPDX-FileContributor: Ian Lance Taylor, Google
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
+// Test for libbacktrace inflate code.
 
 #include <libbacktrace/private/config.h>
 
@@ -64,7 +39,7 @@ static int xclock_gettime(xclockid_t id ATTRIBUTE_UNUSED,
 #  undef CLOCK_REALTIME
 #  define CLOCK_REALTIME 0
 
-#endif /* !defined(HAVE_CLOCK_GETTIME) */
+#endif  // !defined(HAVE_CLOCK_GETTIME)
 
 #ifdef CLOCK_PROCESS_CPUTIME_ID
 #  define ZLIB_CLOCK_GETTIME_ARG CLOCK_PROCESS_CPUTIME_ID
@@ -72,7 +47,7 @@ static int xclock_gettime(xclockid_t id ATTRIBUTE_UNUSED,
 #  define ZLIB_CLOCK_GETTIME_ARG CLOCK_REALTIME
 #endif
 
-/* Some tests for the local zlib inflation code.  */
+// Some tests for the local zlib inflation code.
 
 struct zlib_test {
   const char *name;
@@ -82,7 +57,7 @@ struct zlib_test {
   size_t compressed_len;
 };
 
-/* Error callback.  */
+// Error callback.
 
 static void error_callback_compress(void *vdata ATTRIBUTE_UNUSED,
                                     const char *msg, int errnum) {
@@ -120,10 +95,10 @@ static const struct zlib_test tests[] = {
         22,
     },
     {
-        /* This stream is 23 bytes long, so it ends three bytes past a
-           4-byte boundary when it starts at one, and its last codes are
-           one and two bits long.  The inflater then needs bytes of the
-           checksum after the last 32-bit word it can read.  */
+        // This stream is 23 bytes long, so it ends three bytes past a
+        // 4-byte boundary when it starts at one, and its last codes are
+        // one and two bits long.  The inflater then needs bytes of the
+        // checksum after the last 32-bit word it can read.
         "short codes at end",
         "ababababababababa",
         0,
@@ -189,7 +164,7 @@ static const struct zlib_test tests[] = {
         152,
     }};
 
-/* Test the hand coded samples.  */
+// Test the hand coded samples.
 
 static void test_samples(struct backtrace_state *state) {
   size_t i;
@@ -246,8 +221,8 @@ static void test_samples(struct backtrace_state *state) {
 
 #ifdef HAVE_ZLIB
 
-/* Given a set of TRIALS timings, discard the lowest and highest
-   values and return the mean average of the rest.  */
+// Given a set of TRIALS timings, discard the lowest and highest
+// values and return the mean average of the rest.
 
 static size_t average_time(const size_t *times, size_t trials) {
   size_t imax;
@@ -283,7 +258,7 @@ static size_t average_time(const size_t *times, size_t trials) {
 
 #endif
 
-/* Test a larger text, if available.  */
+// Test a larger text, if available.
 
 static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
 #ifdef HAVE_ZLIB
@@ -355,7 +330,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   }
 
   if (orig_buf == NULL) {
-    /* We couldn't find an input file.  */
+    // We couldn't find an input file.
     printf("UNSUPPORTED: inflate large\n");
     return;
   }
@@ -377,7 +352,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
 
   compressed_bufsize = compress_sizearg + 12;
 
-  /* Prepare the header that our library expects.  */
+  // Prepare the header that our library expects.
   memcpy(compressed_buf, "ZLIB", 4);
   for (i = 0; i < 8; ++i) {
     compressed_buf[i + 4] = (orig_bufsize >> ((7 - i) * 8)) & 0xff;
@@ -467,7 +442,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
     ztimes[i] = ztime;
   }
 
-  /* Toss the highest and lowest times and average the rest.  */
+  // Toss the highest and lowest times and average the rest.
   ctime = average_time(ctimes, trials);
   ztime = average_time(ztimes, trials);
 
@@ -491,14 +466,19 @@ fail:
     free(uncompressed_buf);
   }
 
-#else /* !HAVE_ZLIB */
+#else  // !HAVE_ZLIB
 
   printf("UNSUPPORTED: inflate large\n");
 
-#endif /* !HAVE_ZLIB */
+#endif  // !HAVE_ZLIB
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
+  // What is tested: the inflate decompressor of elf.c on small samples
+  //   and on a book that zlib compresses, where zlib is installed.
+  // Success criteria: the decompressed bytes are the original ones.
+  // Why it matters: debug sections are often compressed with zlib; the
+  //   library must not depend on zlib to read them.
   struct backtrace_state *state;
 
   state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,

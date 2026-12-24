@@ -1,38 +1,15 @@
-/* pecoff.c -- Get debug data from a PE/COFFF file for backtraces.
-   Copyright (C) 2015-2026 Free Software Foundation, Inc.
-   Adapted from elf.c by Tristan Gingold, AdaCore.
+// SPDX-FileCopyrightText: 2015-2026 Free Software Foundation, Inc.
+// SPDX-FileContributor: Tristan Gingold, AdaCore
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
+// Get debug data from a PE/COFF file for backtraces. Adapted from elf.c by
+// Tristan Gingold, AdaCore.
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
+#include <libbacktrace/private/platform_config.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -53,25 +30,25 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #    include <tlhelp32.h>
 
 #    ifdef UNICODE
-/* If UNICODE is defined, all the symbols are replaced by a macro to use the
-   wide variant. But we need the ansi variant, so undef the macros. */
+// If UNICODE is defined, all the symbols are replaced by a macro to use the
+// wide variant. But we need the ansi variant, so undef the macros.
 #      undef MODULEENTRY32
 #      undef Module32First
 #      undef Module32Next
 #    endif
 #  endif
 
-#  if defined(_ARM_)
+#  if LIBBACKTRACE_IS(CPU_ARM)
 #    define NTAPI
 #  else
 #    define NTAPI __stdcall
 #  endif
 
-/* This is a simplified (but binary compatible) version of what Microsoft
-   defines in their documentation. */
+// This is a simplified (but binary compatible) version of what Microsoft
+// defines in their documentation.
 struct dll_notification_data {
   ULONG reserved;
-  /* The name as UNICODE_STRING struct. */
+  // The name as UNICODE_STRING struct.
   PVOID full_dll_name;
   PVOID base_dll_name;
   PVOID dll_base;
@@ -88,7 +65,7 @@ typedef NTSTATUS(NTAPI *LDR_REGISTER_FUNCTION)(ULONG, LDR_DLL_NOTIFICATION,
                                                PVOID, PVOID *);
 #endif
 
-/* Coff file header.  */
+// Coff file header.
 
 typedef struct {
   uint16_t machine;
@@ -100,7 +77,7 @@ typedef struct {
   uint16_t characteristics;
 } b_coff_file_header;
 
-/* Coff optional header.  */
+// Coff optional header.
 
 typedef struct {
   uint16_t magic;
@@ -122,12 +99,12 @@ typedef struct {
   } u;
 } b_coff_optional_header;
 
-/* Values of magic in optional header.  */
+// Values of magic in optional header.
 
-#define PE_MAGIC 0x10b  /* PE32 executable.  */
-#define PEP_MAGIC 0x20b /* PE32+ executable (for 64bit targets).  */
+#define PE_MAGIC 0x10b   // PE32 executable.
+#define PEP_MAGIC 0x20b  // PE32+ executable (for 64bit targets).
 
-/* Coff section header.  */
+// Coff section header.
 
 typedef struct {
   char name[8];
@@ -142,7 +119,7 @@ typedef struct {
   uint32_t characteristics;
 } b_coff_section_header;
 
-/* Coff symbol name.  */
+// Coff symbol name.
 
 typedef union {
   char short_name[8];
@@ -152,7 +129,7 @@ typedef union {
   } long_name;
 } b_coff_name;
 
-/* Coff symbol (external representation which is unaligned).  */
+// Coff symbol (external representation which is unaligned).
 
 typedef struct {
   b_coff_name name;
@@ -163,16 +140,16 @@ typedef struct {
   unsigned char number_of_aux_symbols;
 } b_coff_external_symbol;
 
-/* Symbol types.  */
+// Symbol types.
 
-#define N_TBSHFT 4                 /* Shift for the derived type.  */
-#define IMAGE_SYM_DTYPE_FUNCTION 2 /* Function derived type.  */
+#define N_TBSHFT 4                  // Shift for the derived type.
+#define IMAGE_SYM_DTYPE_FUNCTION 2  // Function derived type.
 
-/* Size of a coff symbol.  */
+// Size of a coff symbol.
 
 #define SYM_SZ 18
 
-/* Coff symbol, internal representation (aligned).  */
+// Coff symbol, internal representation (aligned).
 
 typedef struct {
   const char *name;
@@ -182,43 +159,43 @@ typedef struct {
   uint16_t sc;
 } b_coff_internal_symbol;
 
-/* Names of sections, indexed by enum dwarf_section in internal.h.  */
+// Names of sections, indexed by enum dwarf_section in internal.h.
 
 static const char *const debug_section_names[DEBUG_MAX] = {
     ".debug_info",        ".debug_line",     ".debug_abbrev",
     ".debug_ranges",      ".debug_str",      ".debug_addr",
     ".debug_str_offsets", ".debug_line_str", ".debug_rnglists"};
 
-/* Information we gather for the sections we care about.  */
+// Information we gather for the sections we care about.
 
 struct debug_section_info {
-  /* Section file offset.  */
+  // Section file offset.
   off_t offset;
-  /* Section size.  */
+  // Section size.
   size_t size;
 };
 
-/* Information we keep for an coff symbol.  */
+// Information we keep for an coff symbol.
 
 struct coff_symbol {
-  /* The name of the symbol.  */
+  // The name of the symbol.
   const char *name;
-  /* The address of the symbol.  */
+  // The address of the symbol.
   uintptr_t address;
 };
 
-/* Information to pass to coff_syminfo.  */
+// Information to pass to coff_syminfo.
 
 struct coff_syminfo_data {
-  /* Symbols for the next module.  */
+  // Symbols for the next module.
   struct coff_syminfo_data *next;
-  /* The COFF symbols, sorted by address.  */
+  // The COFF symbols, sorted by address.
   struct coff_symbol *symbols;
-  /* The number of symbols.  */
+  // The number of symbols.
   size_t count;
 };
 
-/* A dummy callback function used when we can't find any debug info.  */
+// A dummy callback function used when we can't find any debug info.
 
 static int coff_nodebug(struct backtrace_state *state ATTRIBUTE_UNUSED,
                         uintptr_t pc ATTRIBUTE_UNUSED,
@@ -230,8 +207,8 @@ static int coff_nodebug(struct backtrace_state *state ATTRIBUTE_UNUSED,
   return 0;
 }
 
-/* A dummy callback function used when we can't find a symbol
-   table.  */
+// A dummy callback function used when we can't find a symbol
+// table.
 
 static void coff_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
                         uintptr_t addr ATTRIBUTE_UNUSED,
@@ -240,7 +217,7 @@ static void coff_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
   error_callback(data, "no symbol table in PE/COFF executable", -1);
 }
 
-/* Read a potentially unaligned 4 byte word at P, using native endianness.  */
+// Read a potentially unaligned 4 byte word at P, using native endianness.
 
 static uint32_t coff_read4(const unsigned char *p) {
   uint32_t res;
@@ -249,9 +226,9 @@ static uint32_t coff_read4(const unsigned char *p) {
   return res;
 }
 
-/* Read a potentially unaligned 2 byte word at P, using native endianness.
-   All 2 byte word in symbols are always aligned, but for coherency all
-   fields are declared as char arrays.  */
+// Read a potentially unaligned 2 byte word at P, using native endianness.
+// All 2 byte word in symbols are always aligned, but for coherency all
+// fields are declared as char arrays.
 
 static uint16_t coff_read2(const unsigned char *p) {
   uint16_t res;
@@ -260,7 +237,7 @@ static uint16_t coff_read2(const unsigned char *p) {
   return res;
 }
 
-/* Return the length (without the trailing 0) of a COFF short name.  */
+// Return the length (without the trailing 0) of a COFF short name.
 
 static size_t coff_short_name_len(const char *name) {
   int i;
@@ -273,8 +250,8 @@ static size_t coff_short_name_len(const char *name) {
   return 8;
 }
 
-/* Return true iff COFF short name CNAME is the same as NAME (a NUL-terminated
-   string).  */
+// Return true iff COFF short name CNAME is the same as NAME (a NUL-terminated
+// string).
 
 static int coff_short_name_eq(const char *name, const char *cname) {
   int i;
@@ -290,7 +267,7 @@ static int coff_short_name_eq(const char *name, const char *cname) {
   return name[8] == 0;
 }
 
-/* Return true iff NAME is the same as string at offset OFF.  */
+// Return true iff NAME is the same as string at offset OFF.
 
 static int coff_long_name_eq(const char *name, unsigned int off,
                              struct backtrace_view *str_view) {
@@ -300,7 +277,7 @@ static int coff_long_name_eq(const char *name, unsigned int off,
   return strcmp(name, (const char *)str_view->data + off) == 0;
 }
 
-/* Compare struct coff_symbol for qsort.  */
+// Compare struct coff_symbol for qsort.
 
 static int coff_symbol_compare(const void *v1, const void *v2) {
   const struct coff_symbol *e1 = (const struct coff_symbol *)v1;
@@ -315,9 +292,9 @@ static int coff_symbol_compare(const void *v1, const void *v2) {
   }
 }
 
-/* Convert SYM to internal (and aligned) format ISYM, using string table
-   from STRTAB and STRTAB_SIZE, and number of sections SECTS_NUM.
-   Return -1 in case of error (invalid section number or string index).  */
+// Convert SYM to internal (and aligned) format ISYM, using string table
+// from STRTAB and STRTAB_SIZE, and number of sections SECTS_NUM.
+// Return -1 in case of error (invalid section number or string index).
 
 static int coff_expand_symbol(b_coff_internal_symbol *isym,
                               const b_coff_external_symbol *sym,
@@ -343,15 +320,15 @@ static int coff_expand_symbol(b_coff_internal_symbol *isym,
   return 0;
 }
 
-/* Return true iff SYM is a defined symbol for a function.  Data symbols
-   aren't considered because they aren't easily identified (same type as
-   section names, presence of symbols defined by the linker script).  */
+// Return true iff SYM is a defined symbol for a function.  Data symbols
+// aren't considered because they aren't easily identified (same type as
+// section names, presence of symbols defined by the linker script).
 
 static int coff_is_function_symbol(const b_coff_internal_symbol *isym) {
   return (isym->type >> N_TBSHFT) == IMAGE_SYM_DTYPE_FUNCTION && isym->sec > 0;
 }
 
-/* Initialize the symbol table info for coff_syminfo.  */
+// Initialize the symbol table info for coff_syminfo.
 
 static int coff_initialize_syminfo(
     struct backtrace_state *state,
@@ -373,8 +350,8 @@ static int coff_initialize_syminfo(
 
   syms_count = syms_size / SYM_SZ;
 
-  /* We only care about function symbols.  Count them.  Also count size of
-     strings for in-symbol names.  */
+  // We only care about function symbols.  Count them.  Also count size of
+  // strings for in-symbol names.
   coff_symbol_count = 0;
   coff_symstr_len = 0;
   for (i = 0; i < syms_count; ++i) {
@@ -402,7 +379,7 @@ static int coff_initialize_syminfo(
     return 0;
   }
 
-  /* Allocate memory for symbols strings.  */
+  // Allocate memory for symbols strings.
   if (coff_symstr_len > 0) {
     coff_symstr =
         ((char *)backtrace_alloc(state, coff_symstr_len, error_callback, data));
@@ -415,7 +392,7 @@ static int coff_initialize_syminfo(
     coff_symstr = NULL;
   }
 
-  /* Copy symbols.  */
+  // Copy symbols.
   coff_sym = coff_symbols;
   coff_str = coff_symstr;
   for (i = 0; i < syms_count; ++i) {
@@ -423,8 +400,8 @@ static int coff_initialize_syminfo(
     b_coff_internal_symbol isym;
 
     if (coff_expand_symbol(&isym, asym, sects_num, strtab, strtab_size)) {
-      /* Should not fail, as it was already tested in the previous
-         loop.  */
+      // Should not fail, as it was already tested in the previous
+      // loop.
       abort();
     }
     if (coff_is_function_symbol(&isym)) {
@@ -442,14 +419,14 @@ static int coff_initialize_syminfo(
       }
 
       if (!is_64) {
-        /* Strip leading '_'.  */
+        // Strip leading '_'.
         if (name[0] == '_') {
           name++;
         }
       }
 
-      /* Symbol value is section relative, so we need to read the address
-         of its section.  */
+      // Symbol value is section relative, so we need to read the address
+      // of its section.
       secnum = coff_read2(asym->section_number);
 
       coff_sym->name = name;
@@ -462,7 +439,7 @@ static int coff_initialize_syminfo(
     i += asym->number_of_aux_symbols;
   }
 
-  /* End of symbols marker.  */
+  // End of symbols marker.
   coff_sym->name = NULL;
   coff_sym->address = -1;
 
@@ -476,7 +453,7 @@ static int coff_initialize_syminfo(
   return 1;
 }
 
-/* Add EDATA to the list in STATE.  */
+// Add EDATA to the list in STATE.
 
 static void coff_add_syminfo_data(struct backtrace_state *state,
                                   struct coff_syminfo_data *sdata) {
@@ -511,9 +488,9 @@ static void coff_add_syminfo_data(struct backtrace_state *state,
   }
 }
 
-/* Compare an ADDR against an elf_symbol for bsearch.  We allocate one
-   extra entry in the array so that this can look safely at the next
-   entry.  */
+// Compare an ADDR against an elf_symbol for bsearch.  We allocate one
+// extra entry in the array so that this can look safely at the next
+// entry.
 
 static int coff_symbol_search(const void *vkey, const void *ventry) {
   const uintptr_t *key = (const uintptr_t *)vkey;
@@ -530,7 +507,7 @@ static int coff_symbol_search(const void *vkey, const void *ventry) {
   }
 }
 
-/* Return the symbol name and value for an ADDR.  */
+// Return the symbol name and value for an ADDR.
 
 static void coff_syminfo(
     struct backtrace_state *state, uintptr_t addr,
@@ -588,8 +565,8 @@ static void coff_syminfo(
   }
 }
 
-/* Add the backtrace data for one PE/COFF file.  Returns 1 on success,
-   0 on failure (in both cases descriptor is closed).  */
+// Add the backtrace data for one PE/COFF file.  Returns 1 on success,
+// 0 on failure (in both cases descriptor is closed).
 
 static int coff_add(struct backtrace_state *state, int descriptor,
                     backtrace_error_callback error_callback, void *data,
@@ -635,7 +612,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   str_view_valid = 0;
   debug_view_valid = 0;
 
-  /* Map the MS-DOS stub (if any) and extract file header offset.  */
+  // Map the MS-DOS stub (if any) and extract file header offset.
   if (!backtrace_get_view(state, descriptor, 0, 0x40, error_callback, data,
                           &fhdr_view)) {
     goto fail;
@@ -653,7 +630,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
 
   backtrace_release_view(state, &fhdr_view, error_callback, data);
 
-  /* Map the coff file header.  */
+  // Map the coff file header.
   if (!backtrace_get_view(state, descriptor, fhdr_off,
                           sizeof(b_coff_file_header) + 4, error_callback, data,
                           &fhdr_view)) {
@@ -668,7 +645,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     memcpy(&fhdr, (const unsigned char *)fhdr_view.data + 4, sizeof fhdr);
   } else {
     memcpy(&fhdr, fhdr_view.data, sizeof fhdr);
-    /* TODO: test fhdr.machine for coff but non-PE platforms.  */
+    // TODO: test fhdr.machine for coff but non-PE platforms.
     magic_ok = 0;
   }
   backtrace_release_view(state, &fhdr_view, error_callback, data);
@@ -685,10 +662,10 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   opt_sects_size = (fhdr.size_of_optional_header +
                     sects_num * sizeof(b_coff_section_header));
 
-  /* To translate PC to file/line when using DWARF, we need to find
-     the .debug_info and .debug_line sections.  */
+  // To translate PC to file/line when using DWARF, we need to find
+  // the .debug_info and .debug_line sections.
 
-  /* Read the optional header and the section headers.  */
+  // Read the optional header and the section headers.
 
   if (!backtrace_get_view(state, descriptor, opt_sects_off, opt_sects_size,
                           error_callback, data, &sects_view)) {
@@ -714,18 +691,18 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     }
   }
 
-  /* Read the symbol table and the string table.  */
+  // Read the symbol table and the string table.
 
   if (fhdr.pointer_to_symbol_table == 0) {
-    /* No symbol table, no string table.  */
+    // No symbol table, no string table.
     str_off = 0;
     str_size = 0;
     syms_num = 0;
     syms_size = 0;
   } else {
-    /* Symbol table is followed by the string table.  The string table
-       starts with its length (on 4 bytes).
-       Map the symbol table and the length of the string table.  */
+    // Symbol table is followed by the string table.  The string table
+    // starts with its length (on 4 bytes).
+    // Map the symbol table and the length of the string table.
     syms_off = fhdr.pointer_to_symbol_table;
     syms_size = syms_num * SYM_SZ;
 
@@ -740,7 +717,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     str_off = syms_off + syms_size;
 
     if (str_size > 4) {
-      /* Map string table (including the length word).  */
+      // Map string table (including the length word).
 
       if (!backtrace_get_view(state, descriptor, str_off, str_size,
                               error_callback, data, &str_view)) {
@@ -752,14 +729,14 @@ static int coff_add(struct backtrace_state *state, int descriptor,
 
   memset(sections, 0, sizeof sections);
 
-  /* Look for the symbol table.  */
+  // Look for the symbol table.
   for (i = 0; i < sects_num; ++i) {
     const b_coff_section_header *s = sects + i;
     unsigned int str_off;
     int j;
 
     if (s->name[0] == '/') {
-      /* Extended section name.  */
+      // Extended section name.
       str_off = atoi(s->name + 1);
     } else {
       str_off = 0;
@@ -787,9 +764,9 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   if (syms_num != 0) {
     struct coff_syminfo_data *sdata;
 
-    /* Use the address where the module was loaded, which differs from
-       the preferred address with ASLR.  Without windows.h we don't
-       know it.  */
+    // Use the address where the module was loaded, which differs from
+    // the preferred address with ASLR.  Without windows.h we don't
+    // know it.
     module_base = image_base;
 #ifdef HAVE_WINDOWS_H
     module_base.m = module_handle;
@@ -820,8 +797,8 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     syms_view_valid = 0;
   }
 
-  /* Read all the debug sections in a single view, since they are
-     probably adjacent in the file.  We never release this view.  */
+  // Read all the debug sections in a single view, since they are
+  // probably adjacent in the file.  We never release this view.
 
   min_offset = 0;
   max_offset = 0;
@@ -854,7 +831,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   }
   debug_view_valid = 1;
 
-  /* We've read all we need from the executable.  */
+  // We've read all we need from the executable.
   if (!backtrace_close(descriptor, error_callback, data)) {
     goto fail;
   }
@@ -877,8 +854,8 @@ static int coff_add(struct backtrace_state *state, int descriptor,
 #endif
 
   if (!backtrace_dwarf_add(state, base_address, &dwarf_sections,
-                           0,    /* FIXME: is_bigendian */
-                           NULL, /* altlink */
+                           0,     // FIXME: is_bigendian
+                           NULL,  // altlink
                            error_callback, data, fileline_fn,
                            NULL /* returned fileline_entry */)) {
     goto fail;
@@ -908,9 +885,9 @@ fail:
 }
 
 #ifdef HAVE_WINDOWS_H
-/* Error callback for dll_notification.  We are called when the program
-   loads a DLL, not from a libbacktrace function, so there is no caller to
-   report an error to.  */
+// Error callback for dll_notification.  We are called when the program
+// loads a DLL, not from a libbacktrace function, so there is no caller to
+// report an error to.
 
 static void dll_notification_error(void *data ATTRIBUTE_UNUSED,
                                    const char *msg ATTRIBUTE_UNUSED,
@@ -952,16 +929,16 @@ dll_notification(ULONG reason, struct dll_notification_data *notification_data,
            &found_sym, &found_dwarf, (uintptr_t)module_handle);
 }
 
-/* Return the handle of the loaded module whose file is FILENAME, which is a
-   DLL if libbacktrace is used for the symbols of a DLL.  Return the handle
-   of the executable if there is no such module.  */
+// Return the handle of the loaded module whose file is FILENAME, which is a
+// DLL if libbacktrace is used for the symbols of a DLL.  Return the handle
+// of the executable if there is no such module.
 
 static HMODULE coff_module_handle(const char *filename) {
   char path[MAX_PATH];
   DWORD len;
 
-  /* GetModuleHandle requires backslashes, and it takes a relative name as
-     the name of any loaded module.  */
+  // GetModuleHandle requires backslashes, and it takes a relative name as
+  // the name of any loaded module.
   len = GetFullPathNameA(filename, sizeof path, path, NULL);
   if (len > 0 && len < sizeof path) {
     HMODULE handle;
@@ -974,11 +951,11 @@ static HMODULE coff_module_handle(const char *filename) {
 
   return GetModuleHandle(NULL);
 }
-#endif /* defined(HAVE_WINDOWS_H) */
+#endif  // defined(HAVE_WINDOWS_H)
 
-/* Initialize the backtrace data we need from an ELF executable.  At
-   the ELF level, all we need to do is find the debug info
-   sections.  */
+// Initialize the backtrace data we need from an ELF executable.  At
+// the ELF level, all we need to do is find the debug info
+// sections.
 
 int backtrace_initialize(struct backtrace_state *state,
                          const char *filename ATTRIBUTE_UNUSED, int descriptor,
@@ -1048,8 +1025,8 @@ int backtrace_initialize(struct backtrace_state *state,
 #endif
 
 #ifdef HAVE_WINDOWS_H
-  /* Don't register for notifications on behalf of a DLL: we can't undo it,
-     and Windows would call us after the DLL has been unloaded.  */
+  // Don't register for notifications on behalf of a DLL: we can't undo it,
+  // and Windows would call us after the DLL has been unloaded.
   if (is_executable) {
     nt_dll_handle = GetModuleHandleW(L"ntdll.dll");
     if (nt_dll_handle) {
@@ -1060,13 +1037,13 @@ int backtrace_initialize(struct backtrace_state *state,
       if (register_func) {
         PVOID cookie;
 
-        /* Don't pass ERROR_CALLBACK and DATA: they are only valid
-           during this call.  */
+        // Don't pass ERROR_CALLBACK and DATA: they are only valid
+        // during this call.
         register_func(0, &dll_notification, state, &cookie);
       }
     }
   }
-#endif /* defined(HAVE_WINDOWS_H) */
+#endif  // defined(HAVE_WINDOWS_H)
 
   if (!state->threaded) {
     if (found_sym) {
@@ -1082,8 +1059,8 @@ int backtrace_initialize(struct backtrace_state *state,
     }
   }
 
-  /* If another thread has already initialized the information, return
-     its function.  The caller stores what we return.  */
+  // If another thread has already initialized the information, return
+  // its function.  The caller stores what we return.
   if (!state->threaded) {
     *fileline_fn = state->fileline_fn;
   } else {

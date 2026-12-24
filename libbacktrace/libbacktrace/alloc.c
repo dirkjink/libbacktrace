@@ -1,34 +1,9 @@
-/* alloc.c -- Memory allocation without mmap.
-   Copyright (C) 2012-2026 Free Software Foundation, Inc.
-   Written by Ian Lance Taylor, Google.
+// SPDX-FileCopyrightText: 2012-2026 Free Software Foundation, Inc.
+// SPDX-FileContributor: Ian Lance Taylor, Google
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
+// Memory allocation without mmap.
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
@@ -38,13 +13,13 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <stdlib.h>
 #include <sys/types.h>
 
-/* Allocation routines to use on systems that do not support anonymous
-   mmap.  This implementation just uses malloc, which means that the
-   backtrace functions may not be safely invoked from a signal
-   handler.  */
+// Allocation routines to use on systems that do not support anonymous
+// mmap.  This implementation just uses malloc, which means that the
+// backtrace functions may not be safely invoked from a signal
+// handler.
 
-/* Allocate memory like malloc.  If ERROR_CALLBACK is NULL, don't
-   report an error.  */
+// Allocate memory like malloc.  If ERROR_CALLBACK is NULL, don't
+// report an error.
 
 void *backtrace_alloc(struct backtrace_state *state ATTRIBUTE_UNUSED,
                       size_t size, backtrace_error_callback error_callback,
@@ -60,7 +35,7 @@ void *backtrace_alloc(struct backtrace_state *state ATTRIBUTE_UNUSED,
   return ret;
 }
 
-/* Free memory.  */
+// Free memory.
 
 void backtrace_free(struct backtrace_state *state ATTRIBUTE_UNUSED, void *p,
                     size_t size ATTRIBUTE_UNUSED,
@@ -69,7 +44,7 @@ void backtrace_free(struct backtrace_state *state ATTRIBUTE_UNUSED, void *p,
   free(p);
 }
 
-/* Grow VEC by SIZE bytes.  */
+// Grow VEC by SIZE bytes.
 
 void *backtrace_vector_grow(struct backtrace_state *state ATTRIBUTE_UNUSED,
                             size_t size,
@@ -109,7 +84,7 @@ void *backtrace_vector_grow(struct backtrace_state *state ATTRIBUTE_UNUSED,
   return ret;
 }
 
-/* Finish the current allocation on VEC.  */
+// Finish the current allocation on VEC.
 
 void *backtrace_vector_finish(struct backtrace_state *state,
                               struct backtrace_vector *vec,
@@ -117,9 +92,9 @@ void *backtrace_vector_finish(struct backtrace_state *state,
                               void *data) {
   void *ret;
 
-  /* With this allocator we call realloc in backtrace_vector_grow,
-     which means we can't easily reuse the memory here.  So just
-     release it.  */
+  // With this allocator we call realloc in backtrace_vector_grow,
+  // which means we can't easily reuse the memory here.  So just
+  // release it.
   if (!backtrace_vector_release(state, vec, error_callback, data)) {
     return NULL;
   }
@@ -130,7 +105,7 @@ void *backtrace_vector_finish(struct backtrace_state *state,
   return ret;
 }
 
-/* Release any extra space allocated for VEC.  */
+// Release any extra space allocated for VEC.
 
 int backtrace_vector_release(struct backtrace_state *state ATTRIBUTE_UNUSED,
                              struct backtrace_vector *vec,
@@ -139,8 +114,8 @@ int backtrace_vector_release(struct backtrace_state *state ATTRIBUTE_UNUSED,
   vec->alc = 0;
 
   if (vec->size == 0) {
-    /* As of C17, realloc with size 0 is marked as an obsolescent feature, use
-       free instead.  */
+    // As of C17, realloc with size 0 is marked as an obsolescent feature, use
+    // free instead.
     free(vec->base);
     vec->base = NULL;
     return 1;

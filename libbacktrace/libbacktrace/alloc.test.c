@@ -1,33 +1,8 @@
-/* allocfail.c -- Test for libbacktrace library
-   Copyright (C) 2018-2026 Free Software Foundation, Inc.
+// SPDX-FileCopyrightText: 2018-2026 Free Software Foundation, Inc.
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
+// Test for libbacktrace library.
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
@@ -90,9 +65,18 @@ static int f3(int f1line ATTRIBUTE_UNUSED, int f2line ATTRIBUTE_UNUSED) {
   return failures;
 }
 
-/* Run all the tests.  */
+// Run all the tests.
 
 int main(int argc, char **argv) {
+  // What is tested: backtrace_full() when an allocation fails: the
+  //   library is linked with an allocator that makes the n-th
+  //   allocation fail, n being the argument.
+  // Success criteria: the program ends without a crash; without an
+  //   argument it reports the number of allocations, which
+  //   tools/run_alloc_test.sh reads to make each of them fail.
+  // Why it matters: backtraces are made when something is wrong
+  //   already; out of memory must not turn into a crash or an endless
+  //   loop.
   uint64_t fail_at = 0;
 
   if (argc == 2) {

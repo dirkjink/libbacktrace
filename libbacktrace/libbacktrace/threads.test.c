@@ -1,36 +1,11 @@
-/* ttest.c -- Test for libbacktrace library
-   Copyright (C) 2017-2026 Free Software Foundation, Inc.
-   Written by Ian Lance Taylor, Google.
+// SPDX-FileCopyrightText: 2017-2026 Free Software Foundation, Inc.
+// SPDX-FileContributor: Ian Lance Taylor, Google
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
+// Test for libbacktrace library.
 
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
-
-/* Test using the libbacktrace library from multiple threads.  */
+// Test using the libbacktrace library from multiple threads.
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
@@ -46,12 +21,12 @@ POSSIBILITY OF SUCH DAMAGE.  */
 static int f2(int) __attribute__((noinline)) ATTRIBUTE_NOIPA;
 static int f3(int, int) __attribute__((noinline)) ATTRIBUTE_NOIPA;
 
-/* Test that a simple backtrace works.  This is called via
-   pthread_create.  It returns the number of failures, as void *.  */
+// Test that a simple backtrace works.  This is called via
+// pthread_create.  It returns the number of failures, as void *.
 
 static void *test1_thread(void *arg ATTRIBUTE_UNUSED) {
-  /* Returning a value here and elsewhere avoids a tailcall which
-     would mess up the backtrace.  */
+  // Returning a value here and elsewhere avoids a tailcall which
+  // would mess up the backtrace.
   return (void *)(uintptr_t)(f2(__LINE__) - 2);
 }
 
@@ -90,7 +65,7 @@ static int f3(int f1line, int f2line) {
   return data.failed;
 }
 
-/* Run the test with 10 threads simultaneously.  */
+// Run the test with 10 threads simultaneously.
 
 #define THREAD_COUNT 10
 
@@ -128,6 +103,13 @@ static void test1(void) {
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
+  // What is tested: backtrace_full() called by many threads at once
+  //   with one state that was created with the flag THREADED.
+  // Success criteria: each thread gets the right file, line and
+  //   function in every frame.
+  // Why it matters: the first calls all read the debug information; a
+  //   race there would give wrong frames or a crash, and only
+  //   sometimes.
   state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
                                  error_callback_create, NULL);
 

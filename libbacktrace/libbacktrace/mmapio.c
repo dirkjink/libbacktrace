@@ -1,34 +1,9 @@
-/* mmapio.c -- File views using mmap.
-   Copyright (C) 2012-2026 Free Software Foundation, Inc.
-   Written by Ian Lance Taylor, Google.
+// SPDX-FileCopyrightText: 2012-2026 Free Software Foundation, Inc.
+// SPDX-FileContributor: Ian Lance Taylor, Google
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
+// File views using mmap.
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
@@ -48,10 +23,10 @@ extern int getpagesize(void);
 #  define MAP_FAILED ((void *)-1)
 #endif
 
-/* This file implements file views and memory allocation when mmap is
-   available.  */
+// This file implements file views and memory allocation when mmap is
+// available.
 
-/* Create a view of SIZE bytes from DESCRIPTOR at OFFSET.  */
+// Create a view of SIZE bytes from DESCRIPTOR at OFFSET.
 
 int backtrace_get_view(struct backtrace_state *state ATTRIBUTE_UNUSED,
                        int descriptor, off_t offset, uint64_t size,
@@ -68,12 +43,12 @@ int backtrace_get_view(struct backtrace_state *state ATTRIBUTE_UNUSED,
     return 0;
   }
 
-  /* mmap accepts a range beyond the end of the file, and the first
-     read of those bytes then raises SIGBUS.  A truncated file reaches
-     that point easily: the dynamic loader only needs the PT_LOAD
-     segments at the front of a shared library, so a half-copied one
-     still loads, with its section headers and debug sections beyond
-     the end of the file.  Refuse such a range here, as read.c does.  */
+  // mmap accepts a range beyond the end of the file, and the first
+  // read of those bytes then raises SIGBUS.  A truncated file reaches
+  // that point easily: the dynamic loader only needs the PT_LOAD
+  // segments at the front of a shared library, so a half-copied one
+  // still loads, with its section headers and debug sections beyond
+  // the end of the file.  Refuse such a range here, as read.c does.
   if (fstat(descriptor, &st) < 0) {
     error_callback(data, "fstat", errno);
     return 0;
@@ -104,7 +79,7 @@ int backtrace_get_view(struct backtrace_state *state ATTRIBUTE_UNUSED,
   return 1;
 }
 
-/* Release a view read by backtrace_get_view.  */
+// Release a view read by backtrace_get_view.
 
 void backtrace_release_view(struct backtrace_state *state ATTRIBUTE_UNUSED,
                             struct backtrace_view *view,

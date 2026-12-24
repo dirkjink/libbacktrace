@@ -1,34 +1,9 @@
-/* mmap.c -- Memory allocation with mmap.
-   Copyright (C) 2012-2026 Free Software Foundation, Inc.
-   Written by Ian Lance Taylor, Google.
+// SPDX-FileCopyrightText: 2012-2026 Free Software Foundation, Inc.
+// SPDX-FileContributor: Ian Lance Taylor, Google
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
+// Memory allocation with mmap.
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
@@ -45,9 +20,9 @@ POSSIBILITY OF SUCH DAMAGE.  */
 extern int getpagesize(void);
 #endif
 
-/* Memory allocation on systems that provide anonymous mmap.  This
-   permits the backtrace functions to be invoked from a signal
-   handler, assuming that mmap is async-signal safe.  */
+// Memory allocation on systems that provide anonymous mmap.  This
+// permits the backtrace functions to be invoked from a signal
+// handler, assuming that mmap is async-signal safe.
 
 #ifndef MAP_ANONYMOUS
 #  define MAP_ANONYMOUS MAP_ANON
@@ -57,23 +32,23 @@ extern int getpagesize(void);
 #  define MAP_FAILED ((void *)-1)
 #endif
 
-/* A list of free memory blocks.  */
+// A list of free memory blocks.
 
 struct backtrace_freelist_struct {
-  /* Next on list.  */
+  // Next on list.
   struct backtrace_freelist_struct *next;
-  /* Size of this block, including this structure.  */
+  // Size of this block, including this structure.
   size_t size;
 };
 
-/* Free memory allocated by backtrace_alloc.  */
+// Free memory allocated by backtrace_alloc.
 
 static void backtrace_free_locked(struct backtrace_state *state, void *addr,
                                   size_t size) {
-  /* Just leak small blocks.  We don't have to be perfect.  Don't put
-     more than 16 entries on the free list, to avoid wasting time
-     searching when allocating a block.  If we have more than 16
-     entries, leak the smallest entry.  */
+  // Just leak small blocks.  We don't have to be perfect.  Don't put
+  // more than 16 entries on the free list, to avoid wasting time
+  // searching when allocating a block.  If we have more than 16
+  // entries, leak the smallest entry.
 
   if (size >= sizeof(struct backtrace_freelist_struct)) {
     size_t c;
@@ -103,8 +78,8 @@ static void backtrace_free_locked(struct backtrace_state *state, void *addr,
   }
 }
 
-/* Allocate memory like malloc.  If ERROR_CALLBACK is NULL, don't
-   report an error.  */
+// Allocate memory like malloc.  If ERROR_CALLBACK is NULL, don't
+// report an error.
 
 void *backtrace_alloc(struct backtrace_state *state, size_t size,
                       backtrace_error_callback error_callback, void *data) {
@@ -117,10 +92,10 @@ void *backtrace_alloc(struct backtrace_state *state, size_t size,
 
   ret = NULL;
 
-  /* If we can acquire the lock, then see if there is space on the
-     free list.  If we can't acquire the lock, drop straight into
-     using mmap.  __sync_lock_test_and_set returns the old state of
-     the lock, so we have acquired it if it returns 0.  */
+  // If we can acquire the lock, then see if there is space on the
+  // free list.  If we can't acquire the lock, drop straight into
+  // using mmap.  __sync_lock_test_and_set returns the old state of
+  // the lock, so we have acquired it if it returns 0.
 
   if (!state->threaded) {
     locked = 1;
@@ -136,8 +111,8 @@ void *backtrace_alloc(struct backtrace_state *state, size_t size,
         p = *pp;
         *pp = p->next;
 
-        /* Round for alignment; we assume that no type we care about
-           is more than 8 bytes.  */
+        // Round for alignment; we assume that no type we care about
+        // is more than 8 bytes.
         size = (size + 7) & ~(size_t)7;
         if (size < p->size) {
           backtrace_free_locked(state, (char *)p + size, p->size - size);
@@ -155,7 +130,7 @@ void *backtrace_alloc(struct backtrace_state *state, size_t size,
   }
 
   if (ret == NULL) {
-    /* Allocate a new page.  */
+    // Allocate a new page.
 
     pagesize = getpagesize();
     asksize = (size + pagesize - 1) & ~(pagesize - 1);
@@ -179,42 +154,42 @@ void *backtrace_alloc(struct backtrace_state *state, size_t size,
   return ret;
 }
 
-/* Free memory allocated by backtrace_alloc.  */
+// Free memory allocated by backtrace_alloc.
 
 void backtrace_free(struct backtrace_state *state, void *addr, size_t size,
                     backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
                     void *data ATTRIBUTE_UNUSED) {
   int locked;
 
-  /* Like free, accept a NULL pointer.  After a failed allocation
-     callers may free an array that was never allocated.  */
+  // Like free, accept a NULL pointer.  After a failed allocation
+  // callers may free an array that was never allocated.
   if (addr == NULL) {
     return;
   }
 
-  /* If we are freeing a large aligned block, just release it back to
-     the system.  This case arises when growing a vector for a large
-     binary with lots of debug info.  Calling munmap here may cause us
-     to call mmap again if there is also a large shared library; we
-     just live with that.  */
+  // If we are freeing a large aligned block, just release it back to
+  // the system.  This case arises when growing a vector for a large
+  // binary with lots of debug info.  Calling munmap here may cause us
+  // to call mmap again if there is also a large shared library; we
+  // just live with that.
   if (size >= 16 * 4096) {
     size_t pagesize;
 
     pagesize = getpagesize();
     if (((uintptr_t)addr & (pagesize - 1)) == 0 &&
         (size & (pagesize - 1)) == 0) {
-      /* If munmap fails for some reason, just add the block to
-         the freelist.  */
+      // If munmap fails for some reason, just add the block to
+      // the freelist.
       if (munmap(addr, size) == 0) {
         return;
       }
     }
   }
 
-  /* If we can acquire the lock, add the new space to the free list.
-     If we can't acquire the lock, just leak the memory.
-     __sync_lock_test_and_set returns the old state of the lock, so we
-     have acquired it if it returns 0.  */
+  // If we can acquire the lock, add the new space to the free list.
+  // If we can't acquire the lock, just leak the memory.
+  // __sync_lock_test_and_set returns the old state of the lock, so we
+  // have acquired it if it returns 0.
 
   if (!state->threaded) {
     locked = 1;
@@ -231,7 +206,7 @@ void backtrace_free(struct backtrace_state *state, void *addr, size_t size,
   }
 }
 
-/* Grow VEC by SIZE bytes.  */
+// Grow VEC by SIZE bytes.
 
 void *backtrace_vector_grow(struct backtrace_state *state, size_t size,
                             backtrace_error_callback error_callback, void *data,
@@ -275,7 +250,7 @@ void *backtrace_vector_grow(struct backtrace_state *state, size_t size,
   return ret;
 }
 
-/* Finish the current allocation on VEC.  */
+// Finish the current allocation on VEC.
 
 void *backtrace_vector_finish(struct backtrace_state *state ATTRIBUTE_UNUSED,
                               struct backtrace_vector *vec,
@@ -290,7 +265,7 @@ void *backtrace_vector_finish(struct backtrace_state *state ATTRIBUTE_UNUSED,
   return ret;
 }
 
-/* Release any extra space allocated for VEC.  */
+// Release any extra space allocated for VEC.
 
 int backtrace_vector_release(struct backtrace_state *state,
                              struct backtrace_vector *vec,
@@ -300,8 +275,8 @@ int backtrace_vector_release(struct backtrace_state *state,
   size_t alc;
   size_t aligned;
 
-  /* Make sure that the block that we free is aligned on an 8-byte
-     boundary.  */
+  // Make sure that the block that we free is aligned on an 8-byte
+  // boundary.
   size = vec->size;
   alc = vec->alc;
   aligned = (size + 7) & ~(size_t)7;

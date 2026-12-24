@@ -1,33 +1,8 @@
-/* unittest.c -- Test for libbacktrace library
-   Copyright (C) 2018-2026 Free Software Foundation, Inc.
+// SPDX-FileCopyrightText: 2018-2026 Free Software Foundation, Inc.
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
+// Test for libbacktrace library.
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
@@ -75,8 +50,8 @@ static int test1(void) {
   return failures;
 }
 
-/* Freeing a NULL pointer must do nothing, whatever the size.  If it was
-   added to the free list this crashes.  */
+// Freeing a NULL pointer must do nothing, whatever the size.  If it was
+// added to the free list this crashes.
 
 static int test2(void) {
   void *p;
@@ -99,14 +74,14 @@ static int test2(void) {
   return failures;
 }
 
-/* A buffer used to build DWARF sections.  */
+// A buffer used to build DWARF sections.
 
 struct section {
   unsigned char buf[256];
   size_t len;
 };
 
-/* Append SIZE bytes to a section.  */
+// Append SIZE bytes to a section.
 
 static void add_bytes(struct section *s, const void *p, size_t size) {
   assert(s->len + size <= sizeof s->buf);
@@ -114,13 +89,13 @@ static void add_bytes(struct section *s, const void *p, size_t size) {
   s->len += size;
 }
 
-/* Append a string, including the terminating zero byte.  */
+// Append a string, including the terminating zero byte.
 
 static void add_string(struct section *s, const char *p) {
   add_bytes(s, p, strlen(p) + 1);
 }
 
-/* Store a little-endian 32-bit value.  */
+// Store a little-endian 32-bit value.
 
 static void set_u32(unsigned char *p, size_t val) {
   p[0] = val & 0xff;
@@ -129,7 +104,7 @@ static void set_u32(unsigned char *p, size_t val) {
   p[3] = (val >> 24) & 0xff;
 }
 
-/* Callback for test3: save a copy of the file name.  */
+// Callback for test3: save a copy of the file name.
 
 static int filename_callback(void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
                              const char *filename, int lineno ATTRIBUTE_UNUSED,
@@ -140,19 +115,19 @@ static int filename_callback(void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
   return 0;
 }
 
-/* Test the file names that we build for a line table with a relative
-   directory.  The table has "r.c" in the directory "../sub", at address
-   0x1000, and "m.c" in the compilation directory, at address 0x1010.  */
+// Test the file names that we build for a line table with a relative
+// directory.  The table has "r.c" in the directory "../sub", at address
+// 0x1000, and "m.c" in the compilation directory, at address 0x1010.
 
 static int test3(int version, const char *comp_dir, const char *want_r,
                  const char *want_m) {
   static const unsigned char abbrev[] = {
-      1,    0x11, 0, /* DW_TAG_compile_unit, no children */
-      0x10, 0x17,    /* DW_AT_stmt_list, DW_FORM_sec_offset */
-      0x03, 0x08,    /* DW_AT_name, DW_FORM_string */
-      0x1b, 0x08,    /* DW_AT_comp_dir, DW_FORM_string */
-      0x11, 0x01,    /* DW_AT_low_pc, DW_FORM_addr */
-      0x12, 0x06,    /* DW_AT_high_pc, DW_FORM_data4 */
+      1,    0x11, 0,  // DW_TAG_compile_unit, no children
+      0x10, 0x17,     // DW_AT_stmt_list, DW_FORM_sec_offset
+      0x03, 0x08,     // DW_AT_name, DW_FORM_string
+      0x1b, 0x08,     // DW_AT_comp_dir, DW_FORM_string
+      0x11, 0x01,     // DW_AT_low_pc, DW_FORM_addr
+      0x12, 0x06,     // DW_AT_high_pc, DW_FORM_data4
       0,    0,    0};
   static const unsigned char unit4[] = {0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 4};
   static const unsigned char unit5[] = {0, 0, 0, 0, 5, 0, 1, 4, 0, 0, 0, 0};
@@ -161,28 +136,28 @@ static int test3(int version, const char *comp_dir, const char *want_r,
   static const unsigned char line4[] = {0, 0, 0, 0, 4, 0, 0, 0, 0, 0};
   static const unsigned char line5[] = {0, 0, 0, 0, 5, 0, 4, 0, 0, 0, 0, 0};
   static const unsigned char params[] = {
-      1, 1, 1, 0xfb, 14, 13,                  /* up to opcode_base */
-      0, 1, 1, 1,    1,  0,  0, 0, 1, 0, 0, 1 /* opcode lengths */
+      1, 1, 1, 0xfb, 14, 13,                   // up to opcode_base
+      0, 1, 1, 1,    1,  0,  0, 0, 1, 0, 0, 1  // opcode lengths
   };
   static const unsigned char dirs5[] = {
-      1, 1, 0x08, /* DW_LNCT_path, DW_FORM_string */
-      2           /* two directories */
+      1, 1, 0x08,  // DW_LNCT_path, DW_FORM_string
+      2            // two directories
   };
   static const unsigned char files5[] = {
-      2, 1,    0x08, /* DW_LNCT_path, DW_FORM_string */
-      2, 0x0b,       /* DW_LNCT_directory_index, DW_FORM_data1 */
-      3              /* three files */
+      2, 1,    0x08,  // DW_LNCT_path, DW_FORM_string
+      2, 0x0b,        // DW_LNCT_directory_index, DW_FORM_data1
+      3               // three files
   };
   static const unsigned char dir0[] = {0, 0, 0};
   static const unsigned char dir1[] = {1, 0, 0};
   static const unsigned char program[] = {
-      0, 5,    2, 0, 0x10, 0, 0, /* DW_LNE_set_address 0x1000 */
-      1,                         /* DW_LNS_copy */
-      4, 2,                      /* DW_LNS_set_file 2 */
-      2, 0x10,                   /* DW_LNS_advance_pc 0x10 */
-      1,                         /* DW_LNS_copy */
-      2, 0x10,                   /* DW_LNS_advance_pc 0x10 */
-      0, 1,    1                 /* DW_LNE_end_sequence */
+      0, 5,    2, 0, 0x10, 0, 0,  // DW_LNE_set_address 0x1000
+      1,                          // DW_LNS_copy
+      4, 2,                       // DW_LNS_set_file 2
+      2, 0x10,                    // DW_LNS_advance_pc 0x10
+      1,                          // DW_LNS_copy
+      2, 0x10,                    // DW_LNS_advance_pc 0x10
+      0, 1,    1                  // DW_LNE_end_sequence
   };
   struct section info;
   struct section line;
@@ -275,11 +250,11 @@ static int test3(int version, const char *comp_dir, const char *want_r,
   return failures;
 }
 
-/* The address of the only symbol that fake_syminfo knows.  */
+// The address of the only symbol that fake_syminfo knows.
 
 #define FAKE_SYMBOL_PC 0x2000
 
-/* A syminfo function that knows one symbol.  */
+// A syminfo function that knows one symbol.
 
 static void fake_syminfo(
     struct backtrace_state *fake_state, uintptr_t pc,
@@ -300,7 +275,7 @@ static void fake_syminfo(
   }
 }
 
-/* A syminfo function for a program without a symbol table.  */
+// A syminfo function for a program without a symbol table.
 
 static void fake_nosyms(struct backtrace_state *fake_state ATTRIBUTE_UNUSED,
                         uintptr_t pc ATTRIBUTE_UNUSED,
@@ -310,7 +285,7 @@ static void fake_nosyms(struct backtrace_state *fake_state ATTRIBUTE_UNUSED,
   fake_error_callback(data, "no symbol table", -1);
 }
 
-/* Callback for test4: save a copy of the function name.  */
+// Callback for test4: save a copy of the function name.
 
 static int symname_callback(void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
                             const char *filename ATTRIBUTE_UNUSED,
@@ -319,7 +294,7 @@ static int symname_callback(void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
   return 0;
 }
 
-/* The same for a state that passes additional data.  */
+// The same for a state that passes additional data.
 
 static int symname_callback_moredata(void *vdata, uintptr_t pc,
                                      const char *filename, int lineno,
@@ -329,8 +304,8 @@ static int symname_callback_moredata(void *vdata, uintptr_t pc,
   return symname_callback(md->backtrace_data, pc, filename, lineno, function);
 }
 
-/* Look up PC in a state that has debug info, but none for PC.  The function
-   name must come from SYMINFO_FN.  */
+// Look up PC in a state that has debug info, but none for PC.  The function
+// name must come from SYMINFO_FN.
 
 static int test4(const char *name, int moredata, syminfo syminfo_fn,
                  uintptr_t pc, const char *want) {
@@ -373,6 +348,14 @@ static int test4(const char *name, int moredata, syminfo syminfo_fn,
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
+  // What is tested: internal functions on data built by hand: releasing
+  //   an empty vector, freeing NULL, the DWARF reader for file names with
+  //   ".." and relative directories in versions 4 and 5, and the fallback
+  //   to the symbol table for code without debug information.
+  // Success criteria: no error is reported, and the names are exactly the
+  //   ones expected for each case.
+  // Why it matters: compilers rarely produce these cases, so the
+  //   backtrace of a real program does not cover them.
   int i;
 
   state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,

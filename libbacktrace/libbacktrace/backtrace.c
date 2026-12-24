@@ -1,34 +1,9 @@
-/* backtrace.c -- Entry point for stack backtrace library.
-   Copyright (C) 2012-2026 Free Software Foundation, Inc.
-   Written by Ian Lance Taylor, Google.
+// SPDX-FileCopyrightText: 2012-2026 Free Software Foundation, Inc.
+// SPDX-FileContributor: Ian Lance Taylor, Google
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
+// Entry point for stack backtrace library.
 
 #include <libbacktrace/backtrace.h>
 
@@ -39,31 +14,31 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <sys/types.h>
 #include <unwind.h>
 
-/* The main backtrace_full routine.  */
+// The main backtrace_full routine.
 
-/* Data passed through _Unwind_Backtrace.  */
+// Data passed through _Unwind_Backtrace.
 
 struct backtrace_data {
-  /* Number of physical frames to skip.  */
+  // Number of physical frames to skip.
   int skip;
-  /* Number of reported frames to skip; one physical frame can report
-     several frames when functions were inlined.  */
+  // Number of reported frames to skip; one physical frame can report
+  // several frames when functions were inlined.
   int skip_reported;
-  /* Library state.  */
+  // Library state.
   struct backtrace_state *state;
-  /* Callback routine.  */
+  // Callback routine.
   backtrace_full_callback callback;
-  /* Error callback routine.  */
+  // Error callback routine.
   backtrace_error_callback error_callback;
-  /* Data to pass to callback routines.  */
+  // Data to pass to callback routines.
   void *data;
-  /* Value to return from backtrace_full.  */
+  // Value to return from backtrace_full.
   int ret;
-  /* Whether there is any memory available.  */
+  // Whether there is any memory available.
   int can_alloc;
 };
 
-/* Callbacks used while there are frames to skip.  */
+// Callbacks used while there are frames to skip.
 
 static int skip_callback_plain(struct backtrace_data *bdata,
                                struct backtrace_moredata *pmd, uintptr_t pc,
@@ -98,7 +73,7 @@ static int skip_callback(void *vdata, uintptr_t pc, const char *filename,
                              lineno, function);
 }
 
-/* Error callback used while there are frames to skip.  */
+// Error callback used while there are frames to skip.
 
 static void skip_error_callback(void *vdata, const char *msg, int errnum) {
   struct backtrace_data *bdata = (struct backtrace_data *)vdata;
@@ -110,8 +85,8 @@ static void skip_error_callback(void *vdata, const char *msg, int errnum) {
   bdata->error_callback(bdata->data, msg, errnum);
 }
 
-/* Unwind library callback routine.  This is passed to
-   _Unwind_Backtrace.  */
+// Unwind library callback routine.  This is passed to
+// _Unwind_Backtrace.
 
 static _Unwind_Reason_Code unwind(struct _Unwind_Context *context,
                                   void *vdata) {
@@ -166,7 +141,7 @@ static _Unwind_Reason_Code unwind(struct _Unwind_Context *context,
   return _URC_NO_REASON;
 }
 
-/* Get a stack backtrace.  */
+// Get a stack backtrace.
 
 int __attribute__((noinline)) backtrace_full(
     struct backtrace_state *state, int skip, backtrace_full_callback callback,
@@ -174,8 +149,8 @@ int __attribute__((noinline)) backtrace_full(
   struct backtrace_data bdata;
   void *p;
 
-  /* Skip the frame of this function; there are no inlined functions in
-     it.  Count the other frames to skip as they are reported.  */
+  // Skip the frame of this function; there are no inlined functions in
+  // it.  Count the other frames to skip as they are reported.
   bdata.skip = skip < 0 ? 0 : 1;
   bdata.skip_reported = skip;
   bdata.state = state;
@@ -184,8 +159,8 @@ int __attribute__((noinline)) backtrace_full(
   bdata.data = data;
   bdata.ret = 0;
 
-  /* If we can't allocate any memory at all, don't try to produce
-     file/line information.  */
+  // If we can't allocate any memory at all, don't try to produce
+  // file/line information.
   p = backtrace_alloc(state, 4096, NULL, NULL);
   if (p == NULL) {
     bdata.can_alloc = 0;

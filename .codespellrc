@@ -9,5 +9,6 @@ check-hidden = true
 # build must not read build output, vcpkg's installed ports or the
 # generated pages.
 skip = ./build,./site,./.git,./.cache,./third_party,./external,./workspaces/*/build,./vcpkg_installed,./workspaces/*/vcpkg_installed,./docs/tests,./docs/project,./.github/scripts/__pycache__,./cmake-build-*,./.idea,./libbacktrace/tests/data
-# "cancelled" is a value of the GitHub API.
-ignore-words-list = intoto,cancelled
+# "cancelled" is a value of the GitHub API, .debug_aranges a DWARF section,
+# clen a variable of the ELF reader.
+ignore-words-list = intoto,cancelled,clen,aranges

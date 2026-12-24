@@ -1,37 +1,12 @@
-/* btest.c -- Test for libbacktrace library
-   Copyright (C) 2012-2026 Free Software Foundation, Inc.
-   Written by Ian Lance Taylor, Google.
+// SPDX-FileCopyrightText: 2012-2026 Free Software Foundation, Inc.
+// SPDX-FileContributor: Ian Lance Taylor, Google
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
+// Test for libbacktrace library.
 
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
-
-/* This program tests the externally visible interfaces of the
-   libbacktrace library.  */
+// This program tests the externally visible interfaces of the
+// libbacktrace library.
 
 #include <libbacktrace/backtrace.h>
 
@@ -46,15 +21,16 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <sys/stat.h>
 #include <unistd.h>
 
-/* Test the backtrace function with non-inlined functions.  */
+// Test the backtrace function with non-inlined functions.
 
-static int test1(void) __attribute__((noinline, noclone, optnone, unused));
+static int test1(void)
+    __attribute__((noinline, noclone, unused)) ATTRIBUTE_OPTNONE;
 static int f2(int) __attribute__((noinline, noclone));
 static int f3(int, int) __attribute__((noinline, noclone));
 
 static int test1(void) {
-  /* Returning a value here and elsewhere avoids a tailcall which
-     would mess up the backtrace.  */
+  // Returning a value here and elsewhere avoids a tailcall which
+  // would mess up the backtrace.
   return f2(__LINE__) + 1;
 }
 
@@ -98,7 +74,7 @@ static int f3(int f1line, int f2line) {
   return failures;
 }
 
-/* Test the backtrace function with inlined functions.  */
+// Test the backtrace function with inlined functions.
 
 static inline int test2(void) __attribute__((always_inline, unused));
 static inline int f12(int) __attribute__((always_inline));
@@ -140,9 +116,10 @@ static inline int f13(int f1line, int f2line) {
   return failures;
 }
 
-/* Test the backtrace_simple function with non-inlined functions.  */
+// Test the backtrace_simple function with non-inlined functions.
 
-static int test3(void) __attribute__((noinline, noclone, optnone, unused));
+static int test3(void)
+    __attribute__((noinline, noclone, unused)) ATTRIBUTE_OPTNONE;
 static int f22(int) __attribute__((noinline, noclone));
 static int f23(int, int) __attribute__((noinline, noclone));
 
@@ -245,8 +222,8 @@ static int f23(int f1line, int f2line) {
           fprintf(stderr, "test3: [%d]: NULL syminfo name\n", j);
           symdata.failed = 1;
         }
-        /* Use strncmp, not strcmp, because GCC might create a
-           clone.  */
+        // Use strncmp, not strcmp, because GCC might create a
+        // clone.
         else if (strncmp(symdata.name, expected, strlen(expected)) != 0) {
           fprintf(stderr,
                   ("test3: [%d]: unexpected syminfo name "
@@ -271,7 +248,7 @@ static int f23(int f1line, int f2line) {
   return failures;
 }
 
-/* Test the backtrace_simple function with inlined functions.  */
+// Test the backtrace_simple function with inlined functions.
 
 static inline int test4(void) __attribute__((always_inline, unused));
 static inline int f32(int) __attribute__((always_inline));
@@ -397,7 +374,7 @@ static int test5(void) {
 
 static int fstat_status[MAX_DESCRIPTOR];
 
-/* Check files that are available.  */
+// Check files that are available.
 
 static void check_available_files(void) {
   struct stat s;
@@ -406,18 +383,18 @@ static void check_available_files(void) {
   }
 }
 
-/* Test that backtrace_full counts inlined functions when skipping
-   frames.  */
+// Test that backtrace_full counts inlined functions when skipping
+// frames.
 
 static inline int test6(int, int) __attribute__((always_inline, unused));
 static inline int f42(int, int, int) __attribute__((always_inline));
 static inline int f43(int, int, int, int) __attribute__((always_inline));
 
-/* A state that passes additional data to the callback.  */
+// A state that passes additional data to the callback.
 
 static void *moredata_state;
 
-/* Callback used with that state.  */
+// Callback used with that state.
 
 static int callback_moredata(void *vdata, uintptr_t pc, const char *filename,
                              int lineno, const char *function) {
@@ -469,7 +446,7 @@ static inline int f43(int skip, int moredata, int f1line, int f2line) {
   return failures;
 }
 
-/* Check that are no files left open.  */
+// Check that are no files left open.
 
 static void check_open_files(void) {
   for (unsigned i = MIN_DESCRIPTOR; i < MAX_DESCRIPTOR; i++) {
@@ -481,9 +458,18 @@ static void check_open_files(void) {
   }
 }
 
-/* Run all the tests.  */
+// Run all the tests.
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
+  // What is tested: every function of the public API on this program
+  //   itself: backtrace_full(), backtrace_simple(), backtrace_pcinfo()
+  //   and backtrace_syminfo(), with and without inlined functions, and
+  //   the number of frames to skip.
+  // Success criteria: each frame has the file, the line and the
+  //   function of the call in this source, and no file stays open.
+  // Why it matters: this is what the library is for. The same program
+  //   runs with compressed, separate and other versions of debug
+  //   information, so a format that is read wrongly shows up here.
   check_available_files();
 
   state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,

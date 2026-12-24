@@ -1,42 +1,17 @@
-/* mtest.c -- Minidebug test for libbacktrace library
-   Copyright (C) 2020-2026 Free Software Foundation, Inc.
-   Written by Ian Lance Taylor, Google.
+// SPDX-FileCopyrightText: 2020-2026 Free Software Foundation, Inc.
+// SPDX-FileContributor: Ian Lance Taylor, Google
+//
+// SPDX-License-Identifier: BSD-3-Clause
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
+// Minidebug test for libbacktrace library.
 
-    (1) Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
-
-    (2) Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in
-    the documentation and/or other materials provided with the
-    distribution.
-
-    (3) The name of the author may not be used to
-    endorse or promote products derived from this software without
-    specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
-STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.  */
-
-/* This program tests using libbacktrace with a program that uses the
-   minidebuginfo format in a .gnu_debugdata section.  See
-   https://sourceware.org/gdb/current/onlinedocs/gdb/MiniDebugInfo.html
-   for a bit more information about minidebuginfo.  What is relevant
-   for libbacktrace is that we have just a symbol table, with no debug
-   info, so we should be able to do a function backtrace, but we can't
-   do a file/line backtrace.  */
+// This program tests using libbacktrace with a program that uses the
+// minidebuginfo format in a .gnu_debugdata section.  See
+// https://sourceware.org/gdb/current/onlinedocs/gdb/MiniDebugInfo.html
+// for a bit more information about minidebuginfo.  What is relevant
+// for libbacktrace is that we have just a symbol table, with no debug
+// info, so we should be able to do a function backtrace, but we can't
+// do a file/line backtrace.
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
@@ -46,16 +21,17 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include <stdlib.h>
 #include <string.h>
 
-static int test1(void) __attribute__((noinline, noclone, optnone, unused));
+static int test1(void)
+    __attribute__((noinline, noclone, unused)) ATTRIBUTE_OPTNONE;
 static int f2(int) __attribute__((noinline, noclone));
 static int f3(int, int) __attribute__((noinline, noclone));
 
-/* Collected PC values.  */
+// Collected PC values.
 
 static uintptr_t addrs[20];
 
-/* The backtrace callback function.  This is like callback_one in
-   testlib.c, but it saves the PC also.  */
+// The backtrace callback function.  This is like callback_one in
+// testlib.c, but it saves the PC also.
 
 static int callback_mtest(void *vdata, uintptr_t pc, const char *filename,
                           int lineno, const char *function) {
@@ -72,13 +48,13 @@ static int callback_mtest(void *vdata, uintptr_t pc, const char *filename,
   return callback_one(vdata, pc, filename, lineno, function);
 }
 
-/* Test the backtrace function with non-inlined functions.  (We don't
-   test with inlined functions because they won't work with minidebug
-   anyhow.)  */
+// Test the backtrace function with non-inlined functions.  (We don't
+// test with inlined functions because they won't work with minidebug
+// anyhow.)
 
 static int test1(void) {
-  /* Returning a value here and elsewhere avoids a tailcall which
-     would mess up the backtrace.  */
+  // Returning a value here and elsewhere avoids a tailcall which
+  // would mess up the backtrace.
   return f2(__LINE__) + 1;
 }
 
@@ -109,7 +85,7 @@ static int f3(int f1line __attribute__((unused)),
     data.failed = 1;
   }
 
-  /* When using minidebug we don't expect the function name here.  */
+  // When using minidebug we don't expect the function name here.
 
   for (j = 0; j < 3 && j < data.index; j++) {
     if (all[j].function == NULL) {
@@ -179,9 +155,10 @@ static int f3(int f1line __attribute__((unused)),
   return failures;
 }
 
-/* Test the backtrace_simple function with non-inlined functions.  */
+// Test the backtrace_simple function with non-inlined functions.
 
-static int test3(void) __attribute__((noinline, noclone, optnone, unused));
+static int test3(void)
+    __attribute__((noinline, noclone, unused)) ATTRIBUTE_OPTNONE;
 static int f22(int) __attribute__((noinline, noclone));
 static int f23(int, int) __attribute__((noinline, noclone));
 
@@ -249,8 +226,8 @@ static int f23(int f1line __attribute__((unused)),
           fprintf(stderr, "test3: [%d]: NULL syminfo name\n", j);
           symdata.failed = 1;
         }
-        /* Use strncmp, not strcmp, because GCC might create a
-           clone.  */
+        // Use strncmp, not strcmp, because GCC might create a
+        // clone.
         else if (strncmp(symdata.name, expected, strlen(expected)) != 0) {
           fprintf(stderr,
                   ("test3: [%d]: unexpected syminfo name "
@@ -331,6 +308,13 @@ int test5(void) {
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
+  // What is tested: backtraces of this program from its symbol table:
+  //   full, simple and backtrace_syminfo() for a variable.
+  // Success criteria: each frame has the function of the call in this
+  //   source.
+  // Why it matters: the copies of this program have only the compressed
+  //   symbol table of a "mini debug info", which this shows is found
+  //   and read.
   state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
                                  error_callback_create, NULL);
 

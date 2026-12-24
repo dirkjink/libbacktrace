@@ -101,7 +101,8 @@ target_sources(libbacktrace
     BASE_DIRS ${PROJECT_SOURCE_DIR}
     FILES
       libbacktrace/private/filenames.h
-      libbacktrace/private/internal.h)
+      libbacktrace/private/internal.h
+      libbacktrace/private/platform_config.h)
 
 target_compile_features(libbacktrace PUBLIC c_std_17)
 target_compile_definitions(libbacktrace PRIVATE ${libbacktrace_feature_macros})

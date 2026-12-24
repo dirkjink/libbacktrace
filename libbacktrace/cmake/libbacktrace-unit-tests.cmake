@@ -166,6 +166,66 @@ foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
     LIBRARY libbacktrace_format_${format})
 endforeach()
 
+# --- Platform configuration ---------------------------------------------------------
+# private/platform_config.h is the one file that tests the compiler's and the
+# platform's macros (PLAT-4). Its test compares the flags with what CMake
+# found; the tests below it show that a mistake does not compile (PLAT-6).
+if(CMAKE_C_BYTE_ORDER STREQUAL "BIG_ENDIAN")
+  set(libbacktrace_expected_order ORDER_BIG)
+else()
+  set(libbacktrace_expected_order ORDER_LITTLE)
+endif()
+if(WIN32 OR CYGWIN)
+  set(libbacktrace_expected_dos_paths 1)
+else()
+  set(libbacktrace_expected_dos_paths 0)
+endif()
+set(libbacktrace_platform_config ${PROJECT_SOURCE_DIR}/libbacktrace/private/platform_config)
+libbacktrace_add_unit_test(libbacktrace/private/platform_config.test.c DEFINITIONS
+  LIBBACKTRACE_TEST_EXPECTED_ORDER=${libbacktrace_expected_order}
+  LIBBACKTRACE_TEST_EXPECTED_DOS_PATHS=${libbacktrace_expected_dos_paths})
+set(libbacktrace_compile_check ${CMAKE_COMMAND}
+  -DCOMPILER=${CMAKE_C_COMPILER} -DINCLUDE_DIR=${PROJECT_SOURCE_DIR})
+set(libbacktrace_compile_check_script -P ${PROJECT_SOURCE_DIR}/cmake/libbacktrace-expect-compile-error.cmake)
+
+# What is tested: a flag name that does not exist, read in #if.
+# Success criteria: platform_config.test.c with the flag ORDER_LITTEL does
+#   not compile, and the diagnostic is the preprocessor's (GCC: "missing
+#   binary operator", Clang: the undefined LIBBACKTRACE_FLAG_ORDER_LITTEL).
+# Why it matters: with #ifdef, a mistyped name is false and the code
+#   silently takes the other branch (PLAT-5).
+add_test(NAME libbacktrace.private.platform_config.unknown-flag
+  COMMAND ${libbacktrace_compile_check}
+    "-DOPTIONS=-DLIBBACKTRACE_TEST_EXPECTED_ORDER=ORDER_LITTEL -DLIBBACKTRACE_TEST_EXPECTED_DOS_PATHS=0"
+    -DSOURCE=${libbacktrace_platform_config}.test.c
+    "-DEXPECTED=missing binary operator|LIBBACKTRACE_FLAG_ORDER_LITTEL"
+    ${libbacktrace_compile_check_script})
+
+# What is tested: a file that reads a flag without including the header.
+# Success criteria: platform_config_not_included.c does not compile, and the
+#   diagnostic is the preprocessor's (GCC: "missing binary operator", Clang:
+#   the undefined LIBBACKTRACE_IS).
+# Why it matters: a forgotten include would otherwise make every flag false
+#   in that file (PLAT-5).
+add_test(NAME libbacktrace.private.platform_config.not-included
+  COMMAND ${libbacktrace_compile_check}
+    -DSOURCE=${libbacktrace_platform_config}_not_included.c
+    "-DEXPECTED=missing binary operator|LIBBACKTRACE_IS"
+    ${libbacktrace_compile_check_script})
+
+# What is tested: the header with a compiler that it does not know, simulated
+#   by removing the macro __GNUC__.
+# Success criteria: platform_config.test.c does not compile, with the
+#   header's own message "unsupported compiler".
+# Why it matters: the code needs attributes and builtin functions of GCC and
+#   Clang; another compiler must stop the build with a clear message (PLAT-4).
+add_test(NAME libbacktrace.private.platform_config.unsupported-compiler
+  COMMAND ${libbacktrace_compile_check}
+    "-DOPTIONS=-U__GNUC__ -DLIBBACKTRACE_TEST_EXPECTED_ORDER=${libbacktrace_expected_order} -DLIBBACKTRACE_TEST_EXPECTED_DOS_PATHS=${libbacktrace_expected_dos_paths}"
+    -DSOURCE=${libbacktrace_platform_config}.test.c
+    "-DEXPECTED=unsupported compiler"
+    ${libbacktrace_compile_check_script})
+
 check_c_compiler_flag(-gdwarf-5 LIBBACKTRACE_HAVE_DWARF5)
 if(LIBBACKTRACE_HAVE_DWARF5)
   libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT dwarf5 OPTIONS -gdwarf-5)

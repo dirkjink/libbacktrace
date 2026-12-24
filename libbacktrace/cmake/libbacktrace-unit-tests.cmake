@@ -26,7 +26,8 @@ set(libbacktrace_is_elf OFF)
 if(libbacktrace_format STREQUAL "elf")
   set(libbacktrace_is_elf ON)
 endif()
-set(libbacktrace_test_build_id_dir ${PROJECT_BINARY_DIR}/debug/.build-id/)
+# A directory for each configuration: the build IDs are the same in all of them.
+set(libbacktrace_test_build_id_dir ${PROJECT_BINARY_DIR}/debug/$<CONFIG>/.build-id/)
 
 # --- Variants of the library --------------------------------------------------------
 # malloc() and read() instead of mmap().

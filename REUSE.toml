@@ -26,3 +26,10 @@ path = ["libbacktrace/fuzz/corpus/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 dirkjink"
 SPDX-License-Identifier = "BSD-3-Clause"
+
+# A long text for the tests of the decompressors.
+[[annotations]]
+path = ["libbacktrace/tests/data/isaac_newton_opticks.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "NONE"
+SPDX-License-Identifier = "LicenseRef-Public-Domain"

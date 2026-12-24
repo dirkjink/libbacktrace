@@ -6497,7 +6497,7 @@ elf_uncompress_lzma (struct backtrace_state *state,
       return 0;
     }
   check = compressed[7];
-  if (unlikely ((check & 0xf8) != 0))
+  if (unlikely ((check & 0xf0) != 0))
     {
       elf_uncompress_failed ();
       return 0;

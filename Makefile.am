@@ -191,42 +191,42 @@ xcoff_%.c: xcoff.c
 	mv $@.tmp $@
 
 test_elf_32_SOURCES = test_format.c testlib.c
-test_elf_32_CFLAGS = $(libbacktrace_TEST_CFLAGS)
+test_elf_32_CFLAGS = $(libbacktrace_TEST_CFLAGS) -DTEST_ELF=32
 test_elf_32_LDFLAGS = $(libbacktrace_testing_ldflags)
 test_elf_32_LDADD = libbacktrace_noformat.la elf_32.lo
 
 BUILDTESTS += test_elf_32
 
 test_elf_64_SOURCES = test_format.c testlib.c
-test_elf_64_CFLAGS = $(libbacktrace_TEST_CFLAGS)
+test_elf_64_CFLAGS = $(libbacktrace_TEST_CFLAGS) -DTEST_ELF=64
 test_elf_64_LDFLAGS = $(libbacktrace_testing_ldflags)
 test_elf_64_LDADD = libbacktrace_noformat.la elf_64.lo
 
 BUILDTESTS += test_elf_64
 
 test_macho_SOURCES = test_format.c testlib.c
-test_macho_CFLAGS = $(libbacktrace_TEST_CFLAGS)
+test_macho_CFLAGS = $(libbacktrace_TEST_CFLAGS) -DTEST_MACHO
 test_macho_LDFLAGS = $(libbacktrace_testing_ldflags)
 test_macho_LDADD = libbacktrace_noformat.la macho.lo
 
 BUILDTESTS += test_macho
 
 test_xcoff_32_SOURCES = test_format.c testlib.c
-test_xcoff_32_CFLAGS = $(libbacktrace_TEST_CFLAGS)
+test_xcoff_32_CFLAGS = $(libbacktrace_TEST_CFLAGS) -DTEST_XCOFF=32
 test_xcoff_32_LDFLAGS = $(libbacktrace_testing_ldflags)
 test_xcoff_32_LDADD = libbacktrace_noformat.la xcoff_32.lo
 
 BUILDTESTS += test_xcoff_32
 
 test_xcoff_64_SOURCES = test_format.c testlib.c
-test_xcoff_64_CFLAGS = $(libbacktrace_TEST_CFLAGS)
+test_xcoff_64_CFLAGS = $(libbacktrace_TEST_CFLAGS) -DTEST_XCOFF=64
 test_xcoff_64_LDFLAGS = $(libbacktrace_testing_ldflags)
 test_xcoff_64_LDADD = libbacktrace_noformat.la xcoff_64.lo
 
 BUILDTESTS += test_xcoff_64
 
 test_pecoff_SOURCES = test_format.c testlib.c
-test_pecoff_CFLAGS = $(libbacktrace_TEST_CFLAGS)
+test_pecoff_CFLAGS = $(libbacktrace_TEST_CFLAGS) -DTEST_PECOFF
 test_pecoff_LDFLAGS = $(libbacktrace_testing_ldflags)
 test_pecoff_LDADD = libbacktrace_noformat.la pecoff.lo
 

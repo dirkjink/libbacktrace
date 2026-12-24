@@ -1,0 +1,39 @@
+// SPDX-FileCopyrightText: 2026 dirkjink
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+#include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
+#include <libbacktrace/testing/fuzz_alloc.h>
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+// libFuzzer's entry point; the name is fixed by libFuzzer.
+// NOLINTNEXTLINE(readability-identifier-naming)
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
+
+// NOLINTNEXTLINE(readability-identifier-naming)
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+  // What is tested: the zstd decompressor of elf.c with arbitrary bytes. The
+  //   first two bytes are the size of the output, which the section header
+  //   gives in an ELF file.
+  // Success criteria: it ends, and reads and writes inside its buffers.
+  // Why it matters: it runs inside a program that may be crashing already, on
+  //   a file from outside; damaged debug information must not make it worse.
+  if (size < 2) {
+    return 0;
+  }
+  const size_t output_size = (size_t)data[0] | ((size_t)data[1] << 8);
+  unsigned char *output = malloc(output_size + 1);
+  if (output == NULL) {
+    return 0;
+  }
+  (void)backtrace_uncompress_zstd(fuzz_state(), data + 2, size - 2,
+                                  fuzz_ignore_error, NULL, output, output_size);
+  free(output);
+  fuzz_release_all();
+  return 0;
+}

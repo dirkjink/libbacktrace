@@ -1,0 +1,49 @@
+# 0001: Adopt cmake-canonical
+
+Status: accepted, 2026-12-24
+
+## Context
+
+This fork keeps the original build system and directories on its branches
+`upstream-master` and `upstream-fixes`. `master` is the modernized project.
+The template is
+[cmake-canonical](https://github.com/dirkjink/cmake-canonical): a CMake
+workspace of packages after P1204R0, whose
+[specification](https://dirkjink.github.io/cmake-canonical/spec/) states
+the rules, each with an ID.
+
+## Decision
+
+- `master` starts from the upstream code with the fixes of
+  `upstream-fixes`.
+- The project follows the template in full, formatting and names included.
+  Most upstream changes must therefore be ported by hand.
+- Public headers are included as `<libbacktrace/...>` only. There are no
+  compatibility headers at the old paths.
+- The names of the public functions and types stay as they are.
+
+The migration came in separate commits: files moved without a change of
+their content, the build system, formatting (listed in
+`.git-blame-ignore-revs`), conventions. So `git log --follow` and
+`git blame` still lead to the upstream commits.
+
+## Where the project differs from the template
+
+| Rule | Difference | Reason |
+| --- | --- | --- |
+| CODE-1 | C17 instead of C23 | The library is used where compilers are older; the code needs nothing newer. |
+| CODE-20 | Public names start with `backtrace_`, not `libbacktrace_`; internal names have no common prefix | They are the API and the vocabulary of the upstream code. |
+| PLAT-1, PLAT-2, PLAT-3 | No platform directories and no switch `LIBBACKTRACE_PLATFORM`: `libbacktrace/cmake/libbacktrace-configure-checks.cmake` chooses the source files and defines what the system offers | The parts vary independently: object file format, unwinder, `mmap`, allocation. A directory per platform would repeat them. |
+| TEST-7 | A test that runs a changed copy of a test program has its rationale in the source of that program | The copies differ only in where the debug information is. |
+| TEST-8 | The fuzz targets call internal functions, and have an allocator of their own (`testing/fuzz_alloc.c`) | The public API takes files, not buffers, and never releases memory. Mach-O, PE/COFF and XCOFF have no target yet: they read from a file descriptor only. |
+| QA-6 | More clang-tidy checks are off, with the reasons in `libbacktrace/.clang-tidy` | They ask for C++, or do not fit code that reads file formats. |
+| REPO-4 | The main branch is `master`, not `main` | It is the name of the upstream branch and of the existing one. |
+| TOOL-2 | CI also builds for Windows, macOS, i386 and arm64 | The library supports these platforms, and the upstream branches of this fork are tested there. |
+
+The rules themselves are not repeated here: `docs/spec/` and `docs/guide/`
+in comments and documents mean the pages of the template. Its check of
+these pages (`check-docs.py`) therefore does not run in CI; the script only
+lists the pages of the site.
+
+The CI job for macOS does not make the check "Build" fail if GitHub
+provides no runner; the run then shows a warning.

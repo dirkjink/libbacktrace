@@ -1,0 +1,42 @@
+// SPDX-FileCopyrightText: 2026 dirkjink
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+// What cmake/libbacktrace-configure-checks.cmake found on the target.
+
+#pragma once
+
+// ELF and XCOFF size: 32 or 64, or "unused" for the other formats. The tests
+// compile elf.c and xcoff.c for both sizes and set them on the command line.
+#ifndef BACKTRACE_ELF_SIZE
+#define BACKTRACE_ELF_SIZE @libbacktrace_elf_size@
+#endif
+#ifndef BACKTRACE_XCOFF_SIZE
+#define BACKTRACE_XCOFF_SIZE @libbacktrace_xcoff_size@
+#endif
+
+// The __atomic and the older __sync builtins of the compiler.
+#cmakedefine HAVE_ATOMIC_FUNCTIONS 1
+#cmakedefine HAVE_SYNC_FUNCTIONS 1
+
+// Headers.
+#cmakedefine HAVE_LINK_H 1
+#cmakedefine HAVE_MACH_O_DYLD_H 1
+#cmakedefine HAVE_SYS_LINK_H 1
+#cmakedefine HAVE_TLHELP32_H 1
+#cmakedefine HAVE_WINDOWS_H 1
+
+// Functions and variables. HAVE_DECL_* is always defined, to 0 or 1.
+#cmakedefine HAVE_CLOCK_GETTIME 1
+#cmakedefine01 HAVE_DECL_GETPAGESIZE
+#cmakedefine01 HAVE_DECL_STRNLEN
+#cmakedefine01 HAVE_DECL__PGMPTR
+#cmakedefine HAVE_DL_ITERATE_PHDR 1
+#cmakedefine HAVE_FCNTL 1
+#cmakedefine HAVE_GETEXECNAME 1
+#cmakedefine HAVE_GETIPINFO 1
+#cmakedefine HAVE_KERN_PROC 1
+#cmakedefine HAVE_KERN_PROC_ARGS 1
+#cmakedefine HAVE_LOADQUERY 1
+#cmakedefine HAVE_LSTAT 1
+#cmakedefine HAVE_READLINK 1

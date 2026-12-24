@@ -1,0 +1,116 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Static analysis of this project's own code. Kept apart from build.yml
+# because it needs security-events: write to upload results, which build.yml
+# deliberately does not grant, and because a CodeQL run takes minutes.
+
+name: CodeQL
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+    # Documentation only, as the job "Changes" of build.yml classifies it:
+    # nothing to analyze. docs.yml stays analyzed: it is a workflow, which
+    # the "actions" analysis covers.
+    paths-ignore:
+      - "**.md"
+      - mkdocs.yml
+      - .github/ISSUE_TEMPLATE/**
+      - .github/docs-requirements.txt
+      - .github/mkdocs-requirements.txt
+      - .github/scripts/generate-doc-pages.py
+      - .github/scripts/generate-coverage-badge.py
+      - .github/scripts/generate-test-catalog.py
+      - .codespellrc
+      - .github/requirements.txt
+  # Weekly: the query packs improve over time, so unchanged code is worth
+  # re-analyzing.
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+# bash with -e and -o pipefail for every run step (GitHub's default shell
+# leaves pipefail off): a failing command in a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # The compiler of the build job "Linux (gcc-13)", so that its vcpkg
+      # cache fits.
+      CC: gcc-13
+      CXX: g++-13
+    permissions:
+      # Upload the SARIF results to the repository's Security tab.
+      security-events: write
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The packages. CodeQL extracts C++ by tracing the compiler, so a
+          # real build gives the most precise database.
+          - language: c-cpp
+            build-mode: manual
+          # The workflows themselves (token permissions, script injection,
+          # untrusted checkout patterns). No build needed.
+          - language: actions
+            build-mode: none
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up vcpkg
+        if: matrix.build-mode == 'manual'
+        uses: ./.github/actions/setup-vcpkg
+        with:
+          cache-key: gcc-13
+
+      # Configured before CodeQL starts tracing: vcpkg builds or restores the
+      # dependencies here, and their code is not ours to analyze. Without
+      # tests: they do not ship, and skipping them keeps the database to the
+      # code a user of the packages actually runs.
+      - name: Configure (dependencies, not analyzed)
+        if: matrix.build-mode == 'manual'
+        run: cmake --preset ci -DBUILD_TESTING=OFF
+
+      # vcpkg's new packages for later runs, also when the step failed
+      - name: Keep the vcpkg packages
+        if: always() && env.VCPKG_ROOT != '' && matrix.build-mode == 'manual'
+        uses: ./.github/actions/save-vcpkg
+
+      # Overlay databases (incremental PR analysis) need build-mode none.
+      # For C++ the manual build stays: it is more precise, and a build-less
+      # extraction would miss the headers vcpkg installs and the ones CMake
+      # generates. Without this, init warns and falls back to a full database
+      # anyway. Drop it once overlay analysis supports build-mode manual.
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        env:
+          CODEQL_OVERLAY_DATABASE_MODE: ${{ matrix.build-mode == 'manual' && 'none' || '' }}
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Build (CodeQL extraction)
+        if: matrix.build-mode == 'manual'
+        run: cmake --build --preset ci
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: "/language:${{ matrix.language }}"

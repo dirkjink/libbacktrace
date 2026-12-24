@@ -1,0 +1,21 @@
+// SPDX-FileCopyrightText: 2026 dirkjink
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+/// \mainpage libbacktrace API reference
+///
+/// libbacktrace produces symbolic backtraces: a program links it to print or
+/// collect the functions, files and lines that led to a point in its code,
+/// for example after an error.
+///
+/// Create a state once with backtrace_create_state(), then call
+/// backtrace_full(), backtrace_print() or one of the other functions of
+/// `<libbacktrace/backtrace.h>`. In CMake:
+///
+/// \code{.cmake}
+/// find_package(libbacktrace 1.0 CONFIG REQUIRED)
+/// target_link_libraries(app PRIVATE backtrace::backtrace)
+/// \endcode
+///
+/// The layout, the conventions and the test evidence are on the
+/// <a href="../../">documentation site</a>.

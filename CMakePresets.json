@@ -1,0 +1,79 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 28,
+    "patch": 0
+  },
+  "include": [
+    "CMakePresets.policy.json"
+  ],
+  "configurePresets": [
+    {
+      "name": "docs",
+      "displayName": "Debug, static, coverage + API reference, warnings as errors (docs site)",
+      "inherits": [
+        "docs-policy"
+      ],
+      "cacheVariables": {
+        "LIBBACKTRACE_BUILD_API_DOCS": "ON"
+      }
+    },
+    {
+      "name": "fuzz",
+      "displayName": "Clang only: fuzz targets as libFuzzer executables, ASan + UBSan",
+      "inherits": [
+        "fuzz-policy"
+      ],
+      "cacheVariables": {
+        "LIBBACKTRACE_FUZZING": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "docs",
+      "configurePreset": "docs",
+      "targets": [
+        "all",
+        "libbacktrace_api_docs"
+      ]
+    },
+    {
+      "name": "fuzz",
+      "configurePreset": "fuzz"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "docs",
+      "configurePreset": "docs",
+      "output": {
+        "outputOnFailure": true,
+        "outputJUnitFile": "test-results.xml"
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "docs",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "docs"
+        },
+        {
+          "type": "build",
+          "name": "docs"
+        },
+        {
+          "type": "test",
+          "name": "docs"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Exceptions for the dependency scan (.github/scripts/osv-scan.py,
+# rule QA-10): only for advisories that
+# cannot be fixed yet and are provably not exploitable here, each with its
+# reason and an expiry date, so that it is assessed again. The date is a
+# TOML date, unquoted; the scan stops at an exception without a reason or
+# with another value. Format:
+#
+#   [[IgnoredVulns]]
+#   id = "CVE-2026-12345"
+#   ignoreUntil = 2027-01-31
+#   reason = "Only the decoder is affected; the project uses the encoder only. Assessed 2026-11-22."
+#
+# No exceptions at present.

@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+name: Bug report
+description: Report a bug in the build, the packages or the documentation
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: >
+        What did you observe, and what did you expect instead? Build logs or
+        the failing command help.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Minimal steps, for example the preset and the commands you ran.
+      render: shell
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: "Operating system, compiler and CMake versions, generator (docs/spec/toolset.md lists the tested ones)."
+    validations:
+      required: false

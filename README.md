@@ -1,74 +1,61 @@
 # libbacktrace
-A C library that may be linked into a C/C++ program to produce symbolic backtraces
 
-## About this fork
+[![Build](https://github.com/dirkjink/libbacktrace/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/dirkjink/libbacktrace/actions/workflows/build.yml)
+[![CodeQL](https://github.com/dirkjink/libbacktrace/actions/workflows/codeql.yml/badge.svg?branch=master)](https://github.com/dirkjink/libbacktrace/actions/workflows/codeql.yml)
+[![Docs](https://github.com/dirkjink/libbacktrace/actions/workflows/docs.yml/badge.svg?branch=master)](https://dirkjink.github.io/libbacktrace/)
+[![Coverage](https://dirkjink.github.io/libbacktrace/coverage/badge.svg)](https://dirkjink.github.io/libbacktrace/coverage/)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dirkjink/libbacktrace/badge)](https://scorecard.dev/viewer/?uri=github.com/dirkjink/libbacktrace)
+[![License](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](LICENSE)
+[![C17](https://img.shields.io/badge/C-17-00599C?logo=c&logoColor=white)](https://en.cppreference.com/w/c/17)
 
-This is a fork of [ianlancetaylor/libbacktrace](https://github.com/ianlancetaylor/libbacktrace), the original
-repository, called "upstream" below. The fork has two goals:
+A C library that may be linked into a C/C++ program to produce symbolic backtraces.
 
-- **Modernization:** the project will move to a modern build system and a new directory structure. This work is planned
-  and has not started yet: the source code on `master` is still the same as upstream and is built with `configure` and
-  `make`.
-- **Earlier bug fixes:** reviewed fixes that upstream has not merged yet are available on a separate branch.
+This is a modernized fork of [ianlancetaylor/libbacktrace](https://github.com/ianlancetaylor/libbacktrace), the
+original repository, called "upstream" below: the same library, with additional bug fixes, built with CMake and
+arranged after the template [cmake-canonical](https://github.com/dirkjink/cmake-canonical). It is not an official
+libbacktrace release. The library itself is the work of Ian Lance Taylor and the libbacktrace contributors.
 
-It is not an official libbacktrace release. The library itself is the work of Ian Lance Taylor and the libbacktrace
-contributors.
+## Quick start
 
-### Branches
-
-All three branches are permanent.
-
-| Branch | Content | Build system and directories |
-|---|---|---|
-| `master` | The modernized project; main branch of this fork | New (planned) |
-| [`upstream-master`](https://github.com/dirkjink/libbacktrace/tree/upstream-master) | Unmodified copy of the upstream `master` branch; points to its head | Original |
-| [`upstream-fixes`](https://github.com/dirkjink/libbacktrace/tree/upstream-fixes) | Upstream plus reviewed bug fixes, described in its [BRANCH.md](https://github.com/dirkjink/libbacktrace/blob/upstream-fixes/BRANCH.md) | Original |
-
-### Staying in sync with upstream
-
-1. `upstream-master` follows the upstream `master` branch commit by commit. It should always point to the head of that
-   branch, and so documents the current state of upstream. No changes are made there, not even to its README.
-2. New upstream changes are merged from `upstream-master` into `master` regularly and adapted to the new structure where
-   necessary.
-
-`master` is therefore in sync with upstream in content, but its files and history differ. To see how it differs from the
-original, compare it with `upstream-master`:
+Build, test and install the library; it needs CMake 3.28 or newer and a C17 compiler:
 
 ```sh
-git diff upstream-master...master
+cmake -S libbacktrace -B build/libbacktrace -DCMAKE_BUILD_TYPE=Release
+cmake --build build/libbacktrace
+ctest --test-dir build/libbacktrace
+cmake --install build/libbacktrace --prefix <prefix>
 ```
 
-To check whether `upstream-master` is up to date, compare the two commit hashes. They must be the same:
+Use it in a CMake project:
+
+```cmake
+find_package(libbacktrace 1.0 CONFIG REQUIRED)
+target_link_libraries(app PRIVATE backtrace::backtrace)
+```
+
+```c
+#include <libbacktrace/backtrace.h>
+```
+
+For work on the library itself, the presets add the compiler warnings, the sanitizers and clang-tidy. They need
+[vcpkg](https://dirkjink.github.io/cmake-canonical/guide/vcpkg/), although the library has no dependencies:
 
 ```sh
-git ls-remote https://github.com/ianlancetaylor/libbacktrace.git refs/heads/master
-git ls-remote https://github.com/dirkjink/libbacktrace.git refs/heads/upstream-master
+export VCPKG_ROOT=~/vcpkg
+cmake --workflow --preset ci                         # static, Release, all tests
+cmake --preset tidy && cmake --build --preset tidy   # clang-tidy
 ```
 
-To update it:
+### Coming from upstream
 
-```sh
-git fetch https://github.com/ianlancetaylor/libbacktrace.git master
-git switch upstream-master
-git merge --ff-only FETCH_HEAD
-git push origin upstream-master
-```
-
-`--ff-only` never creates a merge commit: if the two branches have diverged, the command fails. Afterwards, compare the
-hashes again.
-
-### Which branch to use
-
-- For the original, unmodified library, use upstream itself or `upstream-master`.
-- For the original build system with additional bug fixes, use `upstream-fixes`.
-- For the modernized project, use `master`. Until the modernization starts, it offers nothing beyond `upstream-master`.
+- The build system is CMake; `configure` and `make` are gone.
+- The include path is `<libbacktrace/backtrace.h>`, not `<backtrace.h>`, and `backtrace-supported.h` is now
+  `<libbacktrace/backtrace_supported.h>`. There are no headers at the old paths.
+- The functions, their parameters and the library's name (`-lbacktrace`) are unchanged.
 
 ## About the library
 
 Initially written by Ian Lance Taylor <iant@golang.org>.
-
-This is version 1.0.
-It is likely that this will always be version 1.0.
 
 The libbacktrace library may be linked into a program or library and
 used to produce symbolic backtraces.
@@ -91,13 +78,13 @@ The libbacktrace library is provided under a BSD license.
 See the source files for the exact license text.
 
 The public functions are declared and documented in the header file
-backtrace.h, which should be #include'd by a user of the library.
+`<libbacktrace/backtrace.h>`.
 
-Building libbacktrace will generate a file backtrace-supported.h,
-which a user of the library may use to determine whether backtraces
-will work.
-See the source file backtrace-supported.h.in for the macros that it
-defines.
+Building libbacktrace generates the header file
+`<libbacktrace/backtrace_supported.h>`, which a user of the library may use
+to determine whether backtraces will work.
+See `libbacktrace/libbacktrace/backtrace_supported.h.in` for the macros that
+it defines.
 
 As of July 2024, libbacktrace supports ELF, PE/COFF, Mach-O, and
 XCOFF executables with DWARF debugging information.
@@ -108,3 +95,68 @@ other object file and debugging formats.
 The library relies on the C++ unwind API defined at
 https://itanium-cxx-abi.github.io/cxx-abi/abi-eh.html
 This API is provided by GCC and clang.
+
+## Layout
+
+```
+.
+├── CMakeLists.txt            # composes the packages, nothing else
+├── CMakePresets.json         # includes the policy; the preset docs with the package's options
+├── CMakePresets.policy.json  # build policy: warnings, static/shared, tidy, asan
+├── vcpkg.json                # vcpkg manifest (no dependencies)
+├── CONVENTION.md             # the most important conventions on one page, with their rule IDs
+├── CONTRIBUTING.md  SECURITY.md  LICENSE  LICENSES/  REUSE.toml
+├── docs/                     # start page of the docs site, decision records
+└── libbacktrace/             # the library package
+    ├── libbacktrace/         # sources, headers and unit tests (*.test.c) side by side
+    │   ├── private/          # headers that are never installed
+    │   └── testing/          # code shared by the unit tests
+    ├── cmake/                # configure checks, unit tests, package configuration
+    ├── tests/                # functional tests, against the public API only
+    └── tools/                # scripts of the unit tests
+```
+
+The rules behind it are in the [specification of the template](https://dirkjink.github.io/cmake-canonical/spec/).
+[Decision 0001](docs/decisions/0001-adopt-cmake-canonical.md) records where this project differs from it and why. The
+docs site, with the test evidence, the coverage report and the API reference, is published at <https://dirkjink.github.io/libbacktrace/>.
+
+## Branches
+
+All three branches are permanent.
+
+| Branch | Content | Build system and directories |
+|---|---|---|
+| `master` | The modernized project, with the bug fixes of `upstream-fixes`; main branch of this fork | CMake, new |
+| [`upstream-master`](https://github.com/dirkjink/libbacktrace/tree/upstream-master) | Unmodified copy of the upstream `master` branch; points to its head | Original |
+| [`upstream-fixes`](https://github.com/dirkjink/libbacktrace/tree/upstream-fixes) | Upstream plus reviewed bug fixes, described in its [BRANCH.md](https://github.com/dirkjink/libbacktrace/blob/upstream-fixes/BRANCH.md) | Original |
+
+- For the original, unmodified library, use upstream itself or `upstream-master`.
+- For the original build system with additional bug fixes, use `upstream-fixes`.
+- For the modernized project, use `master`.
+
+### Staying in sync with upstream
+
+1. `upstream-master` follows the upstream `master` branch commit by commit. It should always point to the head of that
+   branch, and so documents the current state of upstream. No changes are made there, not even to its README.
+2. New upstream changes are ported from `upstream-master` to `master`. Files, formatting and names differ, so most
+   changes cannot be merged automatically: they are applied by hand, one upstream commit at a time, and the commit
+   message names the upstream commit.
+
+To check whether `upstream-master` is up to date, compare the two commit hashes. They must be the same:
+
+```sh
+git ls-remote https://github.com/ianlancetaylor/libbacktrace.git refs/heads/master
+git ls-remote https://github.com/dirkjink/libbacktrace.git refs/heads/upstream-master
+```
+
+To update it:
+
+```sh
+git fetch https://github.com/ianlancetaylor/libbacktrace.git master
+git switch upstream-master
+git merge --ff-only FETCH_HEAD
+git push origin upstream-master
+```
+
+`--ff-only` never creates a merge commit: if the two branches have diverged, the command fails. Afterwards, compare the
+hashes again.

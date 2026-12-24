@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Commits that change the formatting only; GitHub leaves them out of the
+# blame view, git does with
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Format the sources with clang-format
+bc715ad75be23d37db63b01b62fc31675ef19b7c

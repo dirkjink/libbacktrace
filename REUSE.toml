@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Copyright and license of the files that carry no header of their own
+# (rule LIC-1 of the template); read by "reuse lint".
+version = 1
+
+# Documentation (its code examples may show license lines of their own),
+# JSON (no comments) and the fixtures of the layout checker, whose bytes
+# matter.
+[[annotations]]
+path = [
+    "**.md",
+    "**.json",
+    ".github/layout-fixtures/**",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 dirkjink"
+SPDX-License-Identifier = "BSD-3-Clause"
+
+# Inputs of the fuzz targets, exact to the byte. The files gcc-* and clang-*
+# are debug information of a few lines written for them.
+[[annotations]]
+path = ["libbacktrace/fuzz/corpus/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 dirkjink"
+SPDX-License-Identifier = "BSD-3-Clause"
+
+# A long text for the tests of the decompressors.
+[[annotations]]
+path = ["libbacktrace/tests/data/isaac_newton_opticks.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "NONE"
+SPDX-License-Identifier = "LicenseRef-Public-Domain"

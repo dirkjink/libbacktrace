@@ -22,6 +22,9 @@ libbacktrace_add_variant(alloc ${libbacktrace_unwind_sources} ${libbacktrace_pla
 # Allocations that fail on request.
 libbacktrace_add_variant(instrumented_alloc ${libbacktrace_unwind_sources} ${libbacktrace_platform_source}
   libbacktrace/read.c libbacktrace/testing/instrumented_alloc.c)
+# No unwinder: every backtrace reports an error.
+libbacktrace_add_variant(nounwind libbacktrace/nounwind.c ${libbacktrace_platform_source}
+  ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})
 
 # --- Every platform ---------------------------------------------------------------------
 foreach(variant IN ITEMS "" alloc)
@@ -33,6 +36,9 @@ foreach(variant IN ITEMS "" alloc)
   libbacktrace_add_unit_test(libbacktrace/dwarf.test.c ${library})
   libbacktrace_add_unit_test(libbacktrace/sort.test.c ${library})
 endforeach()
+libbacktrace_add_unit_test(libbacktrace/error_callback.test.c)
+libbacktrace_add_unit_test(libbacktrace/error_callback.test.c VARIANT nounwind
+  LIBRARY libbacktrace_nounwind)
 
 # Each object file format compiles and reports an error, not a crash, for a
 # file in another format, on every platform.

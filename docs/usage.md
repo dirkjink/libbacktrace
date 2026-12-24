@@ -84,9 +84,8 @@ The rules for the state:
   executable itself. A name of your own must stay valid as long as the state.
 - **Pass 1 (THREADED) as the flags** if more than one thread may use the
   state. This requires `BACKTRACE_SUPPORTS_THREADS` to be 1.
-- **Always pass an error callback**, to every function that takes one. The
-  library calls it without checking for `NULL`, so an error would crash the
-  program.
+- **Pass an error callback** if you want to know why something failed. With
+  `NULL`, the library ignores errors.
 
 Creating the state reads no files. The first call that needs symbols or line
 numbers does that, so it is slower than the later ones.
@@ -432,4 +431,3 @@ beside the program, which `dsymutil app` creates.
 | Every call reports "failed to read executable information" | The first attempt failed, and the state remembers that. The error of the first call names the cause. |
 | A function is missing | The compiler turned its last call into a jump. Compile with `-fno-optimize-sibling-calls` to see it. |
 | The trace ends too early | A function has no unwind tables. Compile C code with `-funwind-tables` where that is not the default. |
-| Crash inside a libbacktrace function | Check that no error callback is `NULL`. |

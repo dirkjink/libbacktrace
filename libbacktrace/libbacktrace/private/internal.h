@@ -326,6 +326,12 @@ extern void backtrace_syminfo_to_full_callback(void *data, uintptr_t pc,
                                                uintptr_t symval,
                                                uintptr_t symsize);
 
+// An error callback that does nothing.  The public functions use it when
+// the caller passes NULL, so that the code behind them can call the
+// error callback without a check.
+
+extern void backtrace_ignore_error(void *data, const char *msg, int errnum);
+
 // An error callback that corresponds to
 // backtrace_syminfo_to_full_callback.
 

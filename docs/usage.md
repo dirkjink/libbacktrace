@@ -1,0 +1,435 @@
+# Usage guide
+
+How to add libbacktrace to a program, print backtraces and handle crashes.
+The [API reference](https://dirkjink.github.io/libbacktrace/api/libbacktrace/)
+describes every function and parameter; this page shows how they work
+together.
+
+The examples were run on x86-64 GNU/Linux with GCC. The signal handling
+example needs a POSIX system.
+
+## Add the library to a program
+
+Build and install it first, as the
+[README](https://github.com/dirkjink/libbacktrace#quick-start) shows. In a
+CMake project, link the imported target:
+
+```cmake
+cmake_minimum_required(VERSION 3.28)
+project(app LANGUAGES C)
+
+find_package(libbacktrace 1.0 CONFIG REQUIRED)
+
+add_executable(app main.c)
+target_link_libraries(app PRIVATE backtrace::backtrace)
+```
+
+```sh
+cmake -S . -B build -DCMAKE_PREFIX_PATH=<prefix> -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build
+```
+
+Without CMake:
+
+```sh
+cc -g main.c -I<prefix>/include -L<prefix>/lib -lbacktrace -o app
+```
+
+Compile the program with `-g`. File names and line numbers come from the
+DWARF debug information, and optimized code can have it too (`-O2 -g`).
+
+## Print a backtrace
+
+```c
+#include <libbacktrace/backtrace.h>
+
+#include <stdio.h>
+
+static struct backtrace_state *state;
+
+static void on_error(void *data, const char *msg, int errnum) {
+  (void)data;
+  fprintf(stderr, "libbacktrace: %s (%d)\n", msg, errnum);
+}
+
+static void work(void) { backtrace_print(state, 0, stderr); }
+
+int main(void) {
+  state = backtrace_create_state(NULL, 1, on_error, NULL);
+  if (state == NULL) {
+    return 1;
+  }
+  work();
+  return 0;
+}
+```
+
+The output starts like this:
+
+```text
+0x5ca2819c13ee work
+	/home/user/app/main.c:12
+0x5ca2819c13ee main
+	/home/user/app/main.c:19
+```
+
+Both frames have the same address because the compiler inlined `work()` into
+`main()`. The debug information still describes both.
+
+The rules for the state:
+
+- **Create it once** and keep it for the life of the program. It cannot be
+  freed, so a new state for every backtrace leaks memory.
+- **Pass `NULL` as the file name.** The library then finds the running
+  executable itself. A name of your own must stay valid as long as the state.
+- **Pass 1 (THREADED) as the flags** if more than one thread may use the
+  state. This requires `BACKTRACE_SUPPORTS_THREADS` to be 1.
+- **Always pass an error callback**, to every function that takes one. The
+  library calls it without checking for `NULL`, so an error would crash the
+  program.
+
+Creating the state reads no files. The first call that needs symbols or line
+numbers does that, so it is slower than the later ones.
+
+## Choose a function
+
+| Function | Gives you | Needs |
+| --- | --- | --- |
+| `backtrace_print()` | the current stack, printed to a `FILE *` | debug information |
+| `backtrace_full()` | the current stack; a callback per frame with file, line and function | debug information |
+| `backtrace_simple()` | the current stack; a callback per frame with the address only | nothing |
+| `backtrace_pcinfo()` | file, line and function of one code address | debug information |
+| `backtrace_syminfo()` | symbol name, start and size for one address | symbol table |
+
+Where debug information is missing, the first two and `backtrace_pcinfo()`
+fall back to the symbol table: you get the function name, but no file or line.
+
+## Format the frames yourself
+
+`backtrace_full()` calls your function for each frame. The `data` pointer
+carries your own state:
+
+```c
+struct trace {
+  FILE *out;
+  int depth;
+  int max_depth;
+};
+
+static int on_frame(void *data, uintptr_t pc, const char *filename, int lineno,
+                    const char *function) {
+  struct trace *trace = data;
+
+  fprintf(trace->out, "#%d 0x%lx %s at %s:%d\n", trace->depth,
+          (unsigned long)pc, function != NULL ? function : "???",
+          filename != NULL ? filename : "???", lineno);
+  ++trace->depth;
+  return trace->depth >= trace->max_depth;  // non-zero stops the trace
+}
+
+void print_trace(struct backtrace_state *state) {
+  struct trace trace = {.out = stderr, .max_depth = 32};
+
+  // Skip one frame: print_trace() itself.
+  backtrace_full(state, 1, on_frame, on_error, &trace);
+}
+```
+
+- `filename` and `function` may be `NULL`, and `lineno` may be 0.
+- Both strings may become invalid when the callback returns. Copy them if you
+  need them later.
+- `skip` counts from the function that calls `backtrace_full()`. A function
+  that was inlined counts as a frame of its own.
+- The error callback receives the same `data` pointer as the frame callback.
+- The last frame can be the end marker of the stack, with the address
+  `0xffffffffffffffff` and no name. Drop it by checking for
+  `pc == UINTPTR_MAX`.
+
+## Capture now, resolve later
+
+Profilers and allocation trackers take many backtraces and print few of them.
+Save the addresses with `backtrace_simple()`, which reads no debug
+information, and look them up when you need them:
+
+```c
+#define MAX_FRAMES 64
+
+struct stack {
+  uintptr_t pcs[MAX_FRAMES];
+  int count;
+};
+
+static int save_pc(void *data, uintptr_t pc) {
+  struct stack *stack = data;
+
+  stack->pcs[stack->count++] = pc;
+  return stack->count == MAX_FRAMES;
+}
+
+void capture(struct backtrace_state *state, struct stack *stack) {
+  stack->count = 0;
+  backtrace_simple(state, 1, save_pc, on_error, stack);
+}
+
+void print_stack(struct backtrace_state *state, const struct stack *stack) {
+  struct trace trace = {.out = stderr, .max_depth = 1000};
+
+  for (int i = 0; i < stack->count; ++i) {
+    backtrace_pcinfo(state, stack->pcs[i], on_frame, on_error, &trace);
+  }
+}
+```
+
+`backtrace_pcinfo()` can call `on_frame()` several times for one address: once
+for each inlined function, innermost first.
+
+The addresses are valid only in the process that captured them. Resolve them
+there, not in another run of the program.
+
+## Look up a symbol
+
+`backtrace_syminfo()` finds the function or variable that contains an address:
+
+```c
+static void on_symbol(void *data, uintptr_t pc, const char *symname,
+                      uintptr_t symval, uintptr_t symsize) {
+  (void)data;
+  (void)symsize;
+  if (symname == NULL) {
+    printf("0x%lx: no symbol\n", (unsigned long)pc);
+  } else {
+    printf("0x%lx: %s+0x%lx\n", (unsigned long)pc, symname,
+           (unsigned long)(pc - symval));
+  }
+}
+
+void print_symbol(struct backtrace_state *state, const void *address) {
+  backtrace_syminfo(state, (uintptr_t)address, on_symbol, on_error, NULL);
+}
+```
+
+Variables work only if `BACKTRACE_SUPPORTS_DATA` is 1, which excludes Windows
+and AIX. Functions always work.
+
+## Print a backtrace when the program crashes
+
+A signal handler may call only async-signal-safe functions. That has three
+consequences:
+
+1. **Take one backtrace before installing the handler.** The first one loads
+   the debug information and calls `dl_iterate_phdr()`, which is not
+   async-signal-safe. Creating the state is not enough.
+2. **Do not use `backtrace_print()` in the handler.** It calls `fprintf()`. Use
+   `backtrace_full()` with a callback that calls `write()`.
+3. **Check `BACKTRACE_USES_MALLOC`.** If it is 1, only `backtrace_simple()` is
+   safe in a handler. It is 0 on systems with an anonymous `mmap()`, such as
+   GNU/Linux.
+
+```c
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
+
+#include <signal.h>
+#include <string.h>
+#include <unistd.h>
+
+static struct backtrace_state *state;
+
+static void put_string(const char *s) {
+  ssize_t ignored = write(STDERR_FILENO, s, strlen(s));
+  (void)ignored;
+}
+
+static void put_number(int n) {
+  char buf[12];
+  char *p = buf + sizeof buf;
+
+  *--p = '\0';
+  do {
+    *--p = (char)('0' + n % 10);
+    n /= 10;
+  } while (n > 0);
+  put_string(p);
+}
+
+static void on_error(void *data, const char *msg, int errnum) {
+  (void)data;
+  (void)errnum;
+  put_string("libbacktrace: ");
+  put_string(msg);
+  put_string("\n");
+}
+
+static int on_frame(void *data, uintptr_t pc, const char *filename, int lineno,
+                    const char *function) {
+  int *frames_left = data;
+
+  (void)pc;
+  put_string(function != NULL ? function : "???");
+  put_string(" at ");
+  put_string(filename != NULL ? filename : "???");
+  put_string(":");
+  put_number(lineno);
+  put_string("\n");
+  return --*frames_left == 0;
+}
+
+static int ignore_frame(void *data, uintptr_t pc, const char *filename,
+                        int lineno, const char *function) {
+  (void)data;
+  (void)pc;
+  (void)filename;
+  (void)lineno;
+  (void)function;
+  return 0;
+}
+
+static void on_crash(int sig) {
+  int frames_left = 64;  // a stack overflow has thousands
+
+  put_string("fatal signal ");
+  put_number(sig);
+  put_string("\n");
+  backtrace_full(state, 0, on_frame, on_error, &frames_left);
+  // SA_RESETHAND restored the default action, so this ends the program.
+  raise(sig);
+}
+
+int install_crash_handler(void) {
+  static const int signals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
+  static char stack[256 * 1024];
+  stack_t alternate = {.ss_sp = stack, .ss_size = sizeof stack};
+  struct sigaction action = {.sa_handler = on_crash,
+                             .sa_flags = SA_ONSTACK | SA_RESETHAND};
+
+  state = backtrace_create_state(NULL, BACKTRACE_SUPPORTS_THREADS, on_error,
+                                 NULL);
+  if (state == NULL) {
+    return -1;
+  }
+  // Load the debug information now, not in the handler.
+  backtrace_full(state, 0, ignore_frame, on_error, NULL);
+
+  // With a stack of its own, the handler also works after a stack overflow.
+  if (sigaltstack(&alternate, NULL) != 0) {
+    return -1;
+  }
+  sigemptyset(&action.sa_mask);
+  for (size_t i = 0; i < sizeof signals / sizeof signals[0]; ++i) {
+    if (sigaction(signals[i], &action, NULL) != 0) {
+      return -1;
+    }
+  }
+  return 0;
+}
+```
+
+Call `install_crash_handler()` at the start of `main()`. The first two frames
+of the output are the handler and the system's signal code; the function that
+crashed comes third.
+
+`sigaltstack()` applies to the calling thread only. Every other thread that
+should survive its own stack overflow long enough to print needs its own
+alternate stack.
+
+A handler is a best effort: if the crash has damaged the stack or the
+library's memory, the backtrace can be incomplete or fail.
+
+The same preparation applies if you call the library from inside `malloc()`:
+take one backtrace outside of it first.
+
+## C++ programs
+
+The header works in C++ as it is. Function names arrive mangled, for example
+`_ZN1n1W3runIiEEvT_`. Demangle them with the C++ runtime:
+
+```cpp
+#include <cxxabi.h>
+
+#include <cstdlib>
+#include <memory>
+#include <string>
+
+std::string demangle(const char *name) {
+  int status = 0;
+  std::unique_ptr<char, decltype(&std::free)> result(
+      abi::__cxa_demangle(name, nullptr, nullptr, &status), &std::free);
+  return status == 0 ? result.get() : name;
+}
+```
+
+This allocates memory, so do not call it in a signal handler. Print the
+mangled names there and pipe the output through `c++filt`. Callbacks must not
+throw exceptions: they would pass through C code.
+
+## Get more data per frame
+
+With flag 2 (MOREDATA), the `data` argument of the callbacks of
+`backtrace_full()`, `backtrace_pcinfo()` and `backtrace_syminfo()` points to a
+`struct backtrace_moredata`. Your own pointer is in its `backtrace_data`:
+
+```c
+static int on_frame_more(void *data, uintptr_t pc, const char *filename,
+                         int lineno, const char *function) {
+  const struct backtrace_moredata *more = data;
+  struct trace *trace = more->backtrace_data;
+
+  (void)pc;
+  fprintf(trace->out, "%s (declared at line %d) at %s:%d\n",
+          function != NULL ? function : "???", more->backtrace_decl_lineno,
+          filename != NULL ? filename : "???", lineno);
+  return 0;
+}
+```
+
+Create the state with `1 | 2` to combine it with THREADED. The flag belongs to
+the state, so all callbacks used with that state must expect the struct.
+Error callbacks and `backtrace_simple()` still get your pointer directly. Copy
+what you need: the struct is valid only during the callback.
+
+## Check for support at compile time
+
+`<libbacktrace/backtrace_supported.h>` describes the library as it was built:
+
+| Macro | 1 means |
+| --- | --- |
+| `BACKTRACE_SUPPORTED` | backtraces should work on this target |
+| `BACKTRACE_SUPPORTS_THREADS` | the THREADED flag is allowed |
+| `BACKTRACE_SUPPORTS_DATA` | `backtrace_syminfo()` also finds variables |
+| `BACKTRACE_SUPPORTS_MOREDATA` | the MOREDATA flag exists |
+| `BACKTRACE_USES_MALLOC` | the library calls `malloc()`; see [crashes](#print-a-backtrace-when-the-program-crashes) |
+
+## Ship without debug information
+
+On ELF systems such as GNU/Linux, you can strip the program and keep its debug
+information in a separate file:
+
+```sh
+objcopy --only-keep-debug app app.debug
+strip -g app
+objcopy --add-gnu-debuglink=app.debug app
+```
+
+The library looks for `app.debug` beside the program, in its subdirectory
+`.debug/`, and below `/usr/lib/debug/`. It also finds files by build ID in
+`/usr/lib/debug/.build-id/`. It does not download anything.
+
+If you ship no debug file, use `strip -g` rather than plain `strip`: it keeps
+the symbol table, so function names still appear.
+
+On macOS, the library reads the debug information from the `.dSYM` directory
+beside the program, which `dsymutil app` creates.
+
+## Troubleshooting
+
+| Symptom | Cause and remedy |
+| --- | --- |
+| Function names, but `???:0` or `:0` for the position | The code was compiled without `-g`. |
+| Only `???` for your own functions | The program was stripped completely. Use `strip -g`, or keep a [debug file](#ship-without-debug-information). |
+| File and line, but `???` for the function | The program was compiled with `-gsplit-dwarf`. The library does not read `.dwo` files; compile without that option. |
+| `???` for a library opened with `dlopen()` | On ELF systems and macOS, the library sees only the modules that were loaded when it first read debug information. Open plugins before the first backtrace if you can. |
+| Error callback with `errnum` -1 | There is no usable debug information or symbol table. If `errnum` is greater than 0, it is an `errno` value. |
+| Every call reports "failed to read executable information" | The first attempt failed, and the state remembers that. The error of the first call names the cause. |
+| A function is missing | The compiler turned its last call into a jump. Compile with `-fno-optimize-sibling-calls` to see it. |
+| The trace ends too early | A function has no unwind tables. Compile C code with `-funwind-tables` where that is not the default. |
+| Crash inside a libbacktrace function | Check that no error callback is `NULL`. |

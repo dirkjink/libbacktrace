@@ -60,17 +60,32 @@ unknown_fileline (struct backtrace_state *state, uintptr_t pc,
     }
 }
 
+/* A trivial routine that always fails to find symbol data.  */
+
+static void
+unknown_syminfo (struct backtrace_state *state ATTRIBUTE_UNUSED,
+		 uintptr_t addr ATTRIBUTE_UNUSED,
+		 backtrace_syminfo_callback callback ATTRIBUTE_UNUSED,
+		 backtrace_error_callback error_callback, void *data)
+{
+  error_callback (data, "no symbol table: unknown executable format", -1);
+}
+
 /* Initialize the backtrace data when we don't know how to read the
    debug info.  */
 
 int
-backtrace_initialize (struct backtrace_state *state ATTRIBUTE_UNUSED,
+backtrace_initialize (struct backtrace_state *state,
 		      const char *filename ATTRIBUTE_UNUSED,
 		      int descriptor ATTRIBUTE_UNUSED,
 		      backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
 		      void *data ATTRIBUTE_UNUSED, fileline *fileline_fn)
 {
   state->fileline_data = NULL;
+  if (!state->threaded)
+    state->syminfo_fn = unknown_syminfo;
+  else
+    backtrace_atomic_store_pointer (&state->syminfo_fn, unknown_syminfo);
   *fileline_fn = unknown_fileline;
   return 1;
 }

@@ -681,8 +681,6 @@ coff_add (struct backtrace_state *state, int descriptor,
   struct libbacktrace_base_address base_address;
   struct dwarf_sections dwarf_sections;
 
-  module_base.m = module_handle;
-
   *found_sym = 0;
   *found_dwarf = 0;
 
@@ -851,6 +849,14 @@ coff_add (struct backtrace_state *state, int descriptor,
   if (syms_num != 0)
     {
       struct coff_syminfo_data *sdata;
+
+      /* Use the address where the module was loaded, which differs from
+	 the preferred address with ASLR.  Without windows.h we don't
+	 know it.  */
+      module_base = image_base;
+#ifdef HAVE_WINDOWS_H
+      module_base.m = module_handle;
+#endif
 
       sdata = ((struct coff_syminfo_data *)
 	       backtrace_alloc (state, sizeof *sdata, error_callback, data));

@@ -428,6 +428,59 @@ elf_symbol_file (struct elf_builder *elf)
   elf_end (elf);
 }
 
+static uint32_t
+image_crc32 (const struct image *image)
+{
+  uint32_t crc;
+  size_t i;
+  int bit;
+
+  crc = 0xffffffff;
+  for (i = 0; i < image->size; ++i)
+    {
+      crc ^= image->data[i];
+      for (bit = 0; bit < 8; ++bit)
+	crc = (crc >> 1) ^ ((crc & 1) != 0 ? 0xedb88320 : 0);
+    }
+  return ~crc;
+}
+
+/* The file has no symbols and refers to another one that has them.  Its
+   checksum must be verified for every length of the name.  */
+
+static void
+test_debuglink (void)
+{
+  static struct elf_builder debug;
+  static struct elf_builder elf;
+  struct image link;
+  char name[sizeof image_name + 8];
+  int i;
+
+  elf_symbol_file (&debug);
+  for (i = 1; i <= 4; ++i)
+    {
+      snprintf (name, sizeof name, "%s.%.*s", image_name, i, "dddd");
+      write_image (&debug.file, name);
+      memset (&link, 0, sizeof link);
+      put_text (&link, name, strlen (name) + 1);
+      pad (&link, (link.size + 3) & ~(size_t) 3);
+      put (&link, image_crc32 (&debug.file), 4);
+      elf_begin (&elf, 0);
+      elf_section (&elf, ".gnu_debuglink", 1, 0, 0, &link);
+      elf_end (&elf);
+      expect_symbol ("debug file", &elf.file, TEXT + 0x18, "first");
+
+      set (&link, link.size - 4, image_crc32 (&debug.file) ^ 1, 4);
+      elf_begin (&elf, 0);
+      elf_section (&elf, ".gnu_debuglink", 1, 0, 0, &link);
+      elf_end (&elf);
+      expect_error ("debug file with another checksum", &elf.file,
+		    TEXT + 0x18, 0, "no symbol table");
+      remove (name);
+    }
+}
+
 static void
 test_files (void)
 {
@@ -438,6 +491,7 @@ test_files (void)
   expect_symbol ("second function", &elf.file, TEXT + 0x48, "second");
   elf.file.data[0] = 0;
   expect_error ("foreign file", &elf.file, TEXT + 0x18, 0, "not ELF");
+  test_debuglink ();
 }
 
 #endif /* defined (TEST_ELF) */

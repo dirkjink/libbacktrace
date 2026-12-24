@@ -749,6 +749,15 @@ test_files (void)
   set (&file, NAMES, 4, 4);
   set (&file, SYMBOLS + 18 + 4, 0, 4);
   expect_symbol ("symbol without a name", &file, TEXT + 0x48, "");
+
+  /* The section name has seven digits, and the bytes of the section size
+     behind it are digits too.  */
+  pecoff_file (&file);
+  memcpy (file.data + SECTION, "/0000020", 8);
+  set (&file, SECTION + 8, 0x39393939, 4);
+  set (&file, SECTION + 16, 1, 4);
+  set (&file, SECTION + 20, 0x40, 4);
+  expect_error ("offset of the section name", &file, TEXT, 1, "DWARF");
 }
 
 #endif /* defined (TEST_PECOFF) && defined (TEST_FILES) */

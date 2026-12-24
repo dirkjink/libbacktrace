@@ -828,8 +828,12 @@ coff_add (struct backtrace_state *state, int descriptor,
 
       if (s->name[0] == '/')
 	{
-	  /* Extended section name.  */
-	  str_off = atoi (s->name + 1);
+	  /* Extended section name.  It may have no terminating zero.  */
+	  char digits[sizeof s->name];
+
+	  memcpy (digits, s->name + 1, sizeof digits - 1);
+	  digits[sizeof digits - 1] = '\0';
+	  str_off = atoi (digits);
 	}
       else
 	str_off = 0;

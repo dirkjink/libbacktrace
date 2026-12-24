@@ -686,6 +686,7 @@ coff_add (struct backtrace_state *state, int descriptor,
 
   sects_view_valid = 0;
   syms_view_valid = 0;
+  memset (&str_view, 0, sizeof str_view);
   str_view_valid = 0;
   debug_view_valid = 0;
 

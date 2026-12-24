@@ -964,12 +964,16 @@ coff_add (struct backtrace_state *state, int descriptor,
 }
 
 #ifdef HAVE_WINDOWS_H
-struct dll_notification_context
+/* Error callback for dll_notification.  We are called when the program
+   loads a DLL, not from a libbacktrace function, so there is no caller to
+   report an error to.  */
+
+static void
+dll_notification_error (void *data ATTRIBUTE_UNUSED,
+			const char *msg ATTRIBUTE_UNUSED,
+			int errnum ATTRIBUTE_UNUSED)
 {
-  struct backtrace_state *state;
-  backtrace_error_callback error_callback;
-  void *data;
-};
+}
 
 static VOID CALLBACK
 dll_notification (ULONG reason,
@@ -978,11 +982,7 @@ dll_notification (ULONG reason,
 {
   char module_name[MAX_PATH];
   int descriptor;
-  struct dll_notification_context* dll_context =
-    (struct dll_notification_context*) context;
-  struct backtrace_state *state = dll_context->state;
-  void *data = dll_context->data;
-  backtrace_error_callback error_callback = dll_context->data;
+  struct backtrace_state *state = (struct backtrace_state *) context;
   fileline fileline;
   int found_sym;
   int found_dwarf;
@@ -1000,13 +1000,14 @@ dll_notification (ULONG reason,
   if (!GetModuleFileNameA ((HMODULE) module_handle, module_name, MAX_PATH - 1))
     return;
 
-  descriptor = backtrace_open (module_name, error_callback, data, NULL);
+  descriptor = backtrace_open (module_name, dll_notification_error, NULL,
+			       NULL);
 
   if (descriptor < 0)
     return;
 
-  coff_add (state, descriptor, error_callback, data, &fileline, &found_sym,
-	    &found_dwarf, (uintptr_t) module_handle);
+  coff_add (state, descriptor, dll_notification_error, NULL, &fileline,
+	    &found_sym, &found_dwarf, (uintptr_t) module_handle);
 }
 #endif /* defined(HAVE_WINDOWS_H) */
 
@@ -1093,19 +1094,10 @@ backtrace_initialize (struct backtrace_state *state,
       if (register_func)
 	{
 	  PVOID cookie;
-	  struct dll_notification_context *context
-	    = backtrace_alloc (state,
-			       sizeof (struct dll_notification_context),
-			       error_callback, data);
 
-	  if (context)
-	    {
-	      context->state = state;
-	      context->data = data;
-	      context->error_callback = error_callback;
-
-	      register_func (0, &dll_notification, context, &cookie);
-	    }
+	  /* Don't pass ERROR_CALLBACK and DATA: they are only valid during
+	     this call.  */
+	  register_func (0, &dll_notification, state, &cookie);
 	}
     }
 #endif /* defined(HAVE_WINDOWS_H) */

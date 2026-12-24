@@ -1032,22 +1032,6 @@ read_sleb128 (struct dwarf_buf *buf)
   return (int64_t) val;
 }
 
-/* Return the length of an LEB128 number.  */
-
-static size_t
-leb128_len (const unsigned char *p)
-{
-  size_t ret;
-
-  ret = 1;
-  while ((*p & 0x80) != 0)
-    {
-      ++p;
-      ++ret;
-    }
-  return ret;
-}
-
 /* Read initial_length from BUF and advance the appropriate number of bytes.  */
 
 static uint64_t
@@ -3079,17 +3063,16 @@ static int
 read_v2_paths (struct backtrace_state *state, struct unit *u,
 	       struct dwarf_buf *hdr_buf, struct line_header *hdr)
 {
-  const unsigned char *p;
-  const unsigned char *pend;
+  struct dwarf_buf count_buf;
   size_t i;
 
   /* Count the number of directory entries.  */
   hdr->dirs_count = 0;
-  p = hdr_buf->buf;
-  pend = p + hdr_buf->left;
-  while (p < pend && *p != '\0')
+  count_buf = *hdr_buf;
+  while (count_buf.left > 0 && *count_buf.buf != '\0')
     {
-      p += strnlen((const char *) p, pend - p) + 1;
+      if (read_string (&count_buf) == NULL)
+	return 0;
       ++hdr->dirs_count;
     }
 
@@ -3107,11 +3090,8 @@ read_v2_paths (struct backtrace_state *state, struct unit *u,
 
   hdr->dirs[0] = u->comp_dir;
   i = 1;
-  while (*hdr_buf->buf != '\0')
+  while (hdr_buf->left > 0 && *hdr_buf->buf != '\0')
     {
-      if (hdr_buf->reported_underflow)
-	return 0;
-
       hdr->dirs[i] = read_string (hdr_buf);
       if (hdr->dirs[i] != NULL)
 	hdr->dirs[i] = add_comp_dir (state, u, hdr->dirs[i],
@@ -3125,14 +3105,17 @@ read_v2_paths (struct backtrace_state *state, struct unit *u,
 
   /* Count the number of file entries.  */
   hdr->filenames_count = 0;
-  p = hdr_buf->buf;
-  pend = p + hdr_buf->left;
-  while (p < pend && *p != '\0')
+  count_buf = *hdr_buf;
+  while (count_buf.left > 0 && *count_buf.buf != '\0')
     {
-      p += strnlen ((const char *) p, pend - p) + 1;
-      p += leb128_len (p);
-      p += leb128_len (p);
-      p += leb128_len (p);
+      if (read_string (&count_buf) == NULL)
+	return 0;
+      /* The directory, the modification time and the size.  */
+      read_uleb128 (&count_buf);
+      read_uleb128 (&count_buf);
+      read_uleb128 (&count_buf);
+      if (count_buf.reported_underflow)
+	return 0;
       ++hdr->filenames_count;
     }
 
@@ -3149,13 +3132,10 @@ read_v2_paths (struct backtrace_state *state, struct unit *u,
     return 0;
   hdr->filenames[0] = u->filename;
   i = 1;
-  while (*hdr_buf->buf != '\0')
+  while (hdr_buf->left > 0 && *hdr_buf->buf != '\0')
     {
       const char *filename;
       uint64_t dir_index;
-
-      if (hdr_buf->reported_underflow)
-	return 0;
 
       filename = read_string (hdr_buf);
       if (filename == NULL)
@@ -3350,6 +3330,15 @@ read_line_header_format_entries (struct backtrace_state *state,
       goto exit;
     }
 
+  if (paths_count > hdr_buf->left)
+    {
+      /* Every entry takes one byte at least.  */
+      dwarf_buf_error (hdr_buf,
+		       "too many entries in line number program header", 0);
+      ret = 0;
+      goto exit;
+    }
+
   paths = ((const char **)
 	   backtrace_alloc (state, paths_count * sizeof (const char *),
 			    hdr_buf->error_callback, hdr_buf->data));
@@ -3430,13 +3419,24 @@ read_line_header (struct backtrace_state *state, struct dwarf_data *ddata,
   if (hdr->version < 4)
     hdr->max_ops_per_insn = 1;
   else
-    hdr->max_ops_per_insn = read_byte (&hdr_buf);
+    {
+      hdr->max_ops_per_insn = read_byte (&hdr_buf);
+      /* 0 is not valid, but harmless when taken as the usual value.  */
+      if (hdr->max_ops_per_insn == 0)
+	hdr->max_ops_per_insn = 1;
+    }
 
   /* We don't care about default_is_stmt.  */
   read_byte (&hdr_buf);
 
   hdr->line_base = read_sbyte (&hdr_buf);
   hdr->line_range = read_byte (&hdr_buf);
+  if (hdr->line_range == 0)
+    {
+      dwarf_buf_error (&hdr_buf,
+		       "invalid line range in line number program header", 0);
+      return 0;
+    }
 
   hdr->opcode_base = read_byte (&hdr_buf);
   hdr->opcode_lengths = hdr_buf.buf;
@@ -3464,6 +3464,15 @@ read_line_header (struct backtrace_state *state, struct dwarf_data *ddata,
     return 0;
 
   return 1;
+}
+
+/* Return LINENO + DELTA.  Both may come from a corrupt file, so that the sum
+   wraps around instead of overflowing.  */
+
+static int
+add_to_lineno (int lineno, int64_t delta)
+{
+  return (int) ((unsigned int) lineno + (unsigned int) delta);
 }
 
 /* Read the line program, adding line mappings to VEC.  Return 1 on
@@ -3505,7 +3514,9 @@ read_line_program (struct backtrace_state *state, struct dwarf_data *ddata,
 	  address += (hdr->min_insn_len * (op_index + advance)
 		      / hdr->max_ops_per_insn);
 	  op_index = (op_index + advance) % hdr->max_ops_per_insn;
-	  lineno += hdr->line_base + (int) (op % hdr->line_range);
+	  lineno = add_to_lineno (lineno,
+				  (hdr->line_base
+				   + (int) (op % hdr->line_range)));
 	  add_line (state, ddata, address, filename, lineno, disc,
 		    line_buf->error_callback, line_buf->data, vec);
 	  disc = 0;
@@ -3562,6 +3573,12 @@ read_line_program (struct backtrace_state *state, struct dwarf_data *ddata,
 					 0);
 			return 0;
 		      }
+		    if (dir == NULL)
+		      {
+			/* The unit has no compilation directory.  */
+			filename = f;
+			break;
+		      }
 		    dir_len = strlen (dir);
 		    f_len = strlen (f);
 		    p = ((char *)
@@ -3610,7 +3627,7 @@ read_line_program (struct backtrace_state *state, struct dwarf_data *ddata,
 	      }
 	      break;
 	    case DW_LNS_advance_line:
-	      lineno += (int) read_sleb128 (line_buf);
+	      lineno = add_to_lineno (lineno, read_sleb128 (line_buf));
 	      break;
 	    case DW_LNS_set_file:
 	      {
@@ -3709,6 +3726,8 @@ read_line_info (struct backtrace_state *state, struct dwarf_data *ddata,
   line_buf.reported_underflow = 0;
 
   len = read_initial_length (&line_buf, &is_dwarf64);
+  if (!require (&line_buf, len))
+    goto fail;
   line_buf.left = len;
 
   if (!read_line_header (state, ddata, u, is_dwarf64, &line_buf, hdr))

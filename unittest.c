@@ -153,24 +153,27 @@ filename_callback (void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
   return 0;
 }
 
-/* Test the file names that we build for a line table with a relative
-   directory.  The table has "r.c" in the directory "../sub", at address
-   0x1000, and "m.c" in the compilation directory, at address 0x1010.  */
+/* The abbreviations for the unit that build_line_test builds.  */
 
-static int
-test3 (int version, const char *comp_dir, const char *want_r,
-       const char *want_m)
+static const unsigned char line_abbrev[] =
+  {
+    1, 0x11, 0,	/* DW_TAG_compile_unit, no children */
+    0x10, 0x17,	/* DW_AT_stmt_list, DW_FORM_sec_offset */
+    0x03, 0x08,	/* DW_AT_name, DW_FORM_string */
+    0x1b, 0x08,	/* DW_AT_comp_dir, DW_FORM_string */
+    0x11, 0x01,	/* DW_AT_low_pc, DW_FORM_addr */
+    0x12, 0x06,	/* DW_AT_high_pc, DW_FORM_data4 */
+    0, 0, 0
+  };
+
+/* Build a unit with a line table that has "r.c" in the directory "../sub", at
+   address 0x1000, and "m.c" in the compilation directory, at address
+   0x1010.  */
+
+static void
+build_line_test (int version, const char *comp_dir, struct section *info,
+		 struct section *line)
 {
-  static const unsigned char abbrev[] =
-    {
-      1, 0x11, 0,	/* DW_TAG_compile_unit, no children */
-      0x10, 0x17,	/* DW_AT_stmt_list, DW_FORM_sec_offset */
-      0x03, 0x08,	/* DW_AT_name, DW_FORM_string */
-      0x1b, 0x08,	/* DW_AT_comp_dir, DW_FORM_string */
-      0x11, 0x01,	/* DW_AT_low_pc, DW_FORM_addr */
-      0x12, 0x06,	/* DW_AT_high_pc, DW_FORM_data4 */
-      0, 0, 0
-    };
   static const unsigned char unit4[] = { 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 4 };
   static const unsigned char unit5[] = { 0, 0, 0, 0, 5, 0, 1, 4, 0, 0, 0, 0 };
   static const unsigned char die[] = { 1, 0, 0, 0, 0 };
@@ -205,6 +208,62 @@ test3 (int version, const char *comp_dir, const char *want_r,
       2, 0x10,			/* DW_LNS_advance_pc 0x10 */
       0, 1, 1			/* DW_LNE_end_sequence */
     };
+  size_t header_length_offset;
+
+  memset (info, 0, sizeof *info);
+  if (version < 5)
+    add_bytes (info, unit4, sizeof unit4);
+  else
+    add_bytes (info, unit5, sizeof unit5);
+  add_bytes (info, die, sizeof die);
+  add_string (info, "m.c");
+  add_string (info, comp_dir);
+  add_bytes (info, range, sizeof range);
+  set_u32 (info->buf, info->len - 4);
+
+  memset (line, 0, sizeof *line);
+  if (version < 5)
+    add_bytes (line, line4, sizeof line4);
+  else
+    add_bytes (line, line5, sizeof line5);
+  header_length_offset = line->len - 4;
+  add_bytes (line, params, sizeof params);
+  if (version < 5)
+    {
+      add_string (line, "../sub");
+      add_string (line, "");
+      add_string (line, "r.c");
+      add_bytes (line, dir1, 3);
+      add_string (line, "m.c");
+      add_bytes (line, dir0, 3);
+      add_string (line, "");
+    }
+  else
+    {
+      add_bytes (line, dirs5, sizeof dirs5);
+      add_string (line, comp_dir);
+      add_string (line, "../sub");
+      add_bytes (line, files5, sizeof files5);
+      add_string (line, "m.c");
+      add_bytes (line, dir0, 1);
+      add_string (line, "r.c");
+      add_bytes (line, dir1, 1);
+      add_string (line, "m.c");
+      add_bytes (line, dir0, 1);
+    }
+  set_u32 (line->buf + header_length_offset,
+	   line->len - header_length_offset - 4);
+  add_bytes (line, program, sizeof program);
+  set_u32 (line->buf, line->len - 4);
+}
+
+/* Test the file names that we build for a line table with a relative
+   directory.  */
+
+static int
+test3 (int version, const char *comp_dir, const char *want_r,
+       const char *want_m)
+{
   struct section info;
   struct section line;
   struct dwarf_sections sections;
@@ -213,60 +272,15 @@ test3 (int version, const char *comp_dir, const char *want_r,
   fileline fileline_fn;
   char got_r[64];
   char got_m[64];
-  size_t header_length_offset;
   int failed;
 
-  memset (&info, 0, sizeof info);
-  if (version < 5)
-    add_bytes (&info, unit4, sizeof unit4);
-  else
-    add_bytes (&info, unit5, sizeof unit5);
-  add_bytes (&info, die, sizeof die);
-  add_string (&info, "m.c");
-  add_string (&info, comp_dir);
-  add_bytes (&info, range, sizeof range);
-  set_u32 (info.buf, info.len - 4);
-
-  memset (&line, 0, sizeof line);
-  if (version < 5)
-    add_bytes (&line, line4, sizeof line4);
-  else
-    add_bytes (&line, line5, sizeof line5);
-  header_length_offset = line.len - 4;
-  add_bytes (&line, params, sizeof params);
-  if (version < 5)
-    {
-      add_string (&line, "../sub");
-      add_string (&line, "");
-      add_string (&line, "r.c");
-      add_bytes (&line, dir1, 3);
-      add_string (&line, "m.c");
-      add_bytes (&line, dir0, 3);
-      add_string (&line, "");
-    }
-  else
-    {
-      add_bytes (&line, dirs5, sizeof dirs5);
-      add_string (&line, comp_dir);
-      add_string (&line, "../sub");
-      add_bytes (&line, files5, sizeof files5);
-      add_string (&line, "m.c");
-      add_bytes (&line, dir0, 1);
-      add_string (&line, "r.c");
-      add_bytes (&line, dir1, 1);
-      add_string (&line, "m.c");
-      add_bytes (&line, dir0, 1);
-    }
-  set_u32 (line.buf + header_length_offset,
-	   line.len - header_length_offset - 4);
-  add_bytes (&line, program, sizeof program);
-  set_u32 (line.buf, line.len - 4);
+  build_line_test (version, comp_dir, &info, &line);
 
   memset (&sections, 0, sizeof sections);
   sections.data[DEBUG_INFO] = info.buf;
   sections.size[DEBUG_INFO] = info.len;
-  sections.data[DEBUG_ABBREV] = abbrev;
-  sections.size[DEBUG_ABBREV] = sizeof abbrev;
+  sections.data[DEBUG_ABBREV] = line_abbrev;
+  sections.size[DEBUG_ABBREV] = sizeof line_abbrev;
   sections.data[DEBUG_LINE] = line.buf;
   sections.size[DEBUG_LINE] = line.len;
   memset (&base_address, 0, sizeof base_address);
@@ -406,6 +420,86 @@ test4 (const char *name, int moredata, syminfo syminfo_fn, uintptr_t pc,
   return failures;
 }
 
+/* Read the line table of SECTIONS, which is corrupt.  This must not crash.
+   WANT_ERROR is whether it must report an error.  */
+
+static int
+test5 (const char *name, const struct dwarf_sections *sections, int want_error)
+{
+  struct libbacktrace_base_address base_address;
+  struct backtrace_state *dwarf_state;
+  fileline fileline_fn;
+  char got[64];
+  int failed;
+
+  memset (&base_address, 0, sizeof base_address);
+  count = 0;
+  got[0] = '\0';
+  dwarf_state = backtrace_create_state (NULL, BACKTRACE_SUPPORTS_THREADS,
+					error_callback_create, NULL);
+  if (backtrace_dwarf_add (dwarf_state, base_address, sections, 0, NULL,
+			   error_callback, NULL, &fileline_fn, NULL))
+    fileline_fn (dwarf_state, 0x1004, filename_callback, error_callback, got);
+  failed = (count != 0) != want_error;
+
+  printf ("%s: unittest corrupt DWARF, %s\n", failed ? "FAIL": "PASS", name);
+
+  if (failed)
+    ++failures;
+
+  return failures;
+}
+
+/* Test corrupt line tables.  */
+
+static void
+test_corrupt_lines (void)
+{
+  /* The number of directories, whose size overflows to 0.  */
+  static const unsigned char many[] =
+    { 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x20 };
+  struct section info;
+  struct section line;
+  struct dwarf_sections sections;
+  unsigned char *exact;
+
+  memset (&sections, 0, sizeof sections);
+  sections.data[DEBUG_INFO] = info.buf;
+  sections.data[DEBUG_ABBREV] = line_abbrev;
+  sections.size[DEBUG_ABBREV] = sizeof line_abbrev;
+  sections.data[DEBUG_LINE] = line.buf;
+
+  build_line_test (5, "/build", &info, &line);
+  sections.size[DEBUG_INFO] = info.len;
+  sections.size[DEBUG_LINE] = line.len;
+  assert (line.buf[13] == 1 && line.buf[16] == 14 && line.buf[33] == 2);
+  line.buf[13] = 0;
+  test5 ("no operations per instruction", &sections, 0);
+  line.buf[13] = 1;
+  line.buf[16] = 0;
+  test5 ("line range 0", &sections, 1);
+
+  build_line_test (5, "/build", &info, &line);
+  memmove (line.buf + 33 + sizeof many, line.buf + 34, line.len - 34);
+  memcpy (line.buf + 33, many, sizeof many);
+  line.len += sizeof many - 1;
+  set_u32 (line.buf, line.len - 4);
+  sections.size[DEBUG_LINE] = line.len;
+  test5 ("too many directories", &sections, 1);
+
+  /* The section has the exact size, so that memory checkers notice an access
+     outside of it.  */
+  build_line_test (5, "/build", &info, &line);
+  set_u32 (line.buf, line.len + 100);
+  exact = (unsigned char *) malloc (line.len);
+  assert (exact != NULL);
+  memcpy (exact, line.buf, line.len);
+  sections.data[DEBUG_LINE] = exact;
+  sections.size[DEBUG_LINE] = line.len;
+  test5 ("line table too long", &sections, 1);
+  free (exact);
+}
+
 int
 main (int argc ATTRIBUTE_UNUSED, char **argv)
 {
@@ -427,6 +521,7 @@ main (int argc ATTRIBUTE_UNUSED, char **argv)
       test4 ("no symbol table", i, fake_nosyms, FAKE_SYMBOL_PC, "NULL");
       test4 ("no function", i, NULL, FAKE_SYMBOL_PC, "NULL");
     }
+  test_corrupt_lines ();
 
   exit (failures ? EXIT_FAILURE : EXIT_SUCCESS);
 }

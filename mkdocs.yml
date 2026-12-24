@@ -61,6 +61,7 @@ nav:
   # every page listed here (.github/scripts/check-docs.py --nav-pages).
   - Start:
       - Overview: index.md
+      - Usage guide: usage.md
       # SECURITY.md stays in the
       # repository root, where GitHub expects it, and CONVENTION.md beside it.
       # .github/scripts/generate-doc-pages.py copies them to docs/project/ with

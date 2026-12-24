@@ -37,6 +37,8 @@ target_link_libraries(app PRIVATE backtrace::backtrace)
 #include <libbacktrace/backtrace.h>
 ```
 
+The [usage guide](docs/usage.md) shows how to print backtraces, handle crashes and ship without debug information.
+
 For work on the library itself, the presets add the compiler warnings, the sanitizers and clang-tidy. They need
 [vcpkg](https://dirkjink.github.io/cmake-canonical/guide/vcpkg/), although the library has no dependencies:
 

@@ -105,8 +105,15 @@ specification, and why:
 
 ## Platform code
 
-- The object file format and the way to read files and to allocate memory
-  are source files of their own (`elf.c`, `macho.c`, `mmap.c`, `alloc.c`),
+- Each object file format has a directory: `elf/`, `macho/`, `pecoff/`,
+  `xcoff/`, and `unknown/` for a target without a known one. Each defines
+  `backtrace_initialize()` of `private/internal.h` and has a unit test
+  ([PLAT-1](https://dirkjink.github.io/cmake-canonical/spec/platform/#plat-1), [PLAT-3](https://dirkjink.github.io/cmake-canonical/spec/platform/#plat-3)).
+- `LIBBACKTRACE_PLATFORM` chooses the directory; `auto`, the default, takes
+  the format of the target ([PLAT-2](https://dirkjink.github.io/cmake-canonical/spec/platform/#plat-2)). CI
+  builds and tests every value on Linux.
+- The ways to unwind, to read files and to allocate memory are source files
+  of their own (`backtrace.c`, `mmapio.c`, `mmap.c`, `alloc.c` and others),
   chosen by `libbacktrace/cmake/libbacktrace-configure-checks.cmake`.
 - What a system offers is found out by the configure checks and read from
   the generated `private/config.h`.

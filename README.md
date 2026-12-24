@@ -46,6 +46,9 @@ cmake --workflow --preset ci                         # static, Release, all test
 cmake --preset tidy && cmake --build --preset tidy   # clang-tidy
 ```
 
+The object file format follows the target. `-DLIBBACKTRACE_PLATFORM=<elf|macho|pecoff|xcoff|unknown>` chooses another
+one; the library then cannot read its own program, and `BACKTRACE_SUPPORTED` is 0.
+
 ### Coming from upstream
 
 - The build system is CMake; `configure` and `make` are gone.
@@ -109,6 +112,11 @@ This API is provided by GCC and clang.
 ├── docs/                     # start page of the docs site, decision records
 └── libbacktrace/             # the library package
     ├── libbacktrace/         # sources, headers and unit tests (*.test.c) side by side
+    │   ├── elf/              # one directory per object file format, chosen by LIBBACKTRACE_PLATFORM:
+    │   ├── macho/            #   ELF, Mach-O (macOS), PE/COFF (Windows), XCOFF (AIX), and "unknown"
+    │   ├── pecoff/           #   for a target without a known format
+    │   ├── unknown/
+    │   ├── xcoff/
     │   ├── private/          # headers that are never installed
     │   └── testing/          # code shared by the unit tests
     ├── cmake/                # configure checks, unit tests, package configuration

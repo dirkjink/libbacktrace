@@ -14,7 +14,7 @@
 #include <string.h>
 
 // Print a backtrace with TEST_STATE to a file, and read it into TEXT.
-static size_t __attribute__((noinline)) print_to_text(
+static size_t __attribute__((noinline)) ATTRIBUTE_NOIPA print_to_text(
     struct backtrace_state *test_state, int skip, char *text, size_t size) {
   FILE *file = tmpfile();
   size_t length;

@@ -22,6 +22,8 @@ set(DOXYGEN_STRIP_FROM_PATH "${PROJECT_SOURCE_DIR}" "${PROJECT_BINARY_DIR}")
 set(DOXYGEN_STRIP_FROM_INC_PATH ${DOXYGEN_STRIP_FROM_PATH})
 set(DOXYGEN_RECURSIVE YES)
 set(DOXYGEN_FILE_PATTERNS "*.h" "*.dox")
+# The public headers only.
+set(DOXYGEN_EXCLUDE_PATTERNS "*/private/*" "*/testing/*")
 # "Data Structures" instead of "Classes", as fits C.
 set(DOXYGEN_OPTIMIZE_OUTPUT_FOR_C YES)
 set(DOXYGEN_EXTRACT_ALL NO)
@@ -47,4 +49,5 @@ set(DOXYGEN_HAVE_DOT NO)
 doxygen_add_docs(libbacktrace_api_docs
     "${PROJECT_SOURCE_DIR}/docs/libbacktrace.dox"
     "${PROJECT_SOURCE_DIR}/libbacktrace"
+    "${PROJECT_BINARY_DIR}/libbacktrace/backtrace_supported.h"
     COMMENT "Generating the libbacktrace API reference with Doxygen")

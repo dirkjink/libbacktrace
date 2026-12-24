@@ -4,8 +4,7 @@
 #
 # Known failures are listed per platform in "xfail" and passed to Automake as
 # XFAIL_TESTS. The job fails if any other test fails, and also if a listed
-# test passes: then remove it from the list. A test that fails only sometimes
-# is listed in "skip" instead and not run (.github/scripts/run-test.sh).
+# test passes: then remove it from the list.
 #
 # All actions are pinned to commit SHAs, not mutable tags: a moved tag would
 # otherwise run foreign code with this workflow's token.
@@ -131,8 +130,6 @@ jobs:
             cc: gcc
             xfail: >-
               btest_gnudebuglink btest_gnudebuglinkfull
-            # crash in most runs, but not in all
-            skip: ttest.exe ttest_alloc.exe
           - msystem: CLANGARM64
             runner: windows-11-arm
             cc: clang
@@ -140,7 +137,6 @@ jobs:
     env:
       CC: ${{ matrix.cc }}
       XFAIL: ${{ matrix.xfail }}
-      SKIP_TESTS: ${{ matrix.skip }}
     defaults:
       run:
         shell: msys2 {0}
@@ -172,9 +168,7 @@ jobs:
         run: make -C build -j4
 
       - name: Test
-        run: |
-          make -C build -j4 check XFAIL_TESTS="$XFAIL" \
-            LOG_COMPILER="sh ../.github/scripts/run-test.sh"
+        run: make -C build -j4 check XFAIL_TESTS="$XFAIL"
 
       - name: Show the test logs
         if: failure()

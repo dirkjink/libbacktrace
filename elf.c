@@ -1351,8 +1351,9 @@ elf_fetch_backward_init (const unsigned char **ppin,
   val = 0;
   bits = 0;
 
-  /* Align to a 32-bit boundary.  */
-  while ((((uintptr_t)pin) & 3) != 0)
+  /* Align to a 32-bit boundary.  The stream may start before it: the bytes
+     in front of PINEND are not part of the stream.  */
+  while ((((uintptr_t)pin) & 3) != 0 && pin > pinend)
     {
       val <<= 8;
       val |= (uint64_t)*pin;

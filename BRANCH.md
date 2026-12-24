@@ -12,12 +12,16 @@ have not been merged there yet.
 ## Why a separate branch
 
 Upstream is slow to accept changes; some pull requests have been open for years. This branch makes the fixes available
-earlier. `master` remains an unmodified mirror of the original repository, so it is always clear how this fork differs:
+earlier. The branch `upstream-master` is an unmodified copy of the original repository, so it is always clear how this
+branch differs:
 
 ```sh
-git log --no-merges master..upstream-fixes
-git diff master...upstream-fixes
+git log --no-merges upstream-master..upstream-fixes
+git diff upstream-master...upstream-fixes
 ```
+
+This branch keeps the original build system and directory structure. The modernized project is on `master`; its
+[README](https://github.com/dirkjink/libbacktrace/blob/master/README.md) describes all branches of this fork.
 
 ## What belongs here
 
@@ -44,16 +48,16 @@ The reasons for the selection are documented here:
 
 ## Syncing with upstream
 
-First bring `master` up to date with upstream, then merge it into this branch:
+First bring `upstream-master` up to date with upstream, then merge it into this branch:
 
 ```sh
 git fetch https://github.com/ianlancetaylor/libbacktrace.git master
-git switch master && git merge --ff-only FETCH_HEAD
-git switch upstream-fixes && git merge master
+git switch upstream-master && git merge --ff-only FETCH_HEAD
+git switch upstream-fixes && git merge upstream-master
 ```
 
 If upstream has adopted a fix itself, the upstream version takes precedence in conflicts. The entry in the table then
-gets the status "in upstream". Once upstream contains all fixes, this branch is no longer needed.
+gets the status "in upstream". Never merge `master` into this branch: it has a different build system and structure.
 
 ## Included fixes
 

@@ -9,13 +9,16 @@
 # - otherwise a test that replays the empty input and the corpus in
 #   fuzz/corpus/<target>/.
 #
+# On ELF systems only: the code under test is elf.c and dwarf.c, and the
+# replay reads directories with POSIX.
+if(NOT libbacktrace_format STREQUAL "elf")
+  return()
+endif()
+
 # The library variant releases what an input has allocated
 # (testing/fuzz_alloc.c).
 libbacktrace_add_variant(fuzz ${libbacktrace_unwind_sources} libbacktrace/elf.c
   libbacktrace/read.c libbacktrace/testing/fuzz_alloc.c)
-if(NOT libbacktrace_format STREQUAL "elf")
-  target_compile_definitions(libbacktrace_fuzz PRIVATE BACKTRACE_ELF_SIZE=64)
-endif()
 
 function(libbacktrace_add_fuzz_target source)
   string(REGEX REPLACE "\\.c$" "" name "${source}")

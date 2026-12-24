@@ -1202,11 +1202,11 @@ static int elf_fetch_bits_backward(const unsigned char **ppin,
 // Read NEED bits, at most 16, from a bitstream that is read backward, as with
 // elf_fetch_bits_backward, and store them in *PRESULT.  Returns 1 on success,
 // 0 if fewer bits are left, which happens only if the data is corrupt.
+// Always inline: a call for every value makes the decoder a tenth slower.
 
-static int elf_zstd_read_bits(const unsigned char **ppin,
-                              const unsigned char *pinend, uint64_t *pval,
-                              unsigned int *pbits, unsigned int need,
-                              uint32_t *presult) {
+static inline __attribute__((always_inline)) int elf_zstd_read_bits(
+    const unsigned char **ppin, const unsigned char *pinend, uint64_t *pval,
+    unsigned int *pbits, unsigned int need, uint32_t *presult) {
   if (!elf_fetch_bits_backward(ppin, pinend, pval, pbits)) {
     return 0;
   }

@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
 #include <libbacktrace/testing/object_file.h>
 

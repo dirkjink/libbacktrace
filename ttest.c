@@ -46,8 +46,8 @@ POSSIBILITY OF SUCH DAMAGE.  */
 
 #include "testlib.h"
 
-static int f2 (int) __attribute__ ((noinline));
-static int f3 (int, int) __attribute__ ((noinline));
+static int f2 (int) __attribute__ ((noinline)) ATTRIBUTE_NOIPA;
+static int f3 (int, int) __attribute__ ((noinline)) ATTRIBUTE_NOIPA;
 
 /* Test that a simple backtrace works.  This is called via
    pthread_create.  It returns the number of failures, as void *.  */

@@ -41,6 +41,7 @@ jobs:
           - { name: x86-64 gcc, runner: ubuntu-24.04, cc: gcc }
           - { name: x86-64 clang, runner: ubuntu-24.04, cc: clang }
           - { name: x86-64 gcc -O0, runner: ubuntu-24.04, cc: gcc, cflags: -g -O0 }
+          - { name: x86-64 gcc LTO, runner: ubuntu-24.04, cc: gcc, cflags: -g -O3 -flto=auto }
           - { name: i386 gcc, runner: ubuntu-24.04, cc: gcc -m32, packages: gcc-multilib }
           - { name: arm64 gcc, runner: ubuntu-24.04-arm, cc: gcc }
     env:

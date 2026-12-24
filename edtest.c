@@ -43,9 +43,10 @@ POSSIBILITY OF SUCH DAMAGE.  */
 
 #include "testlib.h"
 
-static int test1 (void) __attribute__ ((noinline, noclone, optnone, unused));
-extern int f2 (int);
-extern int f3 (int, int);
+static int test1 (void) __attribute__ ((noinline, noclone, optnone, unused))
+  ATTRIBUTE_NOIPA;
+extern int f2 (int) ATTRIBUTE_NOIPA;
+extern int f3 (int, int) ATTRIBUTE_NOIPA;
 
 static int
 test1 (void)

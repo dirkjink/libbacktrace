@@ -3043,6 +3043,35 @@ free_line_header (struct backtrace_state *state, struct line_header *hdr,
 		  error_callback, data);
 }
 
+/* If NAME is relative, return it relative to the compilation directory
+   of U.  Return NULL on an allocation failure.  A relative compilation
+   directory, as from -ffile-prefix-map, is left alone.  */
+
+static const char *
+add_comp_dir (struct backtrace_state *state, struct unit *u, const char *name,
+	      backtrace_error_callback error_callback, void *data)
+{
+  size_t dir_len;
+  size_t name_len;
+  char *s;
+
+  if (name == NULL
+      || IS_ABSOLUTE_PATH (name)
+      || u->comp_dir == NULL
+      || !IS_ABSOLUTE_PATH (u->comp_dir))
+    return name;
+  dir_len = strlen (u->comp_dir);
+  name_len = strlen (name);
+  s = (char *) backtrace_alloc (state, dir_len + name_len + 2,
+				error_callback, data);
+  if (s == NULL)
+    return NULL;
+  memcpy (s, u->comp_dir, dir_len);
+  s[dir_len] = '/';
+  memcpy (s + dir_len + 1, name, name_len + 1);
+  return s;
+}
+
 /* Read the directories and file names for a line header for version
    2, setting fields in HDR.  Return 1 on success, 0 on failure.  */
 
@@ -3084,6 +3113,9 @@ read_v2_paths (struct backtrace_state *state, struct unit *u,
 	return 0;
 
       hdr->dirs[i] = read_string (hdr_buf);
+      if (hdr->dirs[i] != NULL)
+	hdr->dirs[i] = add_comp_dir (state, u, hdr->dirs[i],
+				     hdr_buf->error_callback, hdr_buf->data);
       if (hdr->dirs[i] == NULL)
 	return 0;
       ++i;
@@ -3239,7 +3271,12 @@ read_lnct (struct backtrace_state *state, struct dwarf_data *ddata,
   /* An absolute path is complete; don't put the directory in front
      of it.  */
   if (dir == NULL || IS_ABSOLUTE_PATH (path))
-    *string = path;
+    {
+      *string = add_comp_dir (state, u, path, hdr_buf->error_callback,
+			      hdr_buf->data);
+      if (*string == NULL)
+	return 0;
+    }
   else
     {
       size_t dir_len;

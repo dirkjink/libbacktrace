@@ -664,6 +664,11 @@ test_files (void)
   set (&file, COMMAND + 4, 32, 4);
   expect_error ("load command that is too large", &file, TEXT + 0x18, 0,
 		"load command size out of range");
+
+  macho_file (&file);
+  set (&file, COMMAND + 20, 20, 4);
+  expect_error ("symbol names without an end", &file, TEXT + 0x18, 0,
+		"string table is not terminated");
 }
 
 #endif /* defined (TEST_MACHO) && defined (TEST_FILES) */

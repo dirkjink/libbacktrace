@@ -549,6 +549,11 @@ macho_add_symtab (struct backtrace_state *state, int descriptor,
 			   error_callback, data, &str_view))
     return 0;
   str_view_valid = 1;
+  if (strsize > 0 && ((const char *) str_view.data)[strsize - 1] != '\0')
+    {
+      error_callback (data, "symbol string table is not terminated", 0);
+      goto fail;
+    }
 
   ndefs = 0;
   symtaboff = 0;

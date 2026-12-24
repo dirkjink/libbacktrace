@@ -30,11 +30,13 @@ mkdir "$work"
 trap 'rm -rf "$work"' EXIT
 
 # Moves the common part of the debug information of two copies to a file of
-# its own, which the program refers to with .gnu_debugaltlink.
+# its own, which the program refers to with .gnu_debugaltlink: by a name in
+# the same directory (-M), as the library looks for it there.
 run_dwz() {
   cp "$input" "$work/one"
   cp "$input" "$work/two"
-  if "$DWZ" -m "$output.common.debug" "$work/one" "$work/two"; then
+  if "$DWZ" -m "$output.common.debug" -M "$(basename "$output").common.debug" \
+    "$work/one" "$work/two"; then
     mv "$work/one" "$work/input"
   else
     echo "Ignoring the error of dwz: testing the program as it is" >&2

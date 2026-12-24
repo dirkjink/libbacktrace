@@ -929,13 +929,8 @@ test_files (void)
   xcoff_file (&file);
   expect_symbol ("first function", &file, TEXT + 0x18, "first");
   expect_symbol ("second function", &file, TEXT + 0x48, "second");
-  /* An address of a 64-bit file does not fit on a 32-bit host.  */
-  if (sizeof (uintptr_t) >= WORD)
-    {
-      expect_line ("line", &file, TEXT + 0x1c, "main.c", 12);
-      expect_line ("line of an include file", &file, TEXT + 0x4c, "inc.h",
-		   36);
-    }
+  expect_line ("line", &file, TEXT + 0x1c, "main.c", 12);
+  expect_line ("line of an include file", &file, TEXT + 0x4c, "inc.h", 36);
   file.data[0] = 0x7f;
   expect_error ("foreign file", &file, TEXT + 0x18, 0, "not XCOFF");
 }

@@ -779,8 +779,8 @@ xcoff_lookup_pc (struct backtrace_state *state,
       lineno = (const b_xcoff_lineno *) lineptr;
       if (lineno->l_lnno == 0)
 	break;
-      if (pc <= libbacktrace_add_base (lineno->l_addr.l_paddr,
-				       fdata->base_address))
+      if (pc <= (uintptr_t) libbacktrace_add_base (lineno->l_addr.l_paddr,
+						   fdata->base_address))
 	break;
       match = lnnoptr;
       lnno = lineno->l_lnno;

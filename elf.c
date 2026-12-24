@@ -6850,7 +6850,7 @@ elf_add (struct backtrace_state *state, const char *filename, int descriptor,
       const b_elf_shdr *shdr;
 
       if (!elf_get_view (state, descriptor, memory, memory_size, shoff,
-			 sizeof shdr, error_callback, data, &shdr_view))
+			 sizeof *shdr, error_callback, data, &shdr_view))
 	goto fail;
 
       shdr = (const b_elf_shdr *) shdr_view.view.data;

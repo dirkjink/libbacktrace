@@ -197,8 +197,9 @@ jobs:
 
           # "cancelled" is also the result of a job that exceeds its time
           # limit, for example because a test hangs. Only a job that never got
-          # a runner has the runner ID 0.
-          if jq -e '.macos.result == "cancelled"' <<<"$NEEDS" >/dev/null; then
+          # a runner has the runner ID 0; its result here is "abandoned" or
+          # "cancelled".
+          if jq -e '.macos.result | IN("cancelled", "abandoned")' <<<"$NEEDS" >/dev/null; then
             jobs=$(gh api "$JOBS")
             if jq -e '[.jobs[] | select(.name | startswith("macOS ("))]
                       | length > 0

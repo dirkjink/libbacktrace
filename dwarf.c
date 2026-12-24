@@ -4700,6 +4700,64 @@ dwarf_lookup_pc (struct backtrace_state *state, struct dwarf_data *ddata,
 }
 
 
+/* Data passed to dwarf_symname_callback.  */
+
+struct dwarf_symname
+{
+  /* If state->moredata is set, a syminfo function should pass a
+     backtrace_moredata struct whose backtrace_data field is our data.  Make
+     our data look like that too, so that the callback doesn't depend on
+     which of the two it gets.  */
+  struct backtrace_moredata md;
+  /* The symbol name, or NULL.  */
+  const char *name;
+};
+
+/* Record the symbol name for dwarf_symname.  */
+
+static void
+dwarf_symname_callback (void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
+			const char *symname, uintptr_t symval ATTRIBUTE_UNUSED,
+			uintptr_t symsize ATTRIBUTE_UNUSED)
+{
+  struct backtrace_moredata *md = (struct backtrace_moredata *) vdata;
+  struct dwarf_symname *symdata = (struct dwarf_symname *) md->backtrace_data;
+
+  symdata->name = symname;
+}
+
+/* Ignore errors in dwarf_symname, such as a missing symbol table.  */
+
+static void
+dwarf_symname_error_callback (void *vdata ATTRIBUTE_UNUSED,
+			      const char *msg ATTRIBUTE_UNUSED,
+			      int errnum ATTRIBUTE_UNUSED)
+{
+}
+
+/* Return the name of the symbol at PC from the symbol table, or NULL.  */
+
+static const char *
+dwarf_symname (struct backtrace_state *state, uintptr_t pc)
+{
+  syminfo syminfo_fn;
+  struct dwarf_symname symdata;
+
+  if (!state->threaded)
+    syminfo_fn = state->syminfo_fn;
+  else
+    syminfo_fn = backtrace_atomic_load_pointer (&state->syminfo_fn);
+  if (syminfo_fn == NULL)
+    return NULL;
+
+  memset (&symdata, 0, sizeof symdata);
+  symdata.md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
+  symdata.md.backtrace_data = &symdata;
+  syminfo_fn (state, pc, dwarf_symname_callback, dwarf_symname_error_callback,
+	      &symdata);
+  return symdata.name;
+}
+
 /* Return the file/line information for a PC using the DWARF mapping
    we built earlier.  */
 
@@ -4746,7 +4804,11 @@ dwarf_fileline (struct backtrace_state *state, uintptr_t pc,
 
   /* FIXME: See if any libraries have been dlopen'ed.  */
 
-  return call_callback (state, callback, data, pc, NULL, 0, NULL, 0, 0);
+  /* The module that contains PC may have no debug info, while another one
+     does.  We can still get the function name from the symbol table.  */
+
+  return call_callback (state, callback, data, pc, NULL, 0,
+			dwarf_symname (state, pc), 0, 0);
 }
 
 /* Initialize our data structures from the DWARF debug info for a

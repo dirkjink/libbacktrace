@@ -88,7 +88,9 @@ print_callback (void *data, uintptr_t pc, const char *filename, int lineno,
 {
   struct print_data *pdata = (struct print_data *) data;
 
-  if (function == NULL && filename == NULL)
+  /* Without a file name, any function name comes from the symbol table.
+     Look it up there to print the offset too.  */
+  if (filename == NULL)
     {
       backtrace_syminfo (pdata->state, pc, print_syminfo_callback,
 			 error_callback, data);

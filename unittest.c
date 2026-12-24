@@ -301,9 +301,116 @@ test3 (int version, const char *comp_dir, const char *want_r,
   return failures;
 }
 
+/* The address of the only symbol that fake_syminfo knows.  */
+
+#define FAKE_SYMBOL_PC 0x2000
+
+/* A syminfo function that knows one symbol.  */
+
+static void
+fake_syminfo (struct backtrace_state *fake_state, uintptr_t pc,
+	      backtrace_syminfo_callback callback,
+	      backtrace_error_callback fake_error_callback ATTRIBUTE_UNUSED,
+	      void *data)
+{
+  struct backtrace_moredata md;
+
+  if (fake_state->moredata)
+    {
+      memset (&md, 0, sizeof md);
+      md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
+      md.backtrace_data = data;
+      data = &md;
+    }
+  if (pc == FAKE_SYMBOL_PC)
+    callback (data, pc, "fake_symbol", pc, 1);
+  else
+    callback (data, pc, NULL, 0, 0);
+}
+
+/* A syminfo function for a program without a symbol table.  */
+
+static void
+fake_nosyms (struct backtrace_state *fake_state ATTRIBUTE_UNUSED,
+	     uintptr_t pc ATTRIBUTE_UNUSED,
+	     backtrace_syminfo_callback callback ATTRIBUTE_UNUSED,
+	     backtrace_error_callback fake_error_callback, void *data)
+{
+  fake_error_callback (data, "no symbol table", -1);
+}
+
+/* Callback for test4: save a copy of the function name.  */
+
+static int
+symname_callback (void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
+		  const char *filename ATTRIBUTE_UNUSED,
+		  int lineno ATTRIBUTE_UNUSED, const char *function)
+{
+  snprintf ((char *) vdata, 64, "%s", function == NULL ? "NULL" : function);
+  return 0;
+}
+
+/* The same for a state that passes additional data.  */
+
+static int
+symname_callback_moredata (void *vdata, uintptr_t pc, const char *filename,
+			   int lineno, const char *function)
+{
+  struct backtrace_moredata *md = (struct backtrace_moredata *) vdata;
+
+  return symname_callback (md->backtrace_data, pc, filename, lineno, function);
+}
+
+/* Look up PC in a state that has debug info, but none for PC.  The function
+   name must come from SYMINFO_FN.  */
+
+static int
+test4 (const char *name, int moredata, syminfo syminfo_fn, uintptr_t pc,
+       const char *want)
+{
+  struct dwarf_sections sections;
+  struct libbacktrace_base_address base_address;
+  struct backtrace_state *dwarf_state;
+  fileline fileline_fn;
+  char got[64];
+  int failed;
+
+  memset (&sections, 0, sizeof sections);
+  memset (&base_address, 0, sizeof base_address);
+  count = 0;
+  got[0] = '\0';
+  dwarf_state = backtrace_create_state (NULL,
+					(BACKTRACE_SUPPORTS_THREADS
+					 | (moredata ? 2 : 0)),
+					error_callback_create, NULL);
+  dwarf_state->syminfo_fn = syminfo_fn;
+  failed = !backtrace_dwarf_add (dwarf_state, base_address, &sections, 0, NULL,
+				 error_callback, NULL, &fileline_fn, NULL);
+  if (!failed)
+    fileline_fn (dwarf_state, pc,
+		 moredata ? symname_callback_moredata : symname_callback,
+		 error_callback, got);
+  if (count != 0 || strcmp (got, want) != 0)
+    {
+      fprintf (stderr, "test4: got \"%s\" and %u errors, want \"%s\"\n", got,
+	       count, want);
+      failed = 1;
+    }
+
+  printf ("%s: unittest symbol table fallback, %s%s\n",
+	  failed ? "FAIL": "PASS", name, moredata ? " moredata" : "");
+
+  if (failed)
+    ++failures;
+
+  return failures;
+}
+
 int
 main (int argc ATTRIBUTE_UNUSED, char **argv)
 {
+  int i;
+
   state = backtrace_create_state (argv[0], BACKTRACE_SUPPORTS_THREADS,
 				  error_callback_create, NULL);
 
@@ -313,6 +420,13 @@ main (int argc ATTRIBUTE_UNUSED, char **argv)
   test3 (5, "/build", "/build/../sub/r.c", "/build/m.c");
   test3 (4, ".", "../sub/r.c", "./m.c");
   test3 (5, ".", "../sub/r.c", "./m.c");
+  for (i = 0; i < 2; ++i)
+    {
+      test4 ("symbol", i, fake_syminfo, FAKE_SYMBOL_PC, "fake_symbol");
+      test4 ("no symbol", i, fake_syminfo, FAKE_SYMBOL_PC + 1, "NULL");
+      test4 ("no symbol table", i, fake_nosyms, FAKE_SYMBOL_PC, "NULL");
+      test4 ("no function", i, NULL, FAKE_SYMBOL_PC, "NULL");
+    }
 
   exit (failures ? EXIT_FAILURE : EXIT_SUCCESS);
 }

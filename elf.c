@@ -5576,7 +5576,7 @@ elf_lzma_varint (const unsigned char *compressed, size_t compressed_size,
 	  return 0;
 	}
       b = compressed[off];
-      v |= (b & 0x7f) << (i * 7);
+      v |= (uint64_t) (b & 0x7f) << (i * 7);
       ++off;
       if ((b & 0x80) == 0)
 	{
@@ -5780,7 +5780,7 @@ elf_uncompress_lzma_block (const unsigned char *compressed,
   uint32_t range;
   uint32_t code;
   uint32_t lstate;
-  uint32_t dist[4];
+  uint32_t dist[4] = { 0, 0, 0, 0 };
 
   off = *poffset;
   block_header_offset = off;

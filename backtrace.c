@@ -188,6 +188,9 @@ backtrace_full (struct backtrace_state *state, int skip,
   struct backtrace_data bdata;
   void *p;
 
+  if (error_callback == NULL)
+    error_callback = backtrace_ignore_error;
+
   /* Skip the frame of this function; there are no inlined functions in
      it.  Count the other frames to skip as they are reported.  */
   bdata.skip = skip < 0 ? 0 : 1;

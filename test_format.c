@@ -1051,11 +1051,90 @@ test_files (void)
 
 #endif /* defined (TEST_XCOFF) */
 
+static int
+ignore_full (void *data ATTRIBUTE_UNUSED, uintptr_t pc ATTRIBUTE_UNUSED,
+	     const char *filename ATTRIBUTE_UNUSED,
+	     int lineno ATTRIBUTE_UNUSED,
+	     const char *function ATTRIBUTE_UNUSED)
+{
+  return 0;
+}
+
+static int
+ignore_simple (void *data ATTRIBUTE_UNUSED, uintptr_t pc ATTRIBUTE_UNUSED)
+{
+  return 0;
+}
+
+static void
+ignore_symbol (void *data ATTRIBUTE_UNUSED, uintptr_t pc ATTRIBUTE_UNUSED,
+	       const char *symname ATTRIBUTE_UNUSED,
+	       uintptr_t symval ATTRIBUTE_UNUSED,
+	       uintptr_t symsize ATTRIBUTE_UNUSED)
+{
+}
+
+/* The error callback may be NULL.  Cause errors with an unsupported flag
+   and with a file that is not an object file.  Each function gets a state
+   of its own, because only the first call reads the file; the second one
+   finds that this has failed.  */
+
+static void
+test_null_error_callback (const char *program)
+{
+  static const char zeros[256];
+  char name[200];
+  struct backtrace_state *states[3];
+  FILE *f;
+  int failed;
+  int i;
+
+  snprintf (name, sizeof name, "%s.zeros", base (program));
+  f = fopen (name, "wb");
+  if (f == NULL
+      || fwrite (zeros, 1, sizeof zeros, f) != sizeof zeros
+      || fclose (f) != 0)
+    {
+      perror (name);
+      exit (EXIT_FAILURE);
+    }
+
+  failed = backtrace_create_state (NULL, 1 << 30, NULL, NULL) != NULL;
+  for (i = 0; i < 3; ++i)
+    {
+      states[i] = backtrace_create_state (name, BACKTRACE_SUPPORTS_THREADS,
+					  NULL, NULL);
+      if (states[i] == NULL)
+	{
+	  fprintf (stderr, "NULL error callback: no state\n");
+	  exit (EXIT_FAILURE);
+	}
+    }
+
+  for (i = 0; i < 2; ++i)
+    {
+      if (backtrace_pcinfo (states[0], 1, ignore_full, NULL, NULL) != 0)
+	failed = 1;
+      backtrace_syminfo (states[1], 1, ignore_symbol, NULL, NULL);
+      if (backtrace_full (states[2], 0, ignore_full, NULL, NULL) != 0)
+	failed = 1;
+      if (backtrace_simple (states[2], 0, ignore_simple, NULL, NULL) != 0)
+	failed = 1;
+    }
+
+  remove (name);
+  printf ("%s: NULL error callback\n", failed ? "FAIL" : "PASS");
+  if (failed)
+    ++failures;
+}
+
 int
 main (int argc ATTRIBUTE_UNUSED, char **argv)
 {
   state = backtrace_create_state (argv[0], BACKTRACE_SUPPORTS_THREADS,
 				  error_callback_create, NULL);
+
+  test_null_error_callback (argv[0]);
 
 #ifdef TEST_FILES
   snprintf (image_name, sizeof image_name, "%s.image", base (argv[0]));

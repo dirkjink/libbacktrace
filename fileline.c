@@ -388,6 +388,9 @@ backtrace_pcinfo (struct backtrace_state *state, uintptr_t pc,
 		  backtrace_full_callback callback,
 		  backtrace_error_callback error_callback, void *data)
 {
+  if (error_callback == NULL)
+    error_callback = backtrace_ignore_error;
+
   if (!fileline_initialize (state, error_callback, data))
     return 0;
 
@@ -404,6 +407,9 @@ backtrace_syminfo (struct backtrace_state *state, uintptr_t pc,
 		   backtrace_syminfo_callback callback,
 		   backtrace_error_callback error_callback, void *data)
 {
+  if (error_callback == NULL)
+    error_callback = backtrace_ignore_error;
+
   if (!fileline_initialize (state, error_callback, data))
     return 0;
 

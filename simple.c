@@ -34,6 +34,7 @@ POSSIBILITY OF SUCH DAMAGE.  */
 
 #include "unwind.h"
 #include "backtrace.h"
+#include "internal.h"
 
 /* The simple_backtrace routine.  */
 
@@ -96,6 +97,9 @@ backtrace_simple (struct backtrace_state *state, int skip,
 		  backtrace_error_callback error_callback, void *data)
 {
   struct backtrace_simple_data bdata;
+
+  if (error_callback == NULL)
+    error_callback = backtrace_ignore_error;
 
   bdata.skip = skip + 1;
   bdata.state = state;

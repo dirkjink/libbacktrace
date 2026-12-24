@@ -39,6 +39,15 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include "backtrace-supported.h"
 #include "internal.h"
 
+/* An error callback for callers that pass NULL.  */
+
+void
+backtrace_ignore_error (void *data ATTRIBUTE_UNUSED,
+			const char *msg ATTRIBUTE_UNUSED,
+			int errnum ATTRIBUTE_UNUSED)
+{
+}
+
 /* Create the backtrace state.  This will then be passed to all the
    other routines.  */
 
@@ -51,6 +60,9 @@ backtrace_create_state (const char *filename, int flags,
   int moredata;
   struct backtrace_state init_state;
   struct backtrace_state *state;
+
+  if (error_callback == NULL)
+    error_callback = backtrace_ignore_error;
 
   threaded = (flags & 1) != 0;
   moredata = (flags & 2) != 0;

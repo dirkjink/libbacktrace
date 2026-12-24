@@ -739,6 +739,10 @@ test_files (void)
   expect_symbol ("first function", &file, TEXT + 0x18, "first");
   expect_symbol ("second function", &file, TEXT + 0x48, "second_function");
   expect_error ("no debug info", &file, TEXT, 1, "no debug info");
+
+  set (&file, NAMES, 31, 4);
+  expect_error ("names without an end", &file, TEXT + 0x18, 0,
+		"string table is not terminated");
 }
 
 #endif /* defined (TEST_PECOFF) && defined (TEST_FILES) */

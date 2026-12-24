@@ -808,6 +808,11 @@ coff_add (struct backtrace_state *state, int descriptor,
 				   error_callback, data, &str_view))
 	    goto fail;
 	  str_view_valid = 1;
+	  if (((const char *) str_view.data)[str_size - 1] != '\0')
+	    {
+	      error_callback (data, "COFF string table is not terminated", 0);
+	      goto fail;
+	    }
 	}
     }
 

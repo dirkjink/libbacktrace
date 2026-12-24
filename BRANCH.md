@@ -116,6 +116,15 @@ Ubuntu 24.04 (GCC 13.3, x86-64). The CI workflow tests the state of the branch o
 | [Issue #175](https://github.com/ianlancetaylor/libbacktrace/issues/175) | Set `syminfo_fn` for an unknown executable format | `cdbba4fa9dafb98a0213e7592e25a978ba26f77a` | open upstream |
 | [Issue #174](https://github.com/ianlancetaylor/libbacktrace/issues/174), [#175](https://github.com/ianlancetaylor/libbacktrace/issues/175) | Recognize PE/COFF object files for arm64 | `775a311c51eb71e2f122a92b47c3ed0f9cb4f681` | open upstream |
 | [PR #147](https://github.com/ianlancetaylor/libbacktrace/pull/147) | Support the use of libbacktrace in a Windows DLL; follow-up: fix finding the module handle | `9ade39b3e717f1407cbe9f4f9e9b59d7084c8ef4`<br>`20da80a5ce0dc7d64ad9a13b74e5c84cc1169a04`<br>`9c1f0bce149447183a57db3951a775a936cc4319`<br>`20168e543b822fc60cc0607e010e616e4988e9c4` | open upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Read zstd streams of less than four bytes correctly (with test) | `77d9d5fa4529e17cd10ab3697800be11dc1f1afe` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Reject corrupt zstd data (with tests) | `79b4a46ad4f65681a9314bee334e165f97c630d4` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Read large numbers in LZMA data correctly | `d63a775d5bfd4c0696be85f0ca4ca460759d299e` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Reject corrupt DWARF line tables (with tests) | `1ed62597defb296e1d3f673c6b4d41a4462e7eb4` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Reject corrupt DWARF offsets and strings (with tests) | `325dda4dfab44416670a4642f9cba209c56f52d4` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Limit the recursion when reading DWARF (with tests) | `537ce116e013d6294eab3a2f6468be3c89c68fc0` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Read the whole first ELF section header | `e49e1cc0f658903eb75f8924389c17e80bf63eb6` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Initialize the string table for PE/COFF and XCOFF; compute the section end in XCOFF in 64 bits | `5bdd8e915a51078cb4f253685ffc0ff3b7a09662` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Keep the memory block if `realloc` fails | `17ac1ec30d4cbbb0f635d222c768c14580d7eb69` | not reported upstream |
 
 ### Open and deferred
 
@@ -219,6 +228,91 @@ As of 2026-12-24, no upstream issue or PR describes the following bugs or their 
 - **Fix:** if there is no debug info for an address, look for a symbol.
 - **Evidence:** a new test in `unittest.c`, which fails without the fix. `strippedtest_stripped` now also passes with
   AddressSanitizer. It failed there because it is then linked dynamically; normally it is linked statically.
+
+#### Valid zstd debug sections are rejected or decoded wrongly
+
+- **Commit:** `77d9d5fa4529e17cd10ab3697800be11dc1f1afe`
+- **Affected:** `elf.c`, with debug sections compressed with zstd. **The data does not have to be corrupt.**
+- **Symptom:** depending on the alignment of the compressed data in memory, libbacktrace finds no debug info, or silently
+  decodes wrong data. The same file can work at one alignment and fail at another.
+- **Cause:** zstd bit streams are read backward, in aligned words of four bytes. `elf_fetch_backward_init` first reads
+  single bytes up to an aligned address. If the stream is shorter than that distance, it also took bytes in front of the
+  stream.
+- **Fix:** stop at the start of the stream.
+- **Evidence:** of 1660 files compressed with zstd, 7 were rejected or decoded wrongly before the fix and none after it.
+  A new sample in `zstdtest.c` fails without the fix; the test now decodes every sample at four different alignments.
+
+#### Crashes and endless loops with corrupt zstd data
+
+- **Commit:** `79b4a46ad4f65681a9314bee334e165f97c630d4`
+- **Affected:** `elf.c`, with debug sections compressed with zstd.
+- **Symptom and cause:** the decoder did not check
+  - whether a stream still has the bits it needs: a shift by an invalid count;
+  - whether a match reaches the literals that are still to be copied: overwritten data, or an endless loop;
+  - for an offset of 0: an endless loop;
+  - for four streams with less than 6 bytes of output: a write outside the buffer;
+  - whether the byte for the number of sequences exists: a read outside the buffer.
+- **Fix:** reject such data.
+- **Evidence:** found by fuzzing. The four new samples in `zstdtest.c` cause errors in AddressSanitizer or
+  UndefinedBehaviorSanitizer without the fix; without sanitizers they can go unnoticed. They cover missing bits, the
+  match and the missing byte. The offset of 0 and the small output have no sample of their own.
+
+#### Large numbers in LZMA data
+
+- **Commit:** `d63a775d5bfd4c0696be85f0ca4ca460759d299e`
+- **Affected:** `elf.c`, with `.gnu_debugdata` (minidebug info).
+- **Cause:** `elf_lzma_varint` shifted in `int`, which is undefined for more than 31 bits and loses the upper part of a
+  size of 2 GiB or more. Corrupt data could also use a match distance that had not been set yet.
+- **Fix:** shift in 64 bits; initialize the distances.
+- **Evidence:** the shift was found by fuzzing with UndefinedBehaviorSanitizer, the distances by static analysis. The
+  test suite has no test for them.
+
+#### Crashes with corrupt DWARF line tables
+
+- **Commit:** `1ed62597defb296e1d3f673c6b4d41a4462e7eb4`
+- **Affected:** `dwarf.c`, on all platforms.
+- **Symptom and cause:**
+  - a line range of 0, or 0 operations per instruction: division by zero;
+  - a length that is larger than the section: a read outside the section;
+  - a number of directories or files whose size overflows: a write outside the array;
+  - a list of files without an end: a read outside the section;
+  - a file defined in the line program of a unit without a directory: a NULL pointer.
+- **Fix:** check these values. 0 operations per instruction is taken as 1; the others are errors, except for the missing
+  directory, where the file name is used as it is.
+- **Evidence:** the first three have new tests in `unittest.c`, which fail or crash without the fix.
+
+#### Wrong memory accesses with corrupt DWARF offsets and strings
+
+- **Commit:** `325dda4dfab44416670a4642f9cba209c56f52d4`
+- **Affected:** `dwarf.c`, on all platforms.
+- **Symptom and cause:** the offset of an entry in `.debug_str_offsets`, `.debug_addr` or `.debug_rnglists` could
+  overflow and then pass the check. A string at the end of `.debug_str` or `.debug_line_str` without a terminating zero
+  byte was read beyond the section.
+- **Fix:** check without overflow; ignore what follows the last zero byte of a string section.
+- **Evidence:** new tests in `unittest.c` for an index into `.debug_str_offsets` and for a string without an end, which
+  fail without the fix.
+
+#### Stack overflow with corrupt DWARF entries
+
+- **Commit:** `537ce116e013d6294eab3a2f6468be3c89c68fc0`
+- **Affected:** `dwarf.c`, on all platforms.
+- **Symptom and cause:** entries that are nested very deeply, a function that refers to itself with
+  `DW_AT_abstract_origin`, and a chain of `DW_FORM_indirect` each led to a recursion that used up the stack.
+- **Fix:** at most 1024 levels of nesting and 64 references for one name; a loop for `DW_FORM_indirect`. Debug info beyond
+  these limits is rejected as corrupt.
+- **Evidence:** new tests in `unittest.c` for the nesting and for the reference. Both overflow the stack without the fix
+  when built with AddressSanitizer.
+
+#### Small bugs in the readers and the allocator
+
+Found by static analysis; there are no tests for them.
+
+- `e49e1cc0f658903eb75f8924389c17e80bf63eb6`: for an ELF file with more sections than fit in the ELF header, `elf_add` requested
+  the size of a pointer instead of the size of the section header.
+- `5bdd8e915a51078cb4f253685ffc0ff3b7a09662`: `pecoff.c` and `xcoff.c` could use the string table without having set it. In
+  addition, `xcoff.c` computed the end of a section in 32 bits. The change in `xcoff.c` has only been compiled, on
+  Linux, not run.
+- `17ac1ec30d4cbbb0f635d222c768c14580d7eb69`: if `realloc` failed in `alloc.c`, the old memory block was lost.
 
 ### Changes in behavior
 

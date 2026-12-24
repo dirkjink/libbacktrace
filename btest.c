@@ -474,6 +474,75 @@ check_available_files (void)
     fstat_status[i] = fstat (i, &s);
 }
 
+/* Test that backtrace_full counts inlined functions when skipping
+   frames.  */
+
+static inline int test6 (int, int) __attribute__ ((always_inline, unused));
+static inline int f42 (int, int, int) __attribute__ ((always_inline));
+static inline int f43 (int, int, int, int) __attribute__ ((always_inline));
+
+/* A state that passes additional data to the callback.  */
+
+static void *moredata_state;
+
+/* Callback used with that state.  */
+
+static int
+callback_moredata (void *vdata, uintptr_t pc, const char *filename, int lineno,
+		   const char *function)
+{
+  struct backtrace_moredata *md = (struct backtrace_moredata *) vdata;
+
+  return callback_one (md->backtrace_data, pc, filename, lineno, function);
+}
+
+static inline int
+test6 (int skip, int moredata)
+{
+  return f42 (skip, moredata, __LINE__) + 1;
+}
+
+static inline int
+f42 (int skip, int moredata, int f1line)
+{
+  return f43 (skip, moredata, f1line, __LINE__) + 2;
+}
+
+static inline int
+f43 (int skip, int moredata, int f1line, int f2line)
+{
+  struct info all[20];
+  struct bdata data;
+  int i;
+
+  data.all = &all[0];
+  data.index = 0;
+  data.max = 20;
+  data.failed = 0;
+
+  i = backtrace_full (moredata ? moredata_state : state, skip,
+		      moredata ? callback_moredata : callback_one,
+		      error_callback_one, &data);
+
+  if (i != 0)
+    {
+      fprintf (stderr, "test6: unexpected return value %d\n", i);
+      data.failed = 1;
+    }
+
+  if (skip == 1)
+    check ("test6", 0, all, f2line, "f42", "btest.c", &data.failed);
+  check ("test6", 2 - skip, all, f1line, "test6", "btest.c", &data.failed);
+
+  printf ("%s: backtrace_full inline skip %d%s\n",
+	  data.failed ? "FAIL" : "PASS", skip, moredata ? " moredata" : "");
+
+  if (data.failed)
+    ++failures;
+
+  return failures;
+}
+
 /* Check that are no files left open.  */
 
 static void
@@ -506,6 +575,13 @@ main (int argc ATTRIBUTE_UNUSED, char **argv)
   test2 ();
   test3 ();
   test4 ();
+  moredata_state = backtrace_create_state (argv[0],
+					   BACKTRACE_SUPPORTS_THREADS | 2,
+					   error_callback_create, NULL);
+  test6 (1, 0);
+  test6 (2, 0);
+  test6 (1, 1);
+  test6 (2, 1);
 #if BACKTRACE_SUPPORTS_DATA
   test5 ();
 #endif

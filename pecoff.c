@@ -677,6 +677,7 @@ coff_add (struct backtrace_state *state, int descriptor,
   int debug_view_valid;
   int is_64;
   struct libbacktrace_base_address image_base;
+  struct libbacktrace_base_address module_base;
   struct libbacktrace_base_address base_address;
   struct dwarf_sections dwarf_sections;
 
@@ -849,12 +850,20 @@ coff_add (struct backtrace_state *state, int descriptor,
     {
       struct coff_syminfo_data *sdata;
 
+      /* Use the address where the module was loaded, which differs from
+	 the preferred address with ASLR.  Without windows.h we don't
+	 know it.  */
+      module_base = image_base;
+#ifdef HAVE_WINDOWS_H
+      module_base.m = module_handle;
+#endif
+
       sdata = ((struct coff_syminfo_data *)
 	       backtrace_alloc (state, sizeof *sdata, error_callback, data));
       if (sdata == NULL)
 	goto fail;
 
-      if (!coff_initialize_syminfo (state, image_base, is_64,
+      if (!coff_initialize_syminfo (state, module_base, is_64,
 				    sects, sects_num,
 				    syms_view.data, syms_size,
 				    str_view.data, str_size,
@@ -955,12 +964,16 @@ coff_add (struct backtrace_state *state, int descriptor,
 }
 
 #ifdef HAVE_WINDOWS_H
-struct dll_notification_context
+/* Error callback for dll_notification.  We are called when the program
+   loads a DLL, not from a libbacktrace function, so there is no caller to
+   report an error to.  */
+
+static void
+dll_notification_error (void *data ATTRIBUTE_UNUSED,
+			const char *msg ATTRIBUTE_UNUSED,
+			int errnum ATTRIBUTE_UNUSED)
 {
-  struct backtrace_state *state;
-  backtrace_error_callback error_callback;
-  void *data;
-};
+}
 
 static VOID CALLBACK
 dll_notification (ULONG reason,
@@ -969,11 +982,7 @@ dll_notification (ULONG reason,
 {
   char module_name[MAX_PATH];
   int descriptor;
-  struct dll_notification_context* dll_context =
-    (struct dll_notification_context*) context;
-  struct backtrace_state *state = dll_context->state;
-  void *data = dll_context->data;
-  backtrace_error_callback error_callback = dll_context->data;
+  struct backtrace_state *state = (struct backtrace_state *) context;
   fileline fileline;
   int found_sym;
   int found_dwarf;
@@ -991,13 +1000,39 @@ dll_notification (ULONG reason,
   if (!GetModuleFileNameA ((HMODULE) module_handle, module_name, MAX_PATH - 1))
     return;
 
-  descriptor = backtrace_open (module_name, error_callback, data, NULL);
+  descriptor = backtrace_open (module_name, dll_notification_error, NULL,
+			       NULL);
 
   if (descriptor < 0)
     return;
 
-  coff_add (state, descriptor, error_callback, data, &fileline, &found_sym,
-	    &found_dwarf, (uintptr_t) module_handle);
+  coff_add (state, descriptor, dll_notification_error, NULL, &fileline,
+	    &found_sym, &found_dwarf, (uintptr_t) module_handle);
+}
+
+/* Return the handle of the loaded module whose file is FILENAME, which is a
+   DLL if libbacktrace is used for the symbols of a DLL.  Return the handle
+   of the executable if there is no such module.  */
+
+static HMODULE
+coff_module_handle (const char *filename)
+{
+  char path[MAX_PATH];
+  DWORD len;
+
+  /* GetModuleHandle requires backslashes, and it takes a relative name as
+     the name of any loaded module.  */
+  len = GetFullPathNameA (filename, sizeof path, path, NULL);
+  if (len > 0 && len < sizeof path)
+    {
+      HMODULE handle;
+
+      handle = GetModuleHandleA (path);
+      if (handle != NULL)
+	return handle;
+    }
+
+  return GetModuleHandle (NULL);
 }
 #endif /* defined(HAVE_WINDOWS_H) */
 
@@ -1024,8 +1059,10 @@ backtrace_initialize (struct backtrace_state *state,
 
 #ifdef HAVE_WINDOWS_H
   HMODULE nt_dll_handle;
+  int is_executable;
 
-  module_handle = (uintptr_t) GetModuleHandle (NULL);
+  module_handle = (uintptr_t) coff_module_handle (filename);
+  is_executable = module_handle == (uintptr_t) GetModuleHandle (NULL);
 #endif
 
   ret = coff_add (state, descriptor, error_callback, data,
@@ -1073,29 +1110,25 @@ backtrace_initialize (struct backtrace_state *state,
 #endif
 
 #ifdef HAVE_WINDOWS_H
-  nt_dll_handle = GetModuleHandleW (L"ntdll.dll");
-  if (nt_dll_handle)
+  /* Don't register for notifications on behalf of a DLL: we can't undo it,
+     and Windows would call us after the DLL has been unloaded.  */
+  if (is_executable)
     {
-      LDR_REGISTER_FUNCTION register_func;
-      const char register_name[] = "LdrRegisterDllNotification";
-      register_func = (void*) GetProcAddress (nt_dll_handle,
-					      register_name);
-
-      if (register_func)
+      nt_dll_handle = GetModuleHandleW (L"ntdll.dll");
+      if (nt_dll_handle)
 	{
-	  PVOID cookie;
-	  struct dll_notification_context *context
-	    = backtrace_alloc (state,
-			       sizeof (struct dll_notification_context),
-			       error_callback, data);
+	  LDR_REGISTER_FUNCTION register_func;
+	  const char register_name[] = "LdrRegisterDllNotification";
+	  register_func = (void*) GetProcAddress (nt_dll_handle,
+						  register_name);
 
-	  if (context)
+	  if (register_func)
 	    {
-	      context->state = state;
-	      context->data = data;
-	      context->error_callback = error_callback;
+	      PVOID cookie;
 
-	      register_func (0, &dll_notification, context, &cookie);
+	      /* Don't pass ERROR_CALLBACK and DATA: they are only valid
+		 during this call.  */
+	      register_func (0, &dll_notification, state, &cookie);
 	    }
 	}
     }
@@ -1117,19 +1150,15 @@ backtrace_initialize (struct backtrace_state *state,
 					     coff_nosyms);
     }
 
+  /* If another thread has already initialized the information, return
+     its function.  The caller stores what we return.  */
   if (!state->threaded)
-    {
-      if (state->fileline_fn == NULL || state->fileline_fn == coff_nodebug)
-	*fileline_fn = coff_fileline_fn;
-    }
+    *fileline_fn = state->fileline_fn;
   else
-    {
-      fileline current_fn;
+    *fileline_fn = backtrace_atomic_load_pointer (&state->fileline_fn);
 
-      current_fn = backtrace_atomic_load_pointer (&state->fileline_fn);
-      if (current_fn == NULL || current_fn == coff_nodebug)
-	*fileline_fn = coff_fileline_fn;
-    }
+  if (*fileline_fn == NULL || *fileline_fn == coff_nodebug)
+    *fileline_fn = coff_fileline_fn;
 
   return 1;
 }

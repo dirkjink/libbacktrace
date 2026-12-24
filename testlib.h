@@ -48,6 +48,19 @@ POSSIBILITY OF SUCH DAMAGE.  */
 # define ATTRIBUTE_UNUSED __attribute__ ((__unused__))
 #endif
 
+/* Keep the compiler from cloning or otherwise changing a function based on
+   its callers.  With LTO it would rename functions that the tests look
+   for.  */
+
+#ifdef __has_attribute
+# if __has_attribute(noipa)
+#  define ATTRIBUTE_NOIPA __attribute__ ((noipa))
+# endif
+#endif
+#ifndef ATTRIBUTE_NOIPA
+# define ATTRIBUTE_NOIPA
+#endif
+
 /* Used to collect backtrace info.  */
 
 struct info

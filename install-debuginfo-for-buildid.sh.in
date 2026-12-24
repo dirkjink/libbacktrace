@@ -62,4 +62,5 @@ dst=$dir/$remainder.debug
 
 $mkdir_p $dir
 
-$objcopy --only-keep-debug $src $dst
+$objcopy --only-keep-debug $src $dst.$$
+mv -f $dst.$$ $dst

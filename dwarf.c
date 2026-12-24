@@ -1640,110 +1640,44 @@ unit_addrs_search (const void *vkey, const void *ventry)
     return 0;
 }
 
-/* Fill in overlapping ranges as needed.  This is a subroutine of
-   resolve_unit_addrs_overlap.  */
+/* Append an entry to VEC.  Returns 1 on success, 0 on failure.  */
 
 static int
-resolve_unit_addrs_overlap_walk (struct backtrace_state *state,
-				 size_t *pfrom, size_t *pto,
-				 struct unit_addrs *enclosing,
-				 struct unit_addrs_vector *old_vec,
-				 backtrace_error_callback error_callback,
-				 void *data,
-				 struct unit_addrs_vector *new_vec)
+append_unit_addrs (struct backtrace_state *state,
+		   struct unit_addrs_vector *vec, uintptr_t low,
+		   uintptr_t high, struct unit *u,
+		   backtrace_error_callback error_callback, void *data)
 {
-  struct unit_addrs *old_addrs;
-  size_t old_count;
-  struct unit_addrs *new_addrs;
-  size_t from;
-  size_t to;
+  struct unit_addrs *p;
 
-  old_addrs = (struct unit_addrs *) old_vec->vec.base;
-  old_count = old_vec->count;
-  new_addrs = (struct unit_addrs *) new_vec->vec.base;
+  p = ((struct unit_addrs *)
+       backtrace_vector_grow (state, sizeof (struct unit_addrs),
+			      error_callback, data, &vec->vec));
+  if (p == NULL)
+    return 0;
 
-  for (from = *pfrom, to = *pto; from < old_count; from++, to++)
-    {
-      /* If we are in the scope of a larger range that can no longer
-	 cover any further ranges, return back to the caller.  */
+  p->low = low;
+  p->high = high;
+  p->u = u;
 
-      if (enclosing != NULL
-	  && enclosing->high <= old_addrs[from].low)
-	{
-	  *pfrom = from;
-	  *pto = to;
-	  return 1;
-	}
-
-      new_addrs[to] = old_addrs[from];
-
-      /* If we are in scope of a larger range, fill in any gaps
-	 between this entry and the next one.
-
-	 There is an extra entry at the end of the vector, so it's
-	 always OK to refer to from + 1.  */
-
-      if (enclosing != NULL
-	  && enclosing->high > old_addrs[from].high
-	  && old_addrs[from].high < old_addrs[from + 1].low)
-	{
-	  void *grew;
-	  size_t new_high;
-
-	  grew = backtrace_vector_grow (state, sizeof (struct unit_addrs),
-					error_callback, data, &new_vec->vec);
-	  if (grew == NULL)
-	    return 0;
-	  new_addrs = (struct unit_addrs *) new_vec->vec.base;
-	  to++;
-	  new_addrs[to].low = old_addrs[from].high;
-	  new_high = old_addrs[from + 1].low;
-	  if (enclosing->high < new_high)
-	    new_high = enclosing->high;
-	  new_addrs[to].high = new_high;
-	  new_addrs[to].u = enclosing->u;
-	}
-
-      /* If this range has a larger scope than the next one, use it to
-	 fill in any gaps.  */
-
-      if (old_addrs[from].high > old_addrs[from + 1].high)
-	{
-	  *pfrom = from + 1;
-	  *pto = to + 1;
-	  if (!resolve_unit_addrs_overlap_walk (state, pfrom, pto,
-						&old_addrs[from], old_vec,
-						error_callback, data, new_vec))
-	    return 0;
-	  from = *pfrom;
-	  to = *pto;
-
-	  /* Undo the increment the loop is about to do.  */
-	  from--;
-	  to--;
-	}
-    }
-
-  if (enclosing == NULL)
-    {
-      struct unit_addrs *pa;
-
-      /* Add trailing entry.  */
-
-      pa = ((struct unit_addrs *)
-	    backtrace_vector_grow (state, sizeof (struct unit_addrs),
-				   error_callback, data, &new_vec->vec));
-      if (pa == NULL)
-	return 0;
-      pa->low = 0;
-      --pa->low;
-      pa->high = pa->low;
-      pa->u = NULL;
-
-      new_vec->count = to;
-    }
+  ++vec->count;
 
   return 1;
+}
+
+/* Return whether a range starting at LOW is what a discarded section
+   leaves behind.  When the linker discards a section, because of
+   --gc-sections or because it is a duplicate COMDAT section, the
+   debug info that describes the section remains, and the linker
+   stores a fixed value where the address of the section was: 0 for
+   GNU ld, gold and lld, 1 for GNU ld and lld in .debug_ranges, and -1
+   or -2 for lld when it is told to use them.  ZERO is address 0 of
+   the file with the base address added.  */
+
+static int
+starts_at_discarded_section (uintptr_t low, uintptr_t zero)
+{
+  return (uintptr_t) (low - zero + 2) <= 3;
 }
 
 /* It is possible for the unit_addrs list to contain overlaps, as in
@@ -1756,76 +1690,169 @@ resolve_unit_addrs_overlap_walk (struct backtrace_state *state,
    return entry 11.  However, pc == 17 doesn't fit in that range.  We
    actually want range 10.
 
-   It seems that in general we might have an arbitrary number of
-   ranges in between 10 and 12.
-
-   To handle this we look for cases where range R1 is followed by
-   range R2 such that R2 is a strict subset of R1.  In such cases we
-   insert a new range R3 following R2 that fills in the remainder of
-   the address space covered by R1.  That lets a relatively simple
-   search find the correct range.
-
    These overlaps can occur because of the range merging we do in
    add_unit_addr.  When the linker de-duplicates functions, it can
    leave behind an address range that refers to the address range of
    the retained duplicate.  If the retained duplicate address range is
    merged with others, then after sorting we can see overlapping
-   address ranges.
+   address ranges.  Ranges can be nested several levels deep, several
+   ranges can start at the same address, and ranges can partially
+   overlap.
 
-   See https://github.com/ianlancetaylor/libbacktrace/issues/137.  */
+   See https://github.com/ianlancetaylor/libbacktrace/issues/137.
+
+   The search finds the last entry that starts at or before the PC,
+   and then looks only at earlier entries that start at the same
+   address.  So for every address covered by some range, we want the
+   last entry that starts at or before that address to cover it.
+
+   To handle this we walk the sorted list once, one start address
+   after another, keeping a stack of the ranges that have started,
+   most recently started on top.  After the ranges that start at one
+   address, the list has a gap up to the next start address.  For
+   each part of the gap that is covered by a range on the stack, we
+   insert a new entry for that range, preferring the range that
+   started most recently.  For nested ranges that is the innermost
+   one.  A range that has ended is popped; no range is popped twice,
+   so the walk is linear.
+
+   A range left behind by a discarded section is not a range of code.
+   In a position-independent file it starts at the base address, and
+   it can extend over the code at the start of the file.  If we used
+   it to fill gaps, any code not covered by debug info would be
+   reported as belonging to a function that is not in the program.
+   Such a range is kept where it is, but it is never used to fill a
+   gap.  A range that ends at or before its start covers nothing and
+   is dropped.  */
 
 static int
 resolve_unit_addrs_overlap (struct backtrace_state *state,
+			    struct libbacktrace_base_address base_address,
 			    backtrace_error_callback error_callback,
 			    void *data, struct unit_addrs_vector *addrs_vec)
 {
   struct unit_addrs *addrs;
   size_t count;
+  uintptr_t zero;
+  size_t kept;
   int found;
-  struct unit_addrs *entry;
   size_t i;
   struct unit_addrs_vector new_vec;
-  void *grew;
-  size_t from;
-  size_t to;
+  size_t *stack;
+  size_t stack_count;
 
   addrs = (struct unit_addrs *) addrs_vec->vec.base;
   count = addrs_vec->count;
+  zero = libbacktrace_add_base ((uintptr_t) 0, base_address);
 
-  if (count == 0)
-    return 1;
-
-  /* Optimistically assume that overlaps are rare.  */
-  found = 0;
-  entry = addrs;
-  for (i = 0; i < count - 1; i++)
+  /* Drop empty and inverted ranges.  There is an extra entry at the
+     end of the vector, which moves along.  */
+  kept = 0;
+  for (i = 0; i < count; i++)
     {
-      if (entry->low < (entry + 1)->low
-	  && entry->high > (entry + 1)->high)
+      if (addrs[i].high <= addrs[i].low)
+	continue;
+      addrs[kept++] = addrs[i];
+    }
+  if (kept != count)
+    {
+      addrs[kept] = addrs[count];
+      count = kept;
+      addrs_vec->count = kept;
+    }
+
+  /* Optimistically assume that overlaps are rare.  A range that ends
+     after the next range ends covers addresses that the search would
+     look for in the next range.  */
+  found = 0;
+  for (i = 0; i + 1 < count; i++)
+    {
+      if (addrs[i].high > addrs[i + 1].high
+	  && !starts_at_discarded_section (addrs[i].low, zero))
 	{
 	  found = 1;
 	  break;
 	}
-      entry++;
     }
   if (!found)
     return 1;
 
-  memset (&new_vec, 0, sizeof new_vec);
-  grew = backtrace_vector_grow (state,
-				count * sizeof (struct unit_addrs),
-				error_callback, data, &new_vec.vec);
-  if (grew == NULL)
+  stack = ((size_t *)
+	   backtrace_alloc (state, count * sizeof (size_t),
+			    error_callback, data));
+  if (stack == NULL)
     return 0;
+  stack_count = 0;
+  memset (&new_vec, 0, sizeof new_vec);
 
-  from = 0;
-  to = 0;
-  resolve_unit_addrs_overlap_walk (state, &from, &to, NULL, addrs_vec,
-				   error_callback, data, &new_vec);
+  i = 0;
+  while (i < count)
+    {
+      uintptr_t reached;
+      uintptr_t next_low;
+      size_t j;
+
+      /* Copy the ranges that start at this address.  They are sorted
+	 with the largest range first.  */
+      reached = addrs[i].high;
+      for (j = i; j < count && addrs[j].low == addrs[i].low; j++)
+	{
+	  if (!append_unit_addrs (state, &new_vec, addrs[j].low,
+				  addrs[j].high, addrs[j].u,
+				  error_callback, data))
+	    goto fail;
+	  if (!starts_at_discarded_section (addrs[j].low, zero))
+	    stack[stack_count++] = j;
+	}
+
+      /* Fill the gap up to the next start address.  There is an
+	 extra entry at the end of the vector, so it's always OK to
+	 refer to index J.  */
+      next_low = addrs[j].low;
+      while (reached < next_low)
+	{
+	  struct unit_addrs *covering;
+	  uintptr_t end;
+
+	  while (stack_count > 0
+		 && addrs[stack[stack_count - 1]].high <= reached)
+	    stack_count--;
+	  if (stack_count == 0)
+	    break;
+	  covering = &addrs[stack[stack_count - 1]];
+	  end = covering->high < next_low ? covering->high : next_low;
+	  if (!append_unit_addrs (state, &new_vec, reached, end,
+				  covering->u, error_callback, data))
+	    goto fail;
+	  reached = end;
+	}
+
+      i = j;
+    }
+
+  /* Add trailing entry.  */
+  if (!append_unit_addrs (state, &new_vec, addrs[count].low,
+			  addrs[count].high, NULL, error_callback, data))
+    goto fail;
+  --new_vec.count;
+
+  backtrace_free (state, stack, count * sizeof (size_t), error_callback,
+		  data);
+  if (!backtrace_vector_release (state, &new_vec.vec, error_callback, data))
+    {
+      backtrace_vector_free (state, &new_vec.vec, error_callback, data);
+      return 0;
+    }
   backtrace_vector_free (state, &addrs_vec->vec, error_callback, data);
   *addrs_vec = new_vec;
 
   return 1;
+
+ fail:
+  backtrace_free (state, stack, count * sizeof (size_t), error_callback,
+		  data);
+  backtrace_vector_free (state, &new_vec.vec, error_callback, data);
+  return 0;
 }
 
 /* Sort the line vector by PC.  We want a stable sort here to maintain
@@ -2045,6 +2072,113 @@ read_abbrevs (struct backtrace_state *state, uint64_t abbrev_offset,
  fail:
   free_abbrevs (state, abbrevs, error_callback, data);
   return 0;
+}
+
+/* A cache of abbreviation tables, keyed by their offset in the
+   .debug_abbrev section.  Compilation units may share abbrev tables:
+   tools that rewrite debug info (e.g. dwz, llvm-bolt
+   --update-debug-sections) deduplicate identical tables, which can
+   leave many thousands of units referring to one table.  Without a
+   cache we would parse and allocate that table anew for every unit,
+   multiplying memory usage by orders of magnitude.  The cache owns
+   the parsed abbrevs; units hold shallow copies.  */
+
+struct abbrevs_cache_entry
+{
+  /* The offset of the table in the .debug_abbrev section.  */
+  uint64_t abbrev_offset;
+  /* The parsed table.  */
+  struct abbrevs abbrevs;
+};
+
+/* A growable vector of abbrevs_cache_entry, sorted by
+   abbrev_offset.  */
+
+struct abbrevs_cache
+{
+  /* Memory for the entries.  */
+  struct backtrace_vector vec;
+  /* The number of entries.  */
+  size_t count;
+};
+
+/* Read the abbreviations at ABBREV_OFFSET, using CACHE.  On a cache
+   miss read them with read_abbrevs and add them to the cache.  The
+   abbrevs stored in *ABBREVS are owned by the cache and may be shared
+   with other units; the caller must not free them.  They stay valid
+   until free_abbrevs_cache.  Returns 1 on success, 0 on failure.  */
+
+static int
+read_abbrevs_cached (struct backtrace_state *state, uint64_t abbrev_offset,
+		     const unsigned char *dwarf_abbrev,
+		     size_t dwarf_abbrev_size, int is_bigendian,
+		     backtrace_error_callback error_callback, void *data,
+		     struct abbrevs_cache *cache, struct abbrevs *abbrevs)
+{
+  struct abbrevs_cache_entry *entries;
+  size_t lo;
+  size_t hi;
+  struct abbrevs parsed;
+
+  /* Binary search for ABBREV_OFFSET; if it is not present, LO is the
+     insertion point.  */
+  entries = (struct abbrevs_cache_entry *) cache->vec.base;
+  lo = 0;
+  hi = cache->count;
+  while (lo < hi)
+    {
+      size_t mid;
+
+      mid = lo + (hi - lo) / 2;
+      if (entries[mid].abbrev_offset < abbrev_offset)
+	lo = mid + 1;
+      else if (entries[mid].abbrev_offset > abbrev_offset)
+	hi = mid;
+      else
+	{
+	  *abbrevs = entries[mid].abbrevs;
+	  return 1;
+	}
+    }
+
+  if (!read_abbrevs (state, abbrev_offset, dwarf_abbrev, dwarf_abbrev_size,
+		     is_bigendian, error_callback, data, &parsed))
+    return 0;
+
+  if (backtrace_vector_grow (state, sizeof (struct abbrevs_cache_entry),
+			     error_callback, data, &cache->vec) == NULL)
+    {
+      free_abbrevs (state, &parsed, error_callback, data);
+      return 0;
+    }
+
+  /* Growing the vector may have moved the entries.  */
+  entries = (struct abbrevs_cache_entry *) cache->vec.base;
+  memmove (entries + lo + 1, entries + lo,
+	   (cache->count - lo) * sizeof (struct abbrevs_cache_entry));
+  entries[lo].abbrev_offset = abbrev_offset;
+  entries[lo].abbrevs = parsed;
+  ++cache->count;
+
+  *abbrevs = parsed;
+  return 1;
+}
+
+/* Free the abbrevs held by CACHE.  */
+
+static void
+free_abbrevs_cache (struct backtrace_state *state,
+		    struct abbrevs_cache *cache,
+		    backtrace_error_callback error_callback, void *data)
+{
+  struct abbrevs_cache_entry *entries;
+  size_t i;
+
+  entries = (struct abbrevs_cache_entry *) cache->vec.base;
+  for (i = 0; i < cache->count; i++)
+    free_abbrevs (state, &entries[i].abbrevs, error_callback, data);
+  backtrace_vector_free (state, &cache->vec, error_callback, data);
+  cache->count = 0;
 }
 
 /* Return the abbrev information for an abbrev code.  */
@@ -2666,6 +2800,7 @@ build_address_map (struct backtrace_state *state,
   struct unit **pu;
   size_t unit_offset = 0;
   struct unit_addrs *pa;
+  struct abbrevs_cache abbrevs_cache;
 
   memset (&addrs->vec, 0, sizeof addrs->vec);
   memset (&unit_vec->vec, 0, sizeof unit_vec->vec);
@@ -2687,6 +2822,7 @@ build_address_map (struct backtrace_state *state,
 
   memset (&units, 0, sizeof units);
   units_count = 0;
+  memset (&abbrevs_cache, 0, sizeof abbrevs_cache);
 
   while (info.left > 0)
     {
@@ -2753,10 +2889,11 @@ build_address_map (struct backtrace_state *state,
 
       memset (&u->abbrevs, 0, sizeof u->abbrevs);
       abbrev_offset = read_offset (&unit_buf, is_dwarf64);
-      if (!read_abbrevs (state, abbrev_offset,
-			 dwarf_sections->data[DEBUG_ABBREV],
-			 dwarf_sections->size[DEBUG_ABBREV],
-			 is_bigendian, error_callback, data, &u->abbrevs))
+      if (!read_abbrevs_cached (state, abbrev_offset,
+				dwarf_sections->data[DEBUG_ABBREV],
+				dwarf_sections->size[DEBUG_ABBREV],
+				is_bigendian, error_callback, data,
+				&abbrevs_cache, &u->abbrevs))
 	goto fail;
 
       if (version < 5)
@@ -2820,19 +2957,22 @@ build_address_map (struct backtrace_state *state,
   pa->high = pa->low;
   pa->u = NULL;
 
+  /* The units hold shallow copies of the cached abbrevs; the abbrevs
+     themselves are intentionally never freed after this point.
+     Release just the cache bookkeeping vector.  */
+  backtrace_vector_free (state, &abbrevs_cache.vec, error_callback, data);
+
   unit_vec->vec = units;
   unit_vec->count = units_count;
   return 1;
 
  fail:
+  free_abbrevs_cache (state, &abbrevs_cache, error_callback, data);
   if (units_count > 0)
     {
       pu = (struct unit **) units.base;
       for (i = 0; i < units_count; i++)
-	{
-	  free_abbrevs (state, &pu[i]->abbrevs, error_callback, data);
-	  backtrace_free (state, pu[i], sizeof **pu, error_callback, data);
-	}
+	backtrace_free (state, pu[i], sizeof **pu, error_callback, data);
       backtrace_vector_free (state, &units, error_callback, data);
     }
   if (addrs->count > 0)
@@ -2903,6 +3043,35 @@ free_line_header (struct backtrace_state *state, struct line_header *hdr,
 		  error_callback, data);
 }
 
+/* If NAME is relative, return it relative to the compilation directory
+   of U.  Return NULL on an allocation failure.  A relative compilation
+   directory, as from -ffile-prefix-map, is left alone.  */
+
+static const char *
+add_comp_dir (struct backtrace_state *state, struct unit *u, const char *name,
+	      backtrace_error_callback error_callback, void *data)
+{
+  size_t dir_len;
+  size_t name_len;
+  char *s;
+
+  if (name == NULL
+      || IS_ABSOLUTE_PATH (name)
+      || u->comp_dir == NULL
+      || !IS_ABSOLUTE_PATH (u->comp_dir))
+    return name;
+  dir_len = strlen (u->comp_dir);
+  name_len = strlen (name);
+  s = (char *) backtrace_alloc (state, dir_len + name_len + 2,
+				error_callback, data);
+  if (s == NULL)
+    return NULL;
+  memcpy (s, u->comp_dir, dir_len);
+  s[dir_len] = '/';
+  memcpy (s + dir_len + 1, name, name_len + 1);
+  return s;
+}
+
 /* Read the directories and file names for a line header for version
    2, setting fields in HDR.  Return 1 on success, 0 on failure.  */
 
@@ -2944,6 +3113,9 @@ read_v2_paths (struct backtrace_state *state, struct unit *u,
 	return 0;
 
       hdr->dirs[i] = read_string (hdr_buf);
+      if (hdr->dirs[i] != NULL)
+	hdr->dirs[i] = add_comp_dir (state, u, hdr->dirs[i],
+				     hdr_buf->error_callback, hdr_buf->data);
       if (hdr->dirs[i] == NULL)
 	return 0;
       ++i;
@@ -3096,8 +3268,15 @@ read_lnct (struct backtrace_state *state, struct dwarf_data *ddata,
       return 0;
     }
 
-  if (dir == NULL)
-    *string = path;
+  /* An absolute path is complete; don't put the directory in front
+     of it.  */
+  if (dir == NULL || IS_ABSOLUTE_PATH (path))
+    {
+      *string = add_comp_dir (state, u, path, hdr_buf->error_callback,
+			      hdr_buf->data);
+      if (*string == NULL)
+	return 0;
+    }
   else
     {
       size_t dir_len;
@@ -3641,9 +3820,10 @@ read_referenced_name_from_attr (struct dwarf_data *ddata, struct unit *u,
 }
 
 /* Read the name of a function from a DIE referenced by a
-   DW_AT_abstract_origin or DW_AT_specification tag.  OFFSET is within
-   the same compilation unit.  This sets *DECL_LINENO to the function's
-   decl_line attribute if available.  */
+   DW_AT_abstract_origin or DW_AT_specification tag, following such a
+   tag in that DIE in turn.  OFFSET is within the same compilation
+   unit.  This sets *DECL_LINENO to the function's decl_line attribute
+   if available.  */
 
 static const char *
 read_referenced_name (struct dwarf_data *ddata, struct unit *u,
@@ -3733,9 +3913,13 @@ read_referenced_name (struct dwarf_data *ddata, struct unit *u,
 	  }
 	  break;
 
+	case DW_AT_abstract_origin:
 	case DW_AT_specification:
 	  /* Second name preference: override DW_AT_name, don't override
-	     DW_AT_linkage_name.  */
+	     DW_AT_linkage_name.  The referenced DIE can refer to another
+	     one: with -flto GCC emits a concrete instance in the unit it
+	     writes at link time whose abstract origin, in the unit written
+	     at compile time, has an abstract origin itself.  */
 	  {
 	    const char *name;
 
@@ -3772,6 +3956,16 @@ add_function_range (struct backtrace_state *state, void *rdata,
   struct function *function = (struct function *) rdata;
   struct function_vector *vec = (struct function_vector *) pvec;
   struct function_addrs *p;
+
+  /* Skip a range that covers no address.  GCC emits one for an inlined
+     function that was optimized away entirely.  Such a range never
+     matches a PC, but when it lies inside the range of another inlined
+     function it is the last range that starts at or before every PC
+     that follows it, and the searches in report_inlined_functions and
+     dwarf_lookup_pc stop there: they only go back to earlier ranges
+     that start at the same address.  */
+  if (lowpc >= highpc)
+    return 1;
 
   if (vec->count > 0)
     {
@@ -4506,6 +4700,64 @@ dwarf_lookup_pc (struct backtrace_state *state, struct dwarf_data *ddata,
 }
 
 
+/* Data passed to dwarf_symname_callback.  */
+
+struct dwarf_symname
+{
+  /* If state->moredata is set, a syminfo function should pass a
+     backtrace_moredata struct whose backtrace_data field is our data.  Make
+     our data look like that too, so that the callback doesn't depend on
+     which of the two it gets.  */
+  struct backtrace_moredata md;
+  /* The symbol name, or NULL.  */
+  const char *name;
+};
+
+/* Record the symbol name for dwarf_symname.  */
+
+static void
+dwarf_symname_callback (void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
+			const char *symname, uintptr_t symval ATTRIBUTE_UNUSED,
+			uintptr_t symsize ATTRIBUTE_UNUSED)
+{
+  struct backtrace_moredata *md = (struct backtrace_moredata *) vdata;
+  struct dwarf_symname *symdata = (struct dwarf_symname *) md->backtrace_data;
+
+  symdata->name = symname;
+}
+
+/* Ignore errors in dwarf_symname, such as a missing symbol table.  */
+
+static void
+dwarf_symname_error_callback (void *vdata ATTRIBUTE_UNUSED,
+			      const char *msg ATTRIBUTE_UNUSED,
+			      int errnum ATTRIBUTE_UNUSED)
+{
+}
+
+/* Return the name of the symbol at PC from the symbol table, or NULL.  */
+
+static const char *
+dwarf_symname (struct backtrace_state *state, uintptr_t pc)
+{
+  syminfo syminfo_fn;
+  struct dwarf_symname symdata;
+
+  if (!state->threaded)
+    syminfo_fn = state->syminfo_fn;
+  else
+    syminfo_fn = backtrace_atomic_load_pointer (&state->syminfo_fn);
+  if (syminfo_fn == NULL)
+    return NULL;
+
+  memset (&symdata, 0, sizeof symdata);
+  symdata.md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
+  symdata.md.backtrace_data = &symdata;
+  syminfo_fn (state, pc, dwarf_symname_callback, dwarf_symname_error_callback,
+	      &symdata);
+  return symdata.name;
+}
+
 /* Return the file/line information for a PC using the DWARF mapping
    we built earlier.  */
 
@@ -4552,7 +4804,11 @@ dwarf_fileline (struct backtrace_state *state, uintptr_t pc,
 
   /* FIXME: See if any libraries have been dlopen'ed.  */
 
-  return call_callback (state, callback, data, pc, NULL, 0, NULL, 0, 0);
+  /* The module that contains PC may have no debug info, while another one
+     does.  We can still get the function name from the symbol table.  */
+
+  return call_callback (state, callback, data, pc, NULL, 0,
+			dwarf_symname (state, pc), 0, 0);
 }
 
 /* Initialize our data structures from the DWARF debug info for a
@@ -4583,7 +4839,8 @@ build_dwarf_data (struct backtrace_state *state,
 
   backtrace_qsort ((struct unit_addrs *) addrs_vec.vec.base, addrs_vec.count,
 		   sizeof (struct unit_addrs), unit_addrs_compare);
-  if (!resolve_unit_addrs_overlap (state, error_callback, data, &addrs_vec))
+  if (!resolve_unit_addrs_overlap (state, base_address, error_callback, data,
+				   &addrs_vec))
     return NULL;
 
   /* No qsort for units required, already sorted.  */

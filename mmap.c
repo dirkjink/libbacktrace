@@ -42,7 +42,7 @@ POSSIBILITY OF SUCH DAMAGE.  */
 #include "backtrace.h"
 #include "internal.h"
 
-#ifndef HAVE_DECL_GETPAGESIZE
+#if !HAVE_DECL_GETPAGESIZE
 extern int getpagesize (void);
 #endif
 
@@ -197,6 +197,11 @@ backtrace_free (struct backtrace_state *state, void *addr, size_t size,
 		void *data ATTRIBUTE_UNUSED)
 {
   int locked;
+
+  /* Like free, accept a NULL pointer.  After a failed allocation
+     callers may free an array that was never allocated.  */
+  if (addr == NULL)
+    return;
 
   /* If we are freeing a large aligned block, just release it back to
      the system.  This case arises when growing a vector for a large

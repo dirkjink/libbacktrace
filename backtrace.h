@@ -131,7 +131,8 @@ typedef int (*backtrace_full_callback) (void *data, uintptr_t pc,
 
 /* Get a full stack backtrace.  SKIP is the number of frames to skip;
    passing 0 will start the trace with the function calling
-   backtrace_full.  DATA is passed to the callback routine.  If any
+   backtrace_full.  A function that was inlined counts as a frame of its
+   own if the debug info describes it.  DATA is passed to the callback routine.  If any
    call to CALLBACK returns a non-zero value, the stack backtrace
    stops, and backtrace returns that value; this may be used to limit
    the number of stack frames desired.  If all calls to CALLBACK

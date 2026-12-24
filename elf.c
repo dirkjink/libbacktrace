@@ -180,6 +180,7 @@ dl_iterate_phdr (int (*callback) (struct dl_phdr_info *,
 #undef SHT_STRTAB
 #undef SHT_DYNSYM
 #undef SHF_COMPRESSED
+#undef SHF_ALLOC
 #undef STT_OBJECT
 #undef STT_FUNC
 #undef NT_GNU_BUILD_ID
@@ -279,6 +280,7 @@ typedef struct {
 #define SHT_STRTAB 3
 #define SHT_DYNSYM 11
 
+#define SHF_ALLOC 0x2
 #define SHF_COMPRESSED 0x800
 
 #if BACKTRACE_ELF_SIZE == 32
@@ -655,6 +657,40 @@ elf_symbol_search (const void *vkey, const void *ventry)
     return 0;
 }
 
+/* Return non-zero if SYM should be included in the syminfo symbol
+   table: a function or object defined in an allocated section.
+   Symbols from non-allocated sections (e.g. LLVM coverage records in
+   __llvm_covfun) have an st_value that is an offset within the
+   section rather than a runtime address, and would shadow real
+   symbols in backtrace_syminfo().  Special st_shndx values such as
+   SHN_ABS and SHN_COMMON (st_shndx >= shnum) are dropped as well:
+   absolute linker labels have no size, and the rest have no runtime
+   address at all, so neither can bound a lookup.  SHN_XINDEX (0xffff)
+   is preserved so symbols in binaries with >= 65,280 sections remain
+   available.
+
+   Note that SHDRS has no entry for section index zero: elf_add reads
+   the section headers skipping the first (NULL) one, so ELF section
+   N lives at SHDRS[N-1] and the st_shndx >= shnum check below is
+   what keeps that index in bounds.  */
+
+static int
+elf_is_syminfo_symbol (const b_elf_sym *sym, const b_elf_shdr *shdrs,
+		       unsigned int shnum)
+{
+  int info = sym->st_info & 0xf;
+
+  if (info != STT_FUNC && info != STT_OBJECT)
+    return 0;
+  if (sym->st_shndx == SHN_UNDEF)
+    return 0;
+  if (sym->st_shndx == SHN_XINDEX)
+    return 1;
+  if (sym->st_shndx >= shnum)
+    return 0;
+  return (shdrs[sym->st_shndx - 1].sh_flags & SHF_ALLOC) != 0;
+}
+
 /* Initialize the symbol table info for elf_syminfo.  */
 
 static int
@@ -662,6 +698,7 @@ elf_initialize_syminfo (struct backtrace_state *state,
 			struct libbacktrace_base_address base_address,
 			const unsigned char *symtab_data, size_t symtab_size,
 			const unsigned char *strtab, size_t strtab_size,
+			const b_elf_shdr *shdrs, unsigned int shnum,
 			backtrace_error_callback error_callback,
 			void *data, struct elf_syminfo_data *sdata,
 			struct elf_ppc64_opd_data *opd)
@@ -681,11 +718,7 @@ elf_initialize_syminfo (struct backtrace_state *state,
   elf_symbol_count = 0;
   for (i = 0; i < sym_count; ++i, ++sym)
     {
-      int info;
-
-      info = sym->st_info & 0xf;
-      if ((info == STT_FUNC || info == STT_OBJECT)
-	  && sym->st_shndx != SHN_UNDEF)
+      if (elf_is_syminfo_symbol (sym, shdrs, shnum))
 	++elf_symbol_count;
     }
 
@@ -700,13 +733,18 @@ elf_initialize_syminfo (struct backtrace_state *state,
   j = 0;
   for (i = 0; i < sym_count; ++i, ++sym)
     {
-      int info;
-
-      info = sym->st_info & 0xf;
-      if (info != STT_FUNC && info != STT_OBJECT)
+      if (!elf_is_syminfo_symbol (sym, shdrs, shnum))
 	continue;
-      if (sym->st_shndx == SHN_UNDEF)
-	continue;
+      /* The array was allocated for elf_symbol_count entries computed
+	 by the same predicate above; guard against a mismatch between
+	 the two passes to avoid overflowing the allocation.  */
+      if (j >= elf_symbol_count)
+	{
+	  error_callback (data, "internal error: symbol count mismatch", 0);
+	  backtrace_free (state, elf_symbols, elf_symbol_size, error_callback,
+			  data);
+	  return 0;
+	}
       if (sym->st_name >= strtab_size)
 	{
 	  error_callback (data, "symbol string index out of range", 0);
@@ -957,12 +995,15 @@ elf_open_debugfile_by_buildid (struct backtrace_state *state,
 
 /* Try to open a file whose name is PREFIX (length PREFIX_LEN)
    concatenated with PREFIX2 (length PREFIX2_LEN) concatenated with
-   DEBUGLINK_NAME.  Returns an open file descriptor, or -1.  */
+   DEBUGLINK_NAME.  REF_FILENAME is the file that contains the
+   debuglink; it is never opened as its own debug file.  Returns an open
+   file descriptor, or -1.  */
 
 static int
 elf_try_debugfile (struct backtrace_state *state, const char *prefix,
 		   size_t prefix_len, const char *prefix2, size_t prefix2_len,
 		   const char *debuglink_name,
+		   const char *ref_filename,
 		   backtrace_error_callback error_callback, void *data)
 {
   size_t debuglink_len;
@@ -981,6 +1022,14 @@ elf_try_debugfile (struct backtrace_state *state, const char *prefix,
   memcpy (try + prefix_len, prefix2, prefix2_len);
   memcpy (try + prefix_len + prefix2_len, debuglink_name, debuglink_len);
   try[prefix_len + prefix2_len + debuglink_len] = '\0';
+
+  /* The debuglink name can be the name of the file that contains it;
+     don't take that file for its own debug file.  */
+  if (ref_filename != NULL && strcmp (try, ref_filename) == 0)
+    {
+      backtrace_free (state, try, try_len, error_callback, data);
+      return -1;
+    }
 
   ret = backtrace_open (try, error_callback, data, &does_not_exist);
 
@@ -1072,7 +1121,8 @@ elf_find_debugfile_by_debuglink (struct backtrace_state *state,
     }
 
   ddescriptor = elf_try_debugfile (state, prefix, prefix_len, "", 0,
-				   debuglink_name, error_callback, data);
+				   debuglink_name, filename, error_callback,
+				   data);
   if (ddescriptor >= 0)
     {
       ret = ddescriptor;
@@ -1083,7 +1133,7 @@ elf_find_debugfile_by_debuglink (struct backtrace_state *state,
 
   ddescriptor = elf_try_debugfile (state, prefix, prefix_len, ".debug/",
 				   strlen (".debug/"), debuglink_name,
-				   error_callback, data);
+				   filename, error_callback, data);
   if (ddescriptor >= 0)
     {
       ret = ddescriptor;
@@ -1095,7 +1145,7 @@ elf_find_debugfile_by_debuglink (struct backtrace_state *state,
   ddescriptor = elf_try_debugfile (state, "/usr/lib/debug/",
 				   strlen ("/usr/lib/debug/"), prefix,
 				   prefix_len, debuglink_name,
-				   error_callback, data);
+				   filename, error_callback, data);
   if (ddescriptor >= 0)
     ret = ddescriptor;
 
@@ -1170,13 +1220,29 @@ elf_fetch_bits (const unsigned char **ppin, const unsigned char *pinend,
 
   if (unlikely (pinend - pin < 4))
     {
-      elf_uncompress_failed ();
-      return 0;
+      /* Fewer than four bytes are left, so we can't read a 32-bit
+	 word.  A valid stream can still need those bytes; read them
+	 one at a time.  */
+      while (pin < pinend)
+	{
+	  val |= (uint64_t)*pin << bits;
+	  bits += 8;
+	  ++pin;
+	}
+      if (unlikely (bits < 15))
+	{
+	  elf_uncompress_failed ();
+	  return 0;
+	}
+      *ppin = pin;
+      *pval = val;
+      *pbits = bits;
+      return 1;
     }
 
 #if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) \
     && defined(__ORDER_BIG_ENDIAN__) \
-    && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__ \
+    && ((__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__ && defined(__GNUC__)) \
         || __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
   /* We've ensured that PIN is aligned.  */
   next = *(const uint32_t *)pin;
@@ -1230,7 +1296,7 @@ elf_fetch_bits_backward (const unsigned char **ppin,
 
 #if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) \
   && defined(__ORDER_BIG_ENDIAN__)				\
-  && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__			\
+  && ((__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__ && defined(__GNUC__)) \
       || __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
   /* We've ensured that PIN is aligned.  */
   next = *(const uint32_t *)pin;
@@ -1989,8 +2055,8 @@ elf_zlib_inflate (const unsigned char *pin, size_t sin, uint16_t *zdebug_table,
 	      pout += len;
 	      pin += len;
 
-	      /* Align PIN.  */
-	      while ((((uintptr_t) pin) & 3) != 0)
+	      /* Align PIN, but don't read past the end of the input.  */
+	      while ((((uintptr_t) pin) & 3) != 0 && pin < pinend)
 		{
 		  val |= (uint64_t)*pin << bits;
 		  bits += 8;
@@ -6784,6 +6850,13 @@ elf_add (struct backtrace_state *state, const char *filename, int descriptor,
   if (shnum == 0 || shstrndx == 0)
     goto fail;
 
+  if (shstrndx >= shnum)
+    {
+      error_callback (data,
+		      "ELF section header string table index out of range", 0);
+      goto fail;
+    }
+
   /* To translate PC to file/line when using DWARF, we need to find
      the .debug_info and .debug_line sections.  */
 
@@ -6879,10 +6952,12 @@ elf_add (struct backtrace_state *state, const char *filename, int descriptor,
 
 	  buildid_view_valid = 1;
 	  note = (const b_elf_note *) buildid_view.view.data;
-	  if (note->type == NT_GNU_BUILD_ID
+	  if (shdr->sh_size >= 12
+	      && note->type == NT_GNU_BUILD_ID
 	      && note->namesz == 4
-	      && strncmp (note->name, "GNU", 4) == 0
-	      && shdr->sh_size <= 12 + ((note->namesz + 3) & ~ 3) + note->descsz)
+	      && shdr->sh_size >= (12 + ((note->namesz + 3) & ~ 3)
+				  + (uint64_t) note->descsz)
+	      && strncmp (note->name, "GNU", 4) == 0)
 	    {
 	      buildid_data = &note->name[0] + ((note->namesz + 3) & ~ 3);
 	      buildid_size = note->descsz;
@@ -6996,7 +7071,7 @@ elf_add (struct backtrace_state *state, const char *filename, int descriptor,
 
       symtab_shdr = &shdrs[symtab_shndx - 1];
       strtab_shndx = symtab_shdr->sh_link;
-      if (strtab_shndx >= shnum)
+      if (strtab_shndx == 0 || strtab_shndx >= shnum)
 	{
 	  error_callback (data,
 			  "ELF symbol table strtab link out of range", 0);
@@ -7024,6 +7099,7 @@ elf_add (struct backtrace_state *state, const char *filename, int descriptor,
       if (!elf_initialize_syminfo (state, base_address,
 				   symtab_view.view.data, symtab_shdr->sh_size,
 				   strtab_view.view.data, strtab_shdr->sh_size,
+				   shdrs, shnum,
 				   error_callback, data, sdata, opd))
 	{
 	  backtrace_free (state, sdata, sizeof *sdata, error_callback, data);

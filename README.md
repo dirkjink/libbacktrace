@@ -1,6 +1,50 @@
 # libbacktrace
 A C library that may be linked into a C/C++ program to produce symbolic backtraces
 
+## About this fork
+
+This is a fork of [ianlancetaylor/libbacktrace](https://github.com/ianlancetaylor/libbacktrace), the original
+repository, called "upstream" below. The fork has two goals:
+
+- **Modernization:** the project will move to a modern build system and a new directory structure. This work is planned
+  and has not started yet: the source code on `master` is still the same as upstream and is built with `configure` and
+  `make`.
+- **Earlier bug fixes:** reviewed fixes that upstream has not merged yet are available on a separate branch.
+
+It is not an official libbacktrace release. The library itself is the work of Ian Lance Taylor and the libbacktrace
+contributors.
+
+### Branches
+
+All three branches are permanent.
+
+| Branch | Content | Build system and directories |
+|---|---|---|
+| `master` | The modernized project; main branch of this fork | New (planned) |
+| [`upstream-master`](https://github.com/dirkjink/libbacktrace/tree/upstream-master) | Unmodified copy of the upstream `master` branch | Original |
+| [`upstream-fixes`](https://github.com/dirkjink/libbacktrace/tree/upstream-fixes) | Upstream plus reviewed bug fixes, described in its [BRANCH.md](https://github.com/dirkjink/libbacktrace/blob/upstream-fixes/BRANCH.md) | Original |
+
+### Staying in sync with upstream
+
+1. `upstream-master` follows the upstream `master` branch commit by commit. No changes are made there.
+2. New upstream changes are merged from `upstream-master` into `master` regularly and adapted to the new structure where
+   necessary.
+
+`master` is therefore in sync with upstream in content, but its files and history differ. To see how it differs from the
+original, compare it with `upstream-master`:
+
+```sh
+git diff upstream-master...master
+```
+
+### Which branch to use
+
+- For the original, unmodified library, use upstream itself or `upstream-master`.
+- For the original build system with additional bug fixes, use `upstream-fixes`.
+- For the modernized project, use `master`. Until the modernization starts, it offers nothing beyond `upstream-master`.
+
+## About the library
+
 Initially written by Ian Lance Taylor <iant@golang.org>.
 
 This is version 1.0.

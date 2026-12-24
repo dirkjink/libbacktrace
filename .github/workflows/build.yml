@@ -6,6 +6,10 @@
 # XFAIL_TESTS. The job fails if any other test fails, and also if a listed
 # test passes: then remove it from the list.
 #
+# GitHub often has no free macOS runner and cancels the job after a while.
+# That does not make "Build" fail, but it prints a warning: macOS has not been
+# tested then. A macOS job that did start must succeed.
+#
 # All actions are pinned to commit SHAs, not mutable tags: a moved tag would
 # otherwise run foreign code with this workflow's token.
 
@@ -180,10 +184,33 @@ jobs:
     needs: [linux, macos, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      actions: read # to list the jobs of this run
     steps:
       - name: Check results
         env:
           NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+          JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+
+          # "cancelled" is also the result of a job that exceeds its time
+          # limit, for example because a test hangs. Only a job that never got
+          # a runner has the runner ID 0.
+          if jq -e '.macos.result == "cancelled"' <<<"$NEEDS" >/dev/null; then
+            jobs=$(gh api "$JOBS")
+            if jq -e '[.jobs[] | select(.name | startswith("macOS ("))]
+                      | length > 0
+                        and all(.[]; .conclusion == "success"
+                                     or (.conclusion == "cancelled"
+                                         and .runner_id == 0))' \
+                 <<<"$jobs" >/dev/null; then
+              message="macOS was not tested: GitHub provided no runner."
+              echo "::warning title=macOS not tested::$message"
+              echo "$message" >>"$GITHUB_STEP_SUMMARY"
+              NEEDS=$(jq 'del(.macos)' <<<"$NEEDS")
+            fi
+          fi
+
           jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null

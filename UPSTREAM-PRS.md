@@ -15,6 +15,32 @@ Base: `master` = `0b9b49cf4a2c9229fc052d6716e1528b2f23e91a`, identical to the cu
 The twelve PRs in the first group, together with #70, apply to `master` without conflicts. This combination builds
 without warnings and passes `make check` (42 of 42).
 
+## Commits on this branch
+
+The twelve PRs from the "Adopt" group and #70 are included in the branch `upstream-fixes`. The original author is preserved
+in each commit.
+
+| PR | Commit on `upstream-fixes` | Original commit in the PR |
+|---|---|---|
+| #181 | `607437ac5dd2f07cc4781851a9e5ab57a5ccf01b` | `f5a200838d79336a12768991e68e61d6432f2699` |
+| #182 | `ecaf6cfd5d55e90a97aea58f3994a8e08034acbc` | `f99f1708ba65645e72fa65784296e8defc911e08` |
+| #183 | `fb16bb9d3849f2d5be1d8e96c32659644ce9fe42` | `37bf1a7262a9b73aa3817bf03a1a4a36ced9088a` |
+| #184 | `7c85b891c433f649ac7e038f05e814cefae6cc2c` | `9307231c32dfc9295c17d960024ad9075a7d7865` |
+| #185 | `4ee3feb83ae9a3bd5c104c543b87b45ae9fc93d9` | `3d6cef801da7f8f91e9cf1a53c284bd98daab6e3` |
+| #187 | `22561f46386271c0f728b5e4241f99e6fc8ed856` | `bbec2305d4063f832b500b1aa5515cf29dad83ab` |
+| #177 | `4135505db3b06825f327eadc90c18ed3c68c2dbd` | `d79f2d39e08059f61ee01c00d0a7b26e89cc7138` |
+| #178 | `fca74fec2228b30397ef7da33a1098d0d3dc2885` | `566da351148402e3c107c30aa6903ea88d166ade` |
+| #179 | `b4440dbebc72269d2d87c486c3d180e66e4e91d7` | `7f8cb152163efc9eccb78c28ca5e0ab328b322cf` |
+| #168 | `ae62ae3d0994c3ed507a897806b2eccf9789b85a` | `b89dd7e5e0d38a7e5244005049ba6fe22fc38709` |
+| #171 | `26da13346806430304bbfa7cb8693b6357ed93b2`<br>`6d928099f90805faaae8a0e43c0d303f4304936f` | `0610670008ba3331f3693211bbbe0e65cdb2cb7b`<br>`e5a5052c2d276097de16977b78a4a3ff9cd30dd1` |
+| #180 | `5086992dfa81d1ea79fd6dc874b369376b640f5b` | `1409a069a4e791ab1719b9f0874e50773c536f00` |
+| #70 | `860539d8d9bfd0d108d0927032801ad25a3be914`<br>`ce1cb4dbfc102574ea5b964a59d2ffeba942cff1` | `df606c6f5fef261568471ba111a9333e37583998`<br>– (our follow-up) |
+
+The follow-up to #70 adapts the style and fixes a memory leak in the PR: the file name was not freed when the loop was
+detected.
+
+**Not included yet:** #92, #100, #147 and #167 (changes needed first), and the parts to be extracted from #106 and #159.
+
 ## What was checked
 
 - Descriptions, discussions and diffs of all PRs. Exception: for #19, #106 and #132, the build files were only

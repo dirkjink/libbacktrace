@@ -22,6 +22,27 @@ The most important ones are #149 (crash and infinite loop when out of memory), #
 with and without the change. The prototypes for #60, #72, #149 and #154 pass `make check` with 42 of 42. Windows, macOS,
 OpenBSD, ARM and PowerPC were not available.
 
+## Commits on this branch
+
+These issues are addressed in the branch `upstream-fixes`:
+
+| Issue | Commit on `upstream-fixes` | Source |
+|---|---|---|
+| #139 | `7c85b891c433f649ac7e038f05e814cefae6cc2c` | PR #184 |
+| #155 | `fb16bb9d3849f2d5be1d8e96c32659644ce9fe42` | PR #183 |
+| #170 | `26da13346806430304bbfa7cb8693b6357ed93b2`<br>`6d928099f90805faaae8a0e43c0d303f4304936f` | PR #171 |
+| #186 | `22561f46386271c0f728b5e4241f99e6fc8ed856` | PR #187 |
+| #134 | `8c35e3c5e0cd8d766772b65926a4fa9b4ab8d51c` | Own fix |
+| #149 | `ecd4b24cc4df3e8e198f2e8eceeca136cff20997` | Own fix |
+| #154 | `2c97083816bd5e5e0fbf29621a02fe38b562f880` | Own fix |
+| #163 | `b9226e825b4c7ba7ab44e69cc1d9a412feff69db` | Own fix |
+| #172 | `932a79de44559a51a3bc98d60fc5627242580481` | Patch by Bruno Haible from the issue |
+
+#163 was only checked with LTO on x86-64 and #172 only on Linux, not on the affected platforms.
+
+**Not included yet:** #60, #72, #91 and #152 (prototypes exist), #65 (needs PR #92), and all issues from groups 3 to 5
+except #172.
+
 ## 1. Solvable with a PR
 
 | Issue | Problem | Solution |

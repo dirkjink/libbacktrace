@@ -57,7 +57,26 @@ gets the status "in upstream". Once upstream contains all fixes, this branch is 
 
 ## Included fixes
 
-None so far. The source code still matches the starting point.
+As of 2026-12-24. The commit column gives the commits on this branch. Every commit passed `make check` with 42 of 42 on
+Ubuntu 24.04 (GCC 13.3, x86-64). Other platforms have not been tested.
 
 | Upstream | Fix | Commit | Status |
 |---|---|---|---|
+| [PR #181](https://github.com/ianlancetaylor/libbacktrace/pull/181) | Use absolute DWARF 5 file names as they are | `607437ac5dd2f07cc4781851a9e5ab57a5ccf01b` | open upstream |
+| [PR #182](https://github.com/ianlancetaylor/libbacktrace/pull/182) | Read the end of a zlib stream byte by byte | `ecaf6cfd5d55e90a97aea58f3994a8e08034acbc` | open upstream |
+| [PR #183](https://github.com/ianlancetaylor/libbacktrace/pull/183), issue #155 | Find the unit in nested address ranges | `fb16bb9d3849f2d5be1d8e96c32659644ce9fe42` | open upstream |
+| [PR #184](https://github.com/ianlancetaylor/libbacktrace/pull/184), issue #139 | Skip empty function ranges | `7c85b891c433f649ac7e038f05e814cefae6cc2c` | open upstream |
+| [PR #185](https://github.com/ianlancetaylor/libbacktrace/pull/185) | Follow a second abstract origin to the function name | `4ee3feb83ae9a3bd5c104c543b87b45ae9fc93d9` | open upstream |
+| [PR #187](https://github.com/ianlancetaylor/libbacktrace/pull/187), issue #186 | Ignore symbols from non-allocated sections | `22561f46386271c0f728b5e4241f99e6fc8ed856` | open upstream |
+| [PR #177](https://github.com/ianlancetaylor/libbacktrace/pull/177) | Check section header indexes | `4135505db3b06825f327eadc90c18ed3c68c2dbd` | open upstream |
+| [PR #178](https://github.com/ianlancetaylor/libbacktrace/pull/178) | Check the size of the build ID note | `fca74fec2228b30397ef7da33a1098d0d3dc2885` | open upstream |
+| [PR #179](https://github.com/ianlancetaylor/libbacktrace/pull/179) | Check the file size before `mmap` | `b4440dbebc72269d2d87c486c3d180e66e4e91d7` | open upstream |
+| [PR #168](https://github.com/ianlancetaylor/libbacktrace/pull/168) | Cache shared abbrev tables | `ae62ae3d0994c3ed507a897806b2eccf9789b85a` | open upstream |
+| [PR #171](https://github.com/ianlancetaylor/libbacktrace/pull/171), issue #170 | Bound the worst case of sorting; swap by machine word | `26da13346806430304bbfa7cb8693b6357ed93b2`<br>`6d928099f90805faaae8a0e43c0d303f4304936f` | open upstream |
+| [PR #180](https://github.com/ianlancetaylor/libbacktrace/pull/180) | Use `__builtin_bswap32` only with GCC-compatible compilers | `5086992dfa81d1ea79fd6dc874b369376b640f5b` | open upstream |
+| [PR #70](https://github.com/ianlancetaylor/libbacktrace/pull/70) | Do not take a file for its own debug file; follow-up: fix a memory leak in the PR and adapt the style | `860539d8d9bfd0d108d0927032801ad25a3be914`<br>`ce1cb4dbfc102574ea5b964a59d2ffeba942cff1` | open upstream |
+| [Issue #149](https://github.com/ianlancetaylor/libbacktrace/issues/149) | Ignore NULL in `backtrace_free` (with test) | `ecd4b24cc4df3e8e198f2e8eceeca136cff20997` | open upstream |
+| [Issue #154](https://github.com/ianlancetaylor/libbacktrace/issues/154) | Install test debug files atomically | `2c97083816bd5e5e0fbf29621a02fe38b562f880` | open upstream |
+| [Issue #163](https://github.com/ianlancetaylor/libbacktrace/issues/163) | Keep local data symbols in the minidebug tests | `b9226e825b4c7ba7ab44e69cc1d9a412feff69db` | open upstream |
+| [Issue #134](https://github.com/ianlancetaylor/libbacktrace/issues/134) | Pass `--sysroot` through when linking | `8c35e3c5e0cd8d766772b65926a4fa9b4ab8d51c` | open upstream |
+| [Issue #172](https://github.com/ianlancetaylor/libbacktrace/issues/172) | Fix `make check` on MSYS2 (patch by Bruno Haible from the issue) | `932a79de44559a51a3bc98d60fc5627242580481` | open upstream |

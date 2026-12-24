@@ -174,8 +174,8 @@ endif HAVE_ELF
 
 elf_%.c: elf.c
 	nlinit=`echo 'nl="'; echo '"'`; eval "$$nlinit"; \
-	SEARCH='#error "Unknown BACKTRACE_ELF_SIZE"'; \
-	REPLACE="#undef BACKTRACE_ELF_SIZE\\$${nl}#define BACKTRACE_ELF_SIZE"; \
+	SEARCH='#include "config.h"'; \
+	REPLACE="&\\$${nl}#undef BACKTRACE_ELF_SIZE\\$${nl}#define BACKTRACE_ELF_SIZE"; \
 	$(SED) "s/^$$SEARCH\$$/$$REPLACE $*/" \
 		$< \
 		> $@.tmp
@@ -183,8 +183,8 @@ elf_%.c: elf.c
 
 xcoff_%.c: xcoff.c
 	nlinit=`echo 'nl="'; echo '"'`; eval "$$nlinit"; \
-	SEARCH='#error "Unknown BACKTRACE_XCOFF_SIZE"'; \
-	REPLACE="#undef BACKTRACE_XCOFF_SIZE\\$${nl}#define BACKTRACE_XCOFF_SIZE"; \
+	SEARCH='#include "config.h"'; \
+	REPLACE="&\\$${nl}#undef BACKTRACE_XCOFF_SIZE\\$${nl}#define BACKTRACE_XCOFF_SIZE"; \
 	$(SED) "s/^$$SEARCH\$$/$$REPLACE $*/" \
 		$< \
 		> $@.tmp

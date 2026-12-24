@@ -809,13 +809,14 @@ xcoff_lookup_pc (struct backtrace_state *state,
 	  bsearch (&match, fdata->incl_vec.vec.base,
 		   fdata->incl_vec.count, sizeof (struct xcoff_incl),
 		   xcoff_incl_search));
-  if (incl != NULL)
+  if (incl != NULL && incl->filename != NULL)
     {
       bincl = ((struct xcoff_incl *)
 	       bsearch (&fn->lnnoptr, fdata->incl_vec.vec.base,
 			fdata->incl_vec.count, sizeof (struct xcoff_incl),
 			xcoff_incl_search));
-      if (bincl != NULL && strcmp (incl->filename, bincl->filename) == 0)
+      if (bincl != NULL && bincl->filename != NULL
+	  && strcmp (incl->filename, bincl->filename) == 0)
 	{
 	  lnno += fn->lnno - 1;
 	}

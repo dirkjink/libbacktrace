@@ -964,6 +964,12 @@ test_files (void)
   xcoff_file (&file);
   set (&file, SYMBOLS + 3 * 36 + X_LNNOPTR, ~(uint64_t) 0, WORD);
   expect_line ("line pointer out of range", &file, TEXT + 0x1c, "(null)", 0);
+
+  /* The offset of the name of the include file is out of range.  */
+  xcoff_file (&file);
+  set (&file, SYMBOLS + 2 * 36 + N_OFFSET, 0xffff, 4);
+  expect_line ("include file without a name", &file, TEXT + 0x4c, "main.c",
+	       36);
 }
 
 #endif /* defined (TEST_XCOFF) */

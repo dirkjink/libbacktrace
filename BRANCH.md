@@ -149,6 +149,7 @@ Ubuntu 24.04 (GCC 13.3, x86-64). The CI workflow tests the state of the branch o
 | [not described upstream](#fixes-that-are-not-described-upstream) | Do not search in empty XCOFF tables (with test) | `d1a02d749ddc004198942c7bd22b8f446da95c06` | not reported upstream |
 | [not described upstream](#fixes-that-are-not-described-upstream) | Compute the size of tables in 64 bits (with tests) | `1cadd4bbf620db93eb76035e646ca403f694ca9c` | not reported upstream |
 | [not described upstream](#fixes-that-are-not-described-upstream) | Do not assume aligned structures in object files (with tests) | `cfe6b72f6e9bfa673204728d8655b149f4c73947` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Accept NULL as the error callback (with test) | `074df5f31866494c66cd63d507c95196cf8628f4` | not reported upstream |
 | [not described upstream](#fixes-that-are-not-described-upstream) | Test the 32-bit ELF reader on 64-bit hosts (test suite only) | `a486bf470b810fef40975f5ac902f3ff2ab82918` | not reported upstream |
 
 ### Open and deferred
@@ -575,6 +576,17 @@ file they do not trust, or whose own file is damaged.
 - **Fix:** set the size directly behind the include of `config.h`, for XCOFF too.
 - **Evidence:** the new tests write a 32-bit file for `test_elf_32`, and it was rejected with "unexpected ELF class"
   without the fix.
+
+#### Crash without an error callback
+
+- **Commit:** `074df5f31866494c66cd63d507c95196cf8628f4`
+- **Affected:** every public function that takes an error callback, on all platforms.
+- **Symptom:** the program crashes with a jump to address 0 if it passes NULL as the error callback and an error occurs,
+  for example an unsupported flag in `backtrace_create_state`.
+- **Cause:** `backtrace.h` says that the callback is called "if not NULL", but the library calls it without a check.
+- **Fix:** the public functions replace NULL with a callback that does nothing.
+- **Evidence:** a new test in `test_format.c`. Without the fix, all seven `test_*` programs built from it fail. The
+  change in `nounwind.c` has been compiled but not tested on this branch.
 
 ### Changes in behavior
 

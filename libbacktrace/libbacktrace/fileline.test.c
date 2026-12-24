@@ -20,7 +20,7 @@ static int test1(void)
     __attribute__((noinline,
                    unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE ATTRIBUTE_NOIPA;
 extern int f2(int) ATTRIBUTE_NOIPA;
-extern int f3(int, int) ATTRIBUTE_NOIPA;
+extern int f3(int f1line, int f2line) ATTRIBUTE_NOIPA;
 
 static int test1(void) {
   // Returning a value here and elsewhere avoids a tailcall which

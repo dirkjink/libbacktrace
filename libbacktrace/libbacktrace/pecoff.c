@@ -285,11 +285,11 @@ static int coff_symbol_compare(const void *v1, const void *v2) {
 
   if (e1->address < e2->address) {
     return -1;
-  } else if (e1->address > e2->address) {
-    return 1;
-  } else {
-    return 0;
   }
+  if (e1->address > e2->address) {
+    return 1;
+  }
+  return 0;
 }
 
 // Convert SYM to internal (and aligned) format ISYM, using string table
@@ -463,7 +463,9 @@ static void coff_add_syminfo_data(struct backtrace_state *state,
     struct coff_syminfo_data **pp;
 
     for (pp = (struct coff_syminfo_data **)(void *)&state->syminfo_data;
-         *pp != NULL; pp = &(*pp)->next);
+         *pp != NULL; pp = &(*pp)->next) {
+      ;
+    }
     *pp = sdata;
   } else {
     while (1) {
@@ -502,11 +504,11 @@ static int coff_symbol_search(const void *vkey, const void *ventry) {
   addr = *key;
   if (addr < entry->address) {
     return -1;
-  } else if (addr >= entry[1].address) {
-    return 1;
-  } else {
-    return 0;
   }
+  if (addr >= entry[1].address) {
+    return 1;
+  }
+  return 0;
 }
 
 // Return the symbol name and value for an ADDR.
@@ -697,7 +699,6 @@ static int coff_add(struct backtrace_state *state, int descriptor,
 
   if (fhdr.pointer_to_symbol_table == 0) {
     // No symbol table, no string table.
-    str_off = 0;
     str_size = 0;
     syms_num = 0;
     syms_size = 0;
@@ -706,7 +707,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     // starts with its length (on 4 bytes).
     // Map the symbol table and the length of the string table.
     syms_off = fhdr.pointer_to_symbol_table;
-    syms_size = syms_num * SYM_SZ;
+    syms_size = (size_t)syms_num * SYM_SZ;
 
     if (!backtrace_get_view(state, descriptor, syms_off, syms_size + 4,
                             error_callback, data, &syms_view)) {

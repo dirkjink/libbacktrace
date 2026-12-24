@@ -79,7 +79,7 @@ typedef struct {
   uint32_t s_flags;
 } b_xcoff_scnhdr;
 
-#  define _OVERFLOW_MARKER 65535
+#  define OVERFLOW_MARKER 65535
 
 #else  // BACKTRACE_XCOFF_SIZE != 32
 
@@ -125,7 +125,7 @@ typedef struct {
   } _u;
 #  define n_name _u._name
 #  define n_zeroes _u._s._zeroes
-#  define n_offset_ _u._s._offset
+#  define n_offset _u._s._offset
 
   uint32_t n_value;
   int16_t n_scnum;
@@ -138,7 +138,7 @@ typedef struct {
 
 typedef struct {
   uint64_t n_value;
-  uint32_t n_offset_;
+  uint32_t n_offset;
   int16_t n_scnum;
   uint16_t n_type;
   uint8_t n_sclass;
@@ -183,7 +183,7 @@ typedef union {
       uint32_t x_offset;
       char pad[FILNMLEN - 8];
       uint8_t x_ftype;
-    } _x;
+    } x_name;
   } x_file;
 #if BACKTRACE_XCOFF_SIZE == 32
   struct {
@@ -393,11 +393,11 @@ static int xcoff_symbol_compare(const void *v1, const void *v2) {
 
   if (e1->address < e2->address) {
     return -1;
-  } else if (e1->address > e2->address) {
-    return 1;
-  } else {
-    return 0;
   }
+  if (e1->address > e2->address) {
+    return 1;
+  }
+  return 0;
 }
 
 // Compare an ADDR against an xcoff_symbol for bsearch.
@@ -410,12 +410,12 @@ static int xcoff_symbol_search(const void *vkey, const void *ventry) {
   addr = *key;
   if (addr < entry->address) {
     return -1;
-  } else if ((entry->size == 0 && addr > entry->address) ||
-             (entry->size > 0 && addr >= entry->address + entry->size)) {
-    return 1;
-  } else {
-    return 0;
   }
+  if ((entry->size == 0 && addr > entry->address) ||
+      (entry->size > 0 && addr >= entry->address + entry->size)) {
+    return 1;
+  }
+  return 0;
 }
 
 // Add XDATA to the list in STATE.
@@ -426,7 +426,9 @@ static void xcoff_add_syminfo_data(struct backtrace_state *state,
     struct xcoff_syminfo_data **pp;
 
     for (pp = (struct xcoff_syminfo_data **)(void *)&state->syminfo_data;
-         *pp != NULL; pp = &(*pp)->next);
+         *pp != NULL; pp = &(*pp)->next) {
+      ;
+    }
     *pp = xdata;
   } else {
     while (1) {
@@ -534,10 +536,10 @@ static const char *xcoff_symname(const b_xcoff_syment *asym,
   if (asym->n_sclass & 0x80) {
     return NULL;  // .debug
   }
-  if (asym->n_offset_ >= strtab_size) {
+  if (asym->n_offset >= strtab_size) {
     return NULL;
   }
-  return (const char *)strtab + asym->n_offset_;
+  return (const char *)strtab + asym->n_offset;
 }
 
 // Initialize the symbol table info for xcoff_syminfo.
@@ -610,11 +612,11 @@ static int xcoff_func_compare(const void *v1, const void *v2) {
 
   if (fn1->pc < fn2->pc) {
     return -1;
-  } else if (fn1->pc > fn2->pc) {
-    return 1;
-  } else {
-    return 0;
   }
+  if (fn1->pc > fn2->pc) {
+    return 1;
+  }
+  return 0;
 }
 
 // Compare a PC against an xcoff_func for bsearch.
@@ -627,12 +629,12 @@ static int xcoff_func_search(const void *vkey, const void *ventry) {
   pc = *key;
   if (pc < entry->pc) {
     return -1;
-  } else if ((entry->size == 0 && pc > entry->pc) ||
-             (entry->size > 0 && pc >= entry->pc + entry->size)) {
-    return 1;
-  } else {
-    return 0;
   }
+  if ((entry->size == 0 && pc > entry->pc) ||
+      (entry->size > 0 && pc >= entry->pc + entry->size)) {
+    return 1;
+  }
+  return 0;
 }
 
 // Compare struct xcoff_incl for qsort.
@@ -643,11 +645,11 @@ static int xcoff_incl_compare(const void *v1, const void *v2) {
 
   if (in1->begin < in2->begin) {
     return -1;
-  } else if (in1->begin > in2->begin) {
-    return 1;
-  } else {
-    return 0;
   }
+  if (in1->begin > in2->begin) {
+    return 1;
+  }
+  return 0;
 }
 
 // Find a lnnoptr in an include file.
@@ -660,11 +662,11 @@ static int xcoff_incl_search(const void *vkey, const void *ventry) {
   lnno = *key;
   if (lnno < entry->begin) {
     return -1;
-  } else if (lnno > entry->end) {
-    return 1;
-  } else {
-    return 0;
   }
+  if (lnno > entry->end) {
+    return 1;
+  }
+  return 0;
 }
 
 // Look for a PC in the function vector for one module.  On success,
@@ -677,13 +679,15 @@ static int xcoff_lookup_pc(
     uintptr_t pc, backtrace_full_callback callback,
     backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data,
     int *found) {
-  const struct xcoff_incl *incl, *bincl;
+  const struct xcoff_incl *incl;
+  const struct xcoff_incl *bincl;
   const struct xcoff_func *fn;
   const b_xcoff_lineno *lineno;
   const unsigned char *lineptr;
   const char *function;
   const char *filename;
-  uintptr_t lnnoptr, match;
+  uintptr_t lnnoptr;
+  uintptr_t match;
   uint32_t lnno = 0;
 
   *found = 1;
@@ -752,14 +756,13 @@ static int xcoff_lookup_pc(
 
   if (!state->moredata) {
     return callback(data, pc, filename, (int)lnno, function);
-  } else {
-    struct backtrace_moredata md;
-
-    memset(&md, 0, sizeof md);
-    md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-    md.backtrace_data = data;
-    return callback((void *)&md, pc, filename, (int)lnno, function);
   }
+  struct backtrace_moredata md;
+
+  memset(&md, 0, sizeof md);
+  md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
+  md.backtrace_data = data;
+  return callback((void *)&md, pc, filename, (int)lnno, function);
 }
 
 // Return the file/line information for a PC using the XCOFF lineno
@@ -807,14 +810,13 @@ static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
 
   if (!state->moredata) {
     return callback(data, pc, NULL, 0, NULL);
-  } else {
-    struct backtrace_moredata md;
-
-    memset(&md, 0, sizeof md);
-    md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-    md.backtrace_data = data;
-    return callback((void *)&md, pc, NULL, 0, NULL);
   }
+  struct backtrace_moredata md;
+
+  memset(&md, 0, sizeof md);
+  md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
+  md.backtrace_data = data;
+  return callback((void *)&md, pc, NULL, 0, NULL);
 }
 
 // Initialize the function vector info for xcoff_fileline.
@@ -832,8 +834,10 @@ static int xcoff_initialize_fileline(
   const char *filename;
   const char *name;
   struct xcoff_incl *incl;
-  uintptr_t begin, end;
-  uintptr_t lnno, lnnoptr;
+  uintptr_t begin;
+  uintptr_t end;
+  uintptr_t lnno;
+  uintptr_t lnnoptr;
   uint32_t fsize;
   size_t i;
 
@@ -892,14 +896,14 @@ static int xcoff_initialize_fileline(
 
         if (asym->n_numaux > 0 && strcmp(filename, ".file") == 0) {
           aux = (const b_xcoff_auxent *)(asym + 1);
-          if (aux->x_file._x.x_zeroes != 0) {
+          if (aux->x_file.x_name.x_zeroes != 0) {
             // Make a copy as we will release the symtab view.
             char name[FILNMLEN + 1];
             strncpy(name, aux->x_file.x_fname, FILNMLEN);
             name[FILNMLEN] = '\0';
             filename = strdup(name);
-          } else if (aux->x_file._x.x_offset < strtab_size) {
-            filename = (const char *)strtab + aux->x_file._x.x_offset;
+          } else if (aux->x_file.x_name.x_offset < strtab_size) {
+            filename = (const char *)strtab + aux->x_file.x_name.x_offset;
           } else {
             filename = NULL;
           }
@@ -984,7 +988,9 @@ static int xcoff_initialize_fileline(
     struct xcoff_fileline_data **pp;
 
     for (pp = (struct xcoff_fileline_data **)(void *)&state->fileline_data;
-         *pp != NULL; pp = &(*pp)->next);
+         *pp != NULL; pp = &(*pp)->next) {
+      ;
+    }
     *pp = fdata;
   } else {
     while (1) {
@@ -1124,7 +1130,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   nlnno = stext->s_nlnno;
 
 #if BACKTRACE_XCOFF_SIZE == 32
-  if (nlnno == _OVERFLOW_MARKER) {
+  if (nlnno == OVERFLOW_MARKER) {
     int sntext = i + 1;
     // Find the matching .ovrflo section.
     for (i = 0; i < fhdr.f_nscns; ++i) {
@@ -1301,7 +1307,6 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   if (!backtrace_close(descriptor, error_callback, data)) {
     goto fail;
   }
-  descriptor = -1;
 
   return 1;
 

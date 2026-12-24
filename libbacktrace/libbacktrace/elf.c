@@ -380,17 +380,16 @@ static int elf_get_view(struct backtrace_state *state, int descriptor,
     view->release = 1;
     return backtrace_get_view(state, descriptor, offset, size, error_callback,
                               data, &view->view);
-  } else {
-    if ((uint64_t)offset + size > (uint64_t)memory_size) {
-      error_callback(data, "out of range for in-memory file", 0);
-      return 0;
-    }
-    view->view.data = (const void *)(memory + offset);
-    view->view.base = NULL;
-    view->view.len = size;
-    view->release = 0;
-    return 1;
   }
+  if ((uint64_t)offset + size > (uint64_t)memory_size) {
+    error_callback(data, "out of range for in-memory file", 0);
+    return 0;
+  }
+  view->view.data = (const void *)(memory + offset);
+  view->view.base = NULL;
+  view->view.len = size;
+  view->release = 0;
+  return 1;
 }
 
 // Release a view read by elf_get_view.
@@ -553,11 +552,11 @@ static int elf_symbol_compare(const void *v1, const void *v2) {
 
   if (e1->address < e2->address) {
     return -1;
-  } else if (e1->address > e2->address) {
-    return 1;
-  } else {
-    return 0;
   }
+  if (e1->address > e2->address) {
+    return 1;
+  }
+  return 0;
 }
 
 // Compare an ADDR against an elf_symbol for bsearch.  We allocate one
@@ -572,11 +571,11 @@ static int elf_symbol_search(const void *vkey, const void *ventry) {
   addr = *key;
   if (addr < entry->address) {
     return -1;
-  } else if (addr >= entry->address + entry->size) {
-    return 1;
-  } else {
-    return 0;
   }
+  if (addr >= entry->address + entry->size) {
+    return 1;
+  }
+  return 0;
 }
 
 // Return non-zero if SYM should be included in the syminfo symbol
@@ -704,7 +703,9 @@ static void elf_add_syminfo_data(struct backtrace_state *state,
     struct elf_syminfo_data **pp;
 
     for (pp = (struct elf_syminfo_data **)(void *)&state->syminfo_data;
-         *pp != NULL; pp = &(*pp)->next);
+         *pp != NULL; pp = &(*pp)->next) {
+      ;
+    }
     *pp = edata;
   } else {
     while (1) {
@@ -1239,7 +1240,7 @@ static int elf_fetch_backward_init(const unsigned char **ppin,
   }
 
   *pbits -= (unsigned int)((size_t)__builtin_clz(stream_start) -
-                           (sizeof(unsigned int) - 1) * 8 + 1);
+                           ((sizeof(unsigned int) - 1) * 8) + 1);
 
   if (!elf_fetch_bits_backward(ppin, pinend, pval, pbits)) {
     return 0;
@@ -1297,15 +1298,15 @@ static int elf_fetch_backward_init(const unsigned char **ppin,
 // latter two arrays must be large enough to hold the maximum number
 // of code lengths, which RFC 1951 defines as 286 + 30.
 
-#define ZLIB_TABLE_SIZE                             \
-  (2 * ZLIB_HUFFMAN_TABLE_SIZE * sizeof(uint16_t) + \
-   (286 + 30) * sizeof(uint16_t) + (286 + 30) * sizeof(unsigned char))
+#define ZLIB_TABLE_SIZE                               \
+  ((2 * sizeof(uint16_t) * ZLIB_HUFFMAN_TABLE_SIZE) + \
+   ((286 + 30) * sizeof(uint16_t)) + ((286 + 30) * sizeof(unsigned char)))
 
-#define ZLIB_TABLE_CODELEN_OFFSET                   \
-  (2 * ZLIB_HUFFMAN_TABLE_SIZE * sizeof(uint16_t) + \
-   (286 + 30) * sizeof(uint16_t))
+#define ZLIB_TABLE_CODELEN_OFFSET                     \
+  ((2 * sizeof(uint16_t) * ZLIB_HUFFMAN_TABLE_SIZE) + \
+   ((286 + 30) * sizeof(uint16_t)))
 
-#define ZLIB_TABLE_WORK_OFFSET (2 * ZLIB_HUFFMAN_TABLE_SIZE * sizeof(uint16_t))
+#define ZLIB_TABLE_WORK_OFFSET (2 * sizeof(uint16_t) * ZLIB_HUFFMAN_TABLE_SIZE)
 
 #ifdef BACKTRACE_GENERATE_FIXED_HUFFMAN_TABLE
 
@@ -1320,7 +1321,7 @@ static size_t final_next_secondary;
 // is the same as for elf_zlib_inflate, used to find some work space.
 // Returns 1 on success, 0 on error.
 
-static int elf_zlib_inflate_table(unsigned char *codes, size_t codes_len,
+static int elf_zlib_inflate_table(const unsigned char *codes, size_t codes_len,
                                   uint16_t *zdebug_table, uint16_t *table) {
   uint16_t count[16];
   uint16_t start[16];
@@ -1816,8 +1817,8 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
         return 0;
       }
 
-      last = val & 1;
-      type = (val >> 1) & 3;
+      last = (int)(val & 1);
+      type = (int)((val >> 1) & 3);
       val >>= 3;
       bits -= 3;
 
@@ -2131,6 +2132,9 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
                 ATTRIBUTE_FALLTHROUGH;
               case 4:
                 *plen++ = (unsigned char)prev;
+                break;
+              default:
+                break;
             }
             *plen++ = (unsigned char)prev;
             *plen++ = (unsigned char)prev;
@@ -2549,9 +2553,10 @@ static int elf_zlib_inflate_and_verify(const unsigned char *pin, size_t sin,
 //   - to build a Huffman tree: 512 uint16_t + 256 uint32_t == 2048 bytes
 
 #define ZSTD_TABLE_SIZE                                   \
-  (2 * 512 * sizeof(struct elf_zstd_fse_baseline_entry) + \
-   256 * sizeof(struct elf_zstd_fse_baseline_entry) +     \
-   2048 * sizeof(uint16_t) + 512 * sizeof(uint16_t) + 256 * sizeof(uint32_t))
+  ((1024 * sizeof(struct elf_zstd_fse_baseline_entry)) +  \
+   (256 * sizeof(struct elf_zstd_fse_baseline_entry)) +   \
+   (2048 * sizeof(uint16_t)) + (512 * sizeof(uint16_t)) + \
+   (256 * sizeof(uint32_t)))
 
 #define ZSTD_TABLE_LITERAL_FSE_OFFSET (0)
 
@@ -2560,14 +2565,14 @@ static int elf_zlib_inflate_and_verify(const unsigned char *pin, size_t sin,
 
 #define ZSTD_TABLE_OFFSET_FSE_OFFSET \
   (ZSTD_TABLE_MATCH_FSE_OFFSET +     \
-   512 * sizeof(struct elf_zstd_fse_baseline_entry))
+   (512 * sizeof(struct elf_zstd_fse_baseline_entry)))
 
 #define ZSTD_TABLE_HUFFMAN_OFFSET \
   (ZSTD_TABLE_OFFSET_FSE_OFFSET + \
-   256 * sizeof(struct elf_zstd_fse_baseline_entry))
+   (256 * sizeof(struct elf_zstd_fse_baseline_entry)))
 
 #define ZSTD_TABLE_WORK_OFFSET \
-  (ZSTD_TABLE_HUFFMAN_OFFSET + 2048 * sizeof(uint16_t))
+  (ZSTD_TABLE_HUFFMAN_OFFSET + (2048 * sizeof(uint16_t)))
 
 // An entry in a zstd FSE table.
 
@@ -2580,8 +2585,8 @@ struct elf_zstd_fse_entry {
   uint16_t base;
 };
 
-static int elf_zstd_build_fse(const int16_t *, int, uint16_t *, int,
-                              struct elf_zstd_fse_entry *);
+static int elf_zstd_build_fse(const int16_t *norm, int idx, uint16_t *next,
+                              int table_bits, struct elf_zstd_fse_entry *table);
 
 // Read a zstd FSE table and build the decoding table in *TABLE, updating *PPIN
 // as it reads.  ZDEBUG_TABLE is scratch space; it must be enough for 512
@@ -2632,7 +2637,7 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
     return 0;
   }
 
-  accuracy_log = (val & 0xf) + 5;
+  accuracy_log = (int)(val & 0xf) + 5;
   if (accuracy_log > *table_bits) {
     elf_uncompress_failed();
     return 0;
@@ -3258,7 +3263,8 @@ static int elf_zstd_read_huff(const unsigned char **ppin,
     const unsigned char *pback;
     uint64_t val;
     unsigned int bits;
-    unsigned int state1, state2;
+    unsigned int state1;
+    unsigned int state2;
 
     // SCRATCH is used temporarily by elf_zstd_read_fse.  It overlaps
     // WEIGHTS.
@@ -3769,16 +3775,37 @@ static int elf_zstd_read_literals(const unsigned char **ppin,
   }
 
   {
-    uint32_t stream_size1, stream_size2, stream_size3, stream_size4;
+    uint32_t stream_size1;
+    uint32_t stream_size2;
+    uint32_t stream_size3;
+    uint32_t stream_size4;
     uint32_t tot;
-    const unsigned char *pback1, *pback2, *pback3, *pback4;
-    const unsigned char *pbackend1, *pbackend2, *pbackend3, *pbackend4;
-    uint64_t val1, val2, val3, val4;
-    unsigned int bits1, bits2, bits3, bits4;
-    unsigned char *plit1, *plit2, *plit3, *plit4;
+    const unsigned char *pback1;
+    const unsigned char *pback2;
+    const unsigned char *pback3;
+    const unsigned char *pback4;
+    const unsigned char *pbackend1;
+    const unsigned char *pbackend2;
+    const unsigned char *pbackend3;
+    const unsigned char *pbackend4;
+    uint64_t val1;
+    uint64_t val2;
+    uint64_t val3;
+    uint64_t val4;
+    unsigned int bits1;
+    unsigned int bits2;
+    unsigned int bits3;
+    unsigned int bits4;
+    unsigned char *plit1;
+    unsigned char *plit2;
+    unsigned char *plit3;
+    unsigned char *plit4;
     uint32_t regenerated_stream_size;
     uint32_t regenerated_stream_size4;
-    uint16_t t1, t2, t3, t4;
+    uint16_t t1;
+    uint16_t t2;
+    uint16_t t3;
+    uint16_t t4;
     uint32_t i;
     uint32_t limit;
 
@@ -4222,8 +4249,8 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
                  (((uint32_t)pin[2]) << 16));
     pin += 3;
 
-    last_block = block_hdr & 1;
-    block_type = (block_hdr >> 1) & 3;
+    last_block = (int)(block_hdr & 1);
+    block_type = (int)((block_hdr >> 1) & 3);
     block_size = block_hdr >> 3;
 
     switch (block_type) {
@@ -4300,7 +4327,7 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
             elf_uncompress_failed();
             return 0;
           }
-          seq_count = (size_t)(((seq_hdr - 128) << 8) + *pin);
+          seq_count = ((size_t)(seq_hdr - 128) << 8) + *pin;
           pin++;
         } else {
           if (unlikely(pin + 1 >= pinend)) {
@@ -5033,19 +5060,19 @@ int backtrace_uncompress_zstd(struct backtrace_state *state,
 #define LZMA_MATCH_LEN_CHOICE LZMA_PROB_MATCH_LEN_CHOICE_OFFSET
 #define LZMA_MATCH_LEN_CHOICE2 LZMA_PROB_MATCH_LEN_CHOICE2_OFFSET
 #define LZMA_MATCH_LEN_LOW(pos, sym) \
-  (LZMA_PROB_MATCH_LEN_LOW_OFFSET + (pos) * LZMA_LEN_LOW_SYMBOLS + (sym))
+  (LZMA_PROB_MATCH_LEN_LOW_OFFSET + ((pos) * LZMA_LEN_LOW_SYMBOLS) + (sym))
 #define LZMA_MATCH_LEN_MID(pos, sym) \
-  (LZMA_PROB_MATCH_LEN_MID_OFFSET + (pos) * LZMA_LEN_MID_SYMBOLS + (sym))
+  (LZMA_PROB_MATCH_LEN_MID_OFFSET + ((pos) * LZMA_LEN_MID_SYMBOLS) + (sym))
 #define LZMA_MATCH_LEN_HIGH(sym) (LZMA_PROB_MATCH_LEN_HIGH_OFFSET + (sym))
 #define LZMA_REP_LEN_CHOICE LZMA_PROB_REP_LEN_CHOICE_OFFSET
 #define LZMA_REP_LEN_CHOICE2 LZMA_PROB_REP_LEN_CHOICE2_OFFSET
 #define LZMA_REP_LEN_LOW(pos, sym) \
-  (LZMA_PROB_REP_LEN_LOW_OFFSET + (pos) * LZMA_LEN_LOW_SYMBOLS + (sym))
+  (LZMA_PROB_REP_LEN_LOW_OFFSET + ((pos) * LZMA_LEN_LOW_SYMBOLS) + (sym))
 #define LZMA_REP_LEN_MID(pos, sym) \
-  (LZMA_PROB_REP_LEN_MID_OFFSET + (pos) * LZMA_LEN_MID_SYMBOLS + (sym))
+  (LZMA_PROB_REP_LEN_MID_OFFSET + ((pos) * LZMA_LEN_MID_SYMBOLS) + (sym))
 #define LZMA_REP_LEN_HIGH(sym) (LZMA_PROB_REP_LEN_HIGH_OFFSET + (sym))
 #define LZMA_LITERAL(code, size) \
-  (LZMA_PROB_LITERAL_OFFSET + (code) * LZMA_LITERAL_CODER_SIZE + (size))
+  (LZMA_PROB_LITERAL_OFFSET + ((code) * LZMA_LITERAL_CODER_SIZE) + (size))
 
 // Read an LZMA varint from BUF, reading and updating *POFFSET,
 // setting *VAL.  Returns 0 on error, 1 on success.
@@ -5115,12 +5142,11 @@ static int elf_lzma_bit(const unsigned char *compressed, size_t compressed_size,
     *prange = bound;
     *prob += (uint16_t)(((1U << 11) - *prob) >> 5);
     return 0;
-  } else {
-    *prange -= bound;
-    *pcode -= bound;
-    *prob -= *prob >> 5;
-    return 1;
   }
+  *prange -= bound;
+  *pcode -= bound;
+  *prob -= *prob >> 5;
+  return 1;
 }
 
 // Read an integer of size BITS from the LZMA stream, most significant
@@ -5434,12 +5460,12 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
 
       uncompressed_chunk_start = uncompressed_offset;
 
-      uncompressed_chunk_size = (size_t)((control & 0x1f) << 16);
-      uncompressed_chunk_size += (size_t)(compressed[off] << 8);
+      uncompressed_chunk_size = (size_t)(control & 0x1f) << 16;
+      uncompressed_chunk_size += (size_t)compressed[off] << 8;
       uncompressed_chunk_size += compressed[off + 1];
       ++uncompressed_chunk_size;
 
-      compressed_chunk_size = (size_t)(compressed[off + 2] << 8);
+      compressed_chunk_size = (size_t)compressed[off + 2] << 8;
       compressed_chunk_size += compressed[off + 3];
       ++compressed_chunk_size;
 
@@ -6109,7 +6135,8 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   uint16_t *zdebug_table;
   struct elf_view split_debug_view[DEBUG_MAX];
   unsigned char split_debug_view_valid[DEBUG_MAX];
-  struct elf_ppc64_opd_data opd_data, *opd;
+  struct elf_ppc64_opd_data opd_data;
+  struct elf_ppc64_opd_data *opd;
   int opd_view_valid;
   struct dwarf_sections dwarf_sections;
 

@@ -25,8 +25,9 @@
 
 static int test1(void)
     __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
-static int f2(int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
-static int f3(int, int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int f2(int f1line) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int f3(int f1line, int f2line)
+    __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
 static int test1(void) {
   // Returning a value here and elsewhere avoids a tailcall which
@@ -77,8 +78,8 @@ static int f3(int f1line, int f2line) {
 // Test the backtrace function with inlined functions.
 
 static inline int test2(void) __attribute__((always_inline, unused));
-static inline int f12(int) __attribute__((always_inline));
-static inline int f13(int, int) __attribute__((always_inline));
+static inline int f12(int f1line) __attribute__((always_inline));
+static inline int f13(int f1line, int f2line) __attribute__((always_inline));
 
 static inline int test2(void) { return f12(__LINE__) + 1; }
 
@@ -120,8 +121,9 @@ static inline int f13(int f1line, int f2line) {
 
 static int test3(void)
     __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
-static int f22(int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
-static int f23(int, int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int f22(int f1line) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int f23(int f1line, int f2line)
+    __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
 static int test3(void) { return f22(__LINE__) + 1; }
 
@@ -166,7 +168,7 @@ static int f23(int f1line, int f2line) {
                 i);
         bdata.failed = 1;
       }
-      if (!bdata.failed && bdata.index != (size_t)(j + 1)) {
+      if (!bdata.failed && bdata.index != (size_t)j + 1) {
         fprintf(stderr,
                 ("wrong number of calls from backtrace_pcinfo "
                  "got %u expected %d\n"),
@@ -202,7 +204,7 @@ static int f23(int f1line, int f2line) {
       }
 
       if (!symdata.failed) {
-        const char *expected = "";
+        const char *expected;
 
         switch (j) {
           case 0:
@@ -215,7 +217,7 @@ static int f23(int f1line, int f2line) {
             expected = "test3";
             break;
           default:
-            assert(0);
+            abort();
         }
 
         if (symdata.name == NULL) {
@@ -251,8 +253,8 @@ static int f23(int f1line, int f2line) {
 // Test the backtrace_simple function with inlined functions.
 
 static inline int test4(void) __attribute__((always_inline, unused));
-static inline int f32(int) __attribute__((always_inline));
-static inline int f33(int, int) __attribute__((always_inline));
+static inline int f32(int f1line) __attribute__((always_inline));
+static inline int f33(int f1line, int f2line) __attribute__((always_inline));
 
 static inline int test4(void) { return f32(__LINE__) + 1; }
 
@@ -386,9 +388,12 @@ static void check_available_files(void) {
 // Test that backtrace_full counts inlined functions when skipping
 // frames.
 
-static inline int test6(int, int) __attribute__((always_inline, unused));
-static inline int f42(int, int, int) __attribute__((always_inline));
-static inline int f43(int, int, int, int) __attribute__((always_inline));
+static inline int test6(int skip, int moredata)
+    __attribute__((always_inline, unused));
+static inline int f42(int skip, int moredata, int f1line)
+    __attribute__((always_inline));
+static inline int f43(int skip, int moredata, int f1line, int f2line)
+    __attribute__((always_inline));
 
 // A state that passes additional data to the callback.
 

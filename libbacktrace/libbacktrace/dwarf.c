@@ -791,9 +791,8 @@ static uint16_t read_uint16(struct dwarf_buf *buf) {
   }
   if (buf->is_bigendian) {
     return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
-  } else {
-    return (uint16_t)(((uint16_t)p[1] << 8) | (uint16_t)p[0]);
   }
+  return (uint16_t)(((uint16_t)p[1] << 8) | (uint16_t)p[0]);
 }
 
 // Read a 24 bit value from BUF and advance 3 bytes.
@@ -806,9 +805,8 @@ static uint32_t read_uint24(struct dwarf_buf *buf) {
   }
   if (buf->is_bigendian) {
     return (((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | (uint32_t)p[2]);
-  } else {
-    return (((uint32_t)p[2] << 16) | ((uint32_t)p[1] << 8) | (uint32_t)p[0]);
   }
+  return (((uint32_t)p[2] << 16) | ((uint32_t)p[1] << 8) | (uint32_t)p[0]);
 }
 
 // Read a uint32 from BUF and advance 4 bytes.
@@ -822,10 +820,9 @@ static uint32_t read_uint32(struct dwarf_buf *buf) {
   if (buf->is_bigendian) {
     return (((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
             ((uint32_t)p[2] << 8) | (uint32_t)p[3]);
-  } else {
-    return (((uint32_t)p[3] << 24) | ((uint32_t)p[2] << 16) |
-            ((uint32_t)p[1] << 8) | (uint32_t)p[0]);
   }
+  return (((uint32_t)p[3] << 24) | ((uint32_t)p[2] << 16) |
+          ((uint32_t)p[1] << 8) | (uint32_t)p[0]);
 }
 
 // Read a uint64 from BUF and advance 8 bytes.
@@ -841,12 +838,11 @@ static uint64_t read_uint64(struct dwarf_buf *buf) {
             ((uint64_t)p[2] << 40) | ((uint64_t)p[3] << 32) |
             ((uint64_t)p[4] << 24) | ((uint64_t)p[5] << 16) |
             ((uint64_t)p[6] << 8) | (uint64_t)p[7]);
-  } else {
-    return (((uint64_t)p[7] << 56) | ((uint64_t)p[6] << 48) |
-            ((uint64_t)p[5] << 40) | ((uint64_t)p[4] << 32) |
-            ((uint64_t)p[3] << 24) | ((uint64_t)p[2] << 16) |
-            ((uint64_t)p[1] << 8) | (uint64_t)p[0]);
   }
+  return (((uint64_t)p[7] << 56) | ((uint64_t)p[6] << 48) |
+          ((uint64_t)p[5] << 40) | ((uint64_t)p[4] << 32) |
+          ((uint64_t)p[3] << 24) | ((uint64_t)p[2] << 16) |
+          ((uint64_t)p[1] << 8) | (uint64_t)p[0]);
 }
 
 // Read an offset from BUF and advance the appropriate number of
@@ -855,9 +851,8 @@ static uint64_t read_uint64(struct dwarf_buf *buf) {
 static uint64_t read_offset(struct dwarf_buf *buf, int is_dwarf64) {
   if (is_dwarf64) {
     return read_uint64(buf);
-  } else {
-    return read_uint32(buf);
   }
+  return read_uint32(buf);
 }
 
 // Read an address from BUF and advance the appropriate number of
@@ -1002,16 +997,15 @@ static int call_callback(struct backtrace_state *state,
                          int decl_lineno) {
   if (!state->moredata) {
     return callback(data, pc, filename, lineno, function);
-  } else {
-    struct backtrace_moredata md;
-
-    memset(&md, 0, sizeof md);
-    md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-    md.backtrace_data = data;
-    md.backtrace_discriminator = disc;
-    md.backtrace_decl_lineno = decl_lineno;
-    return callback((void *)&md, pc, filename, lineno, function);
   }
+  struct backtrace_moredata md;
+
+  memset(&md, 0, sizeof md);
+  md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
+  md.backtrace_data = data;
+  md.backtrace_discriminator = disc;
+  md.backtrace_decl_lineno = decl_lineno;
+  return callback((void *)&md, pc, filename, lineno, function);
 }
 
 // Free an abbreviations structure.
@@ -1393,11 +1387,11 @@ static int units_search(const void *vkey, const void *ventry) {
   offset = *key;
   if (offset < entry->low_offset) {
     return -1;
-  } else if (offset >= entry->high_offset) {
-    return 1;
-  } else {
-    return 0;
   }
+  if (offset >= entry->high_offset) {
+    return 1;
+  }
+  return 0;
 }
 
 // Find a unit in PU containing OFFSET.
@@ -1445,11 +1439,11 @@ static int function_addrs_search(const void *vkey, const void *ventry) {
   pc = *key;
   if (pc < entry->low) {
     return -1;
-  } else if (pc > (entry + 1)->low) {
-    return 1;
-  } else {
-    return 0;
   }
+  if (pc > (entry + 1)->low) {
+    return 1;
+  }
+  return 0;
 }
 
 // Add a new compilation unit address range to a vector.  This is
@@ -1531,11 +1525,11 @@ static int unit_addrs_search(const void *vkey, const void *ventry) {
   pc = *key;
   if (pc < entry->low) {
     return -1;
-  } else if (pc > (entry + 1)->low) {
-    return 1;
-  } else {
-    return 0;
   }
+  if (pc > (entry + 1)->low) {
+    return 1;
+  }
+  return 0;
 }
 
 // Append an entry to VEC.  Returns 1 on success, 0 on failure.
@@ -1756,15 +1750,17 @@ static int line_compare(const void *v1, const void *v2) {
 
   if (ln1->pc < ln2->pc) {
     return -1;
-  } else if (ln1->pc > ln2->pc) {
-    return 1;
-  } else if (ln1->idx < ln2->idx) {
-    return -1;
-  } else if (ln1->idx > ln2->idx) {
-    return 1;
-  } else {
-    return 0;
   }
+  if (ln1->pc > ln2->pc) {
+    return 1;
+  }
+  if (ln1->idx < ln2->idx) {
+    return -1;
+  }
+  if (ln1->idx > ln2->idx) {
+    return 1;
+  }
+  return 0;
 }
 
 // Find a PC in a line vector.  We always allocate an extra entry at
@@ -1780,11 +1776,11 @@ static int line_search(const void *vkey, const void *ventry) {
   pc = *key;
   if (pc < entry->pc) {
     return -1;
-  } else if (pc >= (entry + 1)->pc) {
-    return 1;
-  } else {
-    return 0;
   }
+  if (pc >= (entry + 1)->pc) {
+    return 1;
+  }
+  return 0;
 }
 
 // Sort the abbrevs by the abbrev code.  This function is passed to
@@ -1796,14 +1792,13 @@ static int abbrev_compare(const void *v1, const void *v2) {
 
   if (a1->code < a2->code) {
     return -1;
-  } else if (a1->code > a2->code) {
-    return 1;
-  } else {
-    // This really shouldn't happen.  It means there are two
-    // different abbrevs with the same code, and that means we don't
-    // know which one lookup_abbrev should return.
-    return 0;
   }
+  if (a1->code > a2->code) {
+    return 1;
+  }  // This really shouldn't happen.  It means there are two
+  // different abbrevs with the same code, and that means we don't
+  // know which one lookup_abbrev should return.
+  return 0;
 }
 
 // Read the abbreviation table for a compilation unit.  Returns 1 on
@@ -2246,7 +2241,8 @@ static int add_ranges_from_ranges(
     if (is_highest_address(low, u->addrsize)) {
       base = (uintptr_t)high;
     } else {
-      uintptr_t rl, rh;
+      uintptr_t rl;
+      uintptr_t rh;
 
       rl = libbacktrace_add_base((uintptr_t)low + base, base_address);
       rh = libbacktrace_add_base((uintptr_t)high + base, base_address);
@@ -2461,11 +2457,10 @@ static int add_ranges(struct backtrace_state *state,
     return add_ranges_from_ranges(state, dwarf_sections, base_address,
                                   is_bigendian, u, base, pcrange, add_range,
                                   rdata, error_callback, data, vec);
-  } else {
-    return add_ranges_from_rnglists(state, dwarf_sections, base_address,
-                                    is_bigendian, u, base, pcrange, add_range,
-                                    rdata, error_callback, data, vec);
   }
+  return add_ranges_from_rnglists(state, dwarf_sections, base_address,
+                                  is_bigendian, u, base, pcrange, add_range,
+                                  rdata, error_callback, data, vec);
 }
 
 // Find the address range covered by a compilation unit, reading from
@@ -3567,9 +3562,10 @@ fail:
   return 0;
 }
 
-static const char *read_referenced_name(struct dwarf_data *, struct unit *,
-                                        uint64_t, backtrace_error_callback,
-                                        void *, int *);
+static const char *read_referenced_name(struct dwarf_data *ddata,
+                                        struct unit *u, uint64_t offset,
+                                        backtrace_error_callback error_callback,
+                                        void *data, int *decl_lineno);
 
 // Read the name of a function from a DIE referenced by ATTR with VAL.
 // This sets *DECL_LINENO to the decl_line attribute of the DIE if
@@ -4657,7 +4653,9 @@ int backtrace_dwarf_add(struct backtrace_state *state,
     struct dwarf_data **pp;
 
     for (pp = (struct dwarf_data **)(void *)&state->fileline_data; *pp != NULL;
-         pp = &(*pp)->next);
+         pp = &(*pp)->next) {
+      ;
+    }
     *pp = fdata;
   } else {
     while (1) {

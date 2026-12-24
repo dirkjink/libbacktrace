@@ -24,6 +24,8 @@ extern void *instrumented_realloc(void *ptr, size_t size);
 
 #define malloc instrumented_malloc
 #define realloc instrumented_realloc
+// The same code with the functions replaced.
+// NOLINTNEXTLINE(bugprone-suspicious-include)
 #include <libbacktrace/alloc.c>
 #undef malloc
 #undef realloc
@@ -33,7 +35,7 @@ static uint64_t fail_at_alloc = 0;
 
 extern int at_fail_alloc_p(void);
 extern uint64_t get_nr_allocs(void);
-extern void set_fail_at_alloc(uint64_t);
+extern void set_fail_at_alloc(uint64_t nr);
 
 void *instrumented_malloc(size_t size) {
   void *res;

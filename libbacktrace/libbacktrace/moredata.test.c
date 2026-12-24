@@ -87,8 +87,9 @@ static void md_callback_three(void *vdata, uintptr_t pc, const char *symname,
 
 static int test1(void)
     __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
-static int f2(int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
-static int f3(int, int) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int f2(int f1line) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int f3(int f1line, int f2line)
+    __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
 static int test1(void) { return f2(__LINE__) + 1; }
 
@@ -153,8 +154,8 @@ static int f3(int f1line, int f2line) {
 // Test the backtrace function with inlined functions.
 
 static inline int test2(void) __attribute__((always_inline, unused));
-static inline int f12(int) __attribute__((always_inline));
-static inline int f13(int, int) __attribute__((always_inline));
+static inline int f12(int f1line) __attribute__((always_inline));
+static inline int f13(int f1line, int f2line) __attribute__((always_inline));
 
 static inline int test2(void) { return f12(__LINE__) + 1; }
 

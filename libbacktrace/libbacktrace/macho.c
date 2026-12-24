@@ -265,9 +265,12 @@ static const char *const dwarf_section_names[DEBUG_MAX] = {
 
 // Forward declaration.
 
-static int macho_add(struct backtrace_state *, const char *, int, off_t,
-                     const unsigned char *, struct libbacktrace_base_address,
-                     int, backtrace_error_callback, void *, fileline *, int *);
+static int macho_add(struct backtrace_state *state, const char *filename,
+                     int descriptor, off_t offset,
+                     const unsigned char *match_uuid,
+                     struct libbacktrace_base_address base_address,
+                     int skip_symtab, backtrace_error_callback error_callback,
+                     void *data, fileline *fileline_fn, int *found_sym);
 
 // A dummy callback function used when we can't find any debug info.
 
@@ -395,11 +398,11 @@ static int macho_symbol_compare(const void *v1, const void *v2) {
 
   if (m1->address < m2->address) {
     return -1;
-  } else if (m1->address > m2->address) {
-    return 1;
-  } else {
-    return 0;
   }
+  if (m1->address > m2->address) {
+    return 1;
+  }
+  return 0;
 }
 
 // Compare an address against a macho_symbol for bsearch.  We allocate
@@ -414,16 +417,17 @@ static int macho_symbol_search(const void *vkey, const void *ventry) {
   addr = *key;
   if (addr < entry->address) {
     return -1;
-  } else if (entry->name[0] == '\0' && entry->address == ~(uintptr_t)0) {
-    return -1;
-  } else if ((entry + 1)->name[0] == '\0' &&
-             (entry + 1)->address == ~(uintptr_t)0) {
-    return -1;
-  } else if (addr >= (entry + 1)->address) {
-    return 1;
-  } else {
-    return 0;
   }
+  if (entry->name[0] == '\0' && entry->address == ~(uintptr_t)0) {
+    return -1;
+  }
+  if ((entry + 1)->name[0] == '\0' && (entry + 1)->address == ~(uintptr_t)0) {
+    return -1;
+  }
+  if (addr >= (entry + 1)->address) {
+    return 1;
+  }
+  return 0;
 }
 
 // Return whether the symbol type field indicates a symbol table entry
@@ -524,8 +528,6 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
     uint64_t value;
     const char *name;
 
-    strx = 0;
-    value = 0;
     if (is_64) {
       struct macho_nlist_64 nlist;
 
@@ -572,8 +574,6 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
   // can release the symbol table.
 
   backtrace_release_view(state, &sym_view, error_callback, data);
-  sym_view_valid = 0;
-  str_view_valid = 0;
 
   // Add a trailing sentinel symbol.
   macho_symbols[j].name = "";
@@ -590,7 +590,9 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
     struct macho_syminfo_data **pp;
 
     for (pp = (struct macho_syminfo_data **)(void *)&state->syminfo_data;
-         *pp != NULL; pp = &(*pp)->next);
+         *pp != NULL; pp = &(*pp)->next) {
+      ;
+    }
     *pp = sdata;
   } else {
     while (1) {
@@ -743,7 +745,7 @@ static int macho_add_fat(struct backtrace_state *state, const char *filename,
     if (is_64) {
       struct macho_fat_arch_64 fat_arch_64;
 
-      memcpy(&fat_arch_64, (const char *)arch_view.data + i * arch_size,
+      memcpy(&fat_arch_64, (const char *)arch_view.data + (i * arch_size),
              arch_size);
       fcputype = fat_arch_64.cputype;
       foffset = fat_arch_64.offset;
@@ -754,7 +756,7 @@ static int macho_add_fat(struct backtrace_state *state, const char *filename,
     } else {
       struct macho_fat_arch fat_arch_32;
 
-      memcpy(&fat_arch_32, (const char *)arch_view.data + i * arch_size,
+      memcpy(&fat_arch_32, (const char *)arch_view.data + (i * arch_size),
              arch_size);
       fcputype = fat_arch_32.cputype;
       foffset = (uint64_t)fat_arch_32.offset;
@@ -810,7 +812,6 @@ static int macho_add_dsym(struct backtrace_state *state, const char *filename,
   int dummy_found_sym;
 
   diralc = NULL;
-  dirnamelen = 0;
   dsym = NULL;
   dsymlen = 0;
 

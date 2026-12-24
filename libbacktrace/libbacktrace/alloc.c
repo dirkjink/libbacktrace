@@ -37,11 +37,11 @@ void *backtrace_alloc(struct backtrace_state *state ATTRIBUTE_UNUSED,
 
 // Free memory.
 
-void backtrace_free(struct backtrace_state *state ATTRIBUTE_UNUSED, void *p,
+void backtrace_free(struct backtrace_state *state ATTRIBUTE_UNUSED, void *mem,
                     size_t size ATTRIBUTE_UNUSED,
                     backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
                     void *data ATTRIBUTE_UNUSED) {
-  free(p);
+  free(mem);
 }
 
 // Grow VEC by SIZE bytes.

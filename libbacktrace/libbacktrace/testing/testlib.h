@@ -81,11 +81,12 @@ extern const char *base(const char *p);
 extern void check(const char *name, int index, const struct info *all,
                   int want_lineno, const char *want_function,
                   const char *want_file, int *failed);
-extern int callback_one(void *, uintptr_t, const char *, int, const char *);
-extern void error_callback_one(void *, const char *, int);
-extern int callback_two(void *, uintptr_t);
-extern void error_callback_two(void *, const char *, int);
-extern void callback_three(void *, uintptr_t, const char *, uintptr_t,
-                           uintptr_t);
-extern void error_callback_three(void *, const char *, int);
-extern void error_callback_create(void *, const char *, int);
+extern int callback_one(void *vdata, uintptr_t pc, const char *filename,
+                        int lineno, const char *function);
+extern void error_callback_one(void *vdata, const char *msg, int errnum);
+extern int callback_two(void *vdata, uintptr_t pc);
+extern void error_callback_two(void *vdata, const char *msg, int errnum);
+extern void callback_three(void *vdata, uintptr_t pc, const char *symname,
+                           uintptr_t symval, uintptr_t symsize);
+extern void error_callback_three(void *vdata, const char *msg, int errnum);
+extern void error_callback_create(void *data, const char *msg, int errnum);

@@ -36,12 +36,13 @@ static void swap(char *a, char *b, size_t size) {
     size_t nwords = size / sizeof(uintptr_t);
 
     for (i = 0; i < nwords; i++) {
-      uintptr_t ta, tb;
+      uintptr_t ta;
+      uintptr_t tb;
 
-      memcpy(&ta, a + i * sizeof ta, sizeof ta);
-      memcpy(&tb, b + i * sizeof tb, sizeof tb);
-      memcpy(a + i * sizeof tb, &tb, sizeof tb);
-      memcpy(b + i * sizeof ta, &ta, sizeof ta);
+      memcpy(&ta, a + (i * sizeof ta), sizeof ta);
+      memcpy(&tb, b + (i * sizeof tb), sizeof tb);
+      memcpy(a + (i * sizeof tb), &tb, sizeof tb);
+      memcpy(b + (i * sizeof ta), &ta, sizeof ta);
     }
     return;
   }
@@ -60,19 +61,19 @@ static void swap(char *a, char *b, size_t size) {
 static void sift_down(char *base, size_t i, size_t count, size_t size,
                       int (*compar)(const void *, const void *)) {
   for (;;) {
-    size_t child = 2 * i + 1;
+    size_t child = (2 * i) + 1;
 
     if (child >= count) {
       break;
     }
     if (child + 1 < count &&
-        (*compar)(base + child * size, base + (child + 1) * size) < 0) {
+        (*compar)(base + (child * size), base + ((child + 1) * size)) < 0) {
       ++child;
     }
-    if ((*compar)(base + i * size, base + child * size) >= 0) {
+    if ((*compar)(base + (i * size), base + (child * size)) >= 0) {
       break;
     }
-    swap(base + i * size, base + child * size, size);
+    swap(base + (i * size), base + (child * size), size);
     i = child;
   }
 }
@@ -91,7 +92,7 @@ static void heap_sort(char *base, size_t count, size_t size,
     sift_down(base, i - 1, count, size, compar);
   }
   for (i = count - 1; i > 0; i--) {
-    swap(base, base + i * size, size);
+    swap(base, base + (i * size), size);
     sift_down(base, 0, i, size, compar);
   }
 }
@@ -117,20 +118,20 @@ tail_recurse:
   // routine for, tend to be roughly sorted.  Pick the middle element
   // in the array as our pivot point, so that we are more likely to
   // cut the array in half for each recursion step.
-  swap(base, base + (count / 2) * size, size);
+  swap(base, base + ((count / 2) * size), size);
 
   mid = 0;
   for (i = 1; i < count; i++) {
-    if ((*compar)(base, base + i * size) > 0) {
+    if ((*compar)(base, base + (i * size)) > 0) {
       ++mid;
       if (i != mid) {
-        swap(base + mid * size, base + i * size, size);
+        swap(base + (mid * size), base + (i * size), size);
       }
     }
   }
 
   if (mid > 0) {
-    swap(base, base + mid * size, size);
+    swap(base, base + (mid * size), size);
   }
 
   // Recurse with the smaller array, loop with the larger one.  That
@@ -141,7 +142,7 @@ tail_recurse:
     count -= mid + 1;
     goto tail_recurse;
   } else {
-    qsort_limited(base + (mid + 1) * size, count - (mid + 1), size, compar,
+    qsort_limited(base + ((mid + 1) * size), count - (mid + 1), size, compar,
                   depth);
     count = mid;
     goto tail_recurse;

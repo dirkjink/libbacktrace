@@ -3,14 +3,51 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 # A package in C: the workspace's checks with the C names of rule CODE-20.
-# readability-implicit-bool-conversion is off: in C, a comparison and "!"
-# give an int, so with the bool of C23 it reports every condition that is
-# returned or stored as bool (docs/guide/code.md, "C names").
+# Off, because they do not fit C or this code (rule QA-6):
+# - readability-implicit-bool-conversion: in C, a comparison and "!" give an
+#   int.
+# - bugprone-casting-through-void, bugprone-multi-level-implicit-pointer-
+#   conversion, performance-no-int-to-ptr: the remedy is a C++ cast. Turning
+#   addresses into pointers and back is what this library does.
+# - cppcoreguidelines-init-variables: the code declares variables at the top
+#   of a block and sets them later. An initial value without a meaning would
+#   hide a missing assignment from the compiler's -Wmaybe-uninitialized and
+#   from the static analyzer.
+# - cppcoreguidelines-avoid-non-const-global-variables: the test programs
+#   share their state; the library has no such variable.
+# - cppcoreguidelines-macro-to-enum, modernize-macro-to-enum: the macros are
+#   the constants of the file formats, with the names and in the order of
+#   their specifications; some do not fit an int.
+# - misc-include-cleaner: which header is needed depends on the platform, and
+#   the check sees one of them.
+# - readability-redundant-casting: a cast that is redundant on a 64-bit
+#   target is needed on a 32-bit one.
+# - misc-no-recursion, readability-function-cognitive-complexity: DWARF is a
+#   tree, and the functions follow the steps of the specifications.
+# - bugprone-branch-clone: equal cases of a switch stay apart where they
+#   stand for different entries of a specification.
 InheritParentConfig: true
-Checks: "-readability-implicit-bool-conversion"
+Checks: >
+  -readability-implicit-bool-conversion,
+  -bugprone-casting-through-void,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -performance-no-int-to-ptr,
+  -cppcoreguidelines-init-variables,
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-macro-to-enum,
+  -modernize-macro-to-enum,
+  -misc-include-cleaner,
+  -readability-redundant-casting,
+  -misc-no-recursion,
+  -readability-function-cognitive-complexity,
+  -bugprone-branch-clone
 CheckOptions:
   readability-identifier-naming.StructCase: lower_case
   readability-identifier-naming.UnionCase: lower_case
   readability-identifier-naming.EnumCase: lower_case
   readability-identifier-naming.TypedefCase: lower_case
   readability-identifier-naming.EnumConstantCase: UPPER_CASE
+  # The DWARF constants have the names of the DWARF standard.
+  readability-identifier-naming.EnumConstantIgnoredRegexp: 'DW_.*'
+  # Macros that stand in for a function or a member the target lacks.
+  readability-identifier-naming.MacroDefinitionIgnoredRegexp: '[a-z][a-z0-9_]*'

@@ -364,7 +364,7 @@ int backtrace_pcinfo(struct backtrace_state *state, uintptr_t pc,
 
 // Given a PC, find the symbol for it, and its value.
 
-int backtrace_syminfo(struct backtrace_state *state, uintptr_t pc,
+int backtrace_syminfo(struct backtrace_state *state, uintptr_t addr,
                       backtrace_syminfo_callback callback,
                       backtrace_error_callback error_callback, void *data) {
   if (!fileline_initialize(state, error_callback, data)) {
@@ -375,7 +375,7 @@ int backtrace_syminfo(struct backtrace_state *state, uintptr_t pc,
     return 0;
   }
 
-  state->syminfo_fn(state, pc, callback, error_callback, data);
+  state->syminfo_fn(state, addr, callback, error_callback, data);
   return 1;
 }
 

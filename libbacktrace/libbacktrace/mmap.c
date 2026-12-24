@@ -156,14 +156,14 @@ void *backtrace_alloc(struct backtrace_state *state, size_t size,
 
 // Free memory allocated by backtrace_alloc.
 
-void backtrace_free(struct backtrace_state *state, void *addr, size_t size,
+void backtrace_free(struct backtrace_state *state, void *mem, size_t size,
                     backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
                     void *data ATTRIBUTE_UNUSED) {
   int locked;
 
   // Like free, accept a NULL pointer.  After a failed allocation
   // callers may free an array that was never allocated.
-  if (addr == NULL) {
+  if (mem == NULL) {
     return;
   }
 
@@ -172,15 +172,15 @@ void backtrace_free(struct backtrace_state *state, void *addr, size_t size,
   // binary with lots of debug info.  Calling munmap here may cause us
   // to call mmap again if there is also a large shared library; we
   // just live with that.
-  if (size >= 16 * 4096) {
+  if (size >= (size_t)16 * 4096) {
     size_t pagesize;
 
     pagesize = (size_t)getpagesize();
-    if (((uintptr_t)addr & (pagesize - 1)) == 0 &&
+    if (((uintptr_t)mem & (pagesize - 1)) == 0 &&
         (size & (pagesize - 1)) == 0) {
       // If munmap fails for some reason, just add the block to
       // the freelist.
-      if (munmap(addr, size) == 0) {
+      if (munmap(mem, size) == 0) {
         return;
       }
     }
@@ -198,7 +198,7 @@ void backtrace_free(struct backtrace_state *state, void *addr, size_t size,
   }
 
   if (locked) {
-    backtrace_free_locked(state, addr, size);
+    backtrace_free_locked(state, mem, size);
 
     if (state->threaded) {
       __sync_lock_release(&state->lock_alloc);

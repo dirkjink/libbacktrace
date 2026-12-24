@@ -20,8 +20,8 @@ extern void set_fail_at_alloc(uint64_t);
 extern int at_fail_alloc_p(void);
 
 static int test1(void) __attribute__((noinline, unused));
-static int f2(int) __attribute__((noinline));
-static int f3(int, int) __attribute__((noinline));
+static int f2(int f1line) __attribute__((noinline));
+static int f3(int f1line, int f2line) __attribute__((noinline));
 
 static unsigned callback_errors = 0;
 

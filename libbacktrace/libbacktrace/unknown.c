@@ -22,14 +22,13 @@ static int unknown_fileline(
 {
   if (!state->moredata) {
     return callback(data, pc, NULL, 0, NULL);
-  } else {
-    struct backtrace_moredata md;
-
-    memset(&md, 0, sizeof md);
-    md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-    md.backtrace_data = data;
-    return callback((void *)&md, pc, NULL, 0, NULL);
   }
+  struct backtrace_moredata md;
+
+  memset(&md, 0, sizeof md);
+  md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
+  md.backtrace_data = data;
+  return callback((void *)&md, pc, NULL, 0, NULL);
 }
 
 // A trivial routine that always fails to find symbol data.

@@ -7,6 +7,7 @@
 
 #include <libbacktrace/private/config.h>
 
+#include <assert.h>
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -136,7 +137,7 @@ static void test_samples(struct backtrace_state *state) {
 
         fprintf(stderr, "test %s: uncompressed data mismatch\n", tests[i].name);
         for (j = 0; j < v; ++j) {
-          if (tests[i].uncompressed[j] != uncompressed[j]) {
+          if ((unsigned char)tests[i].uncompressed[j] != uncompressed[j]) {
             fprintf(stderr, "  %zu: got %#x want %#x\n", j, uncompressed[j],
                     tests[i].uncompressed[j]);
           }
@@ -157,6 +158,7 @@ static void test_samples(struct backtrace_state *state) {
 // Given a set of TRIALS timings, discard the lowest and highest
 // values and return the mean average of the rest.
 
+// TRIALS must be greater than 2.
 static size_t average_time(const size_t *times, size_t trials) {
   size_t imax;
   size_t max;
@@ -186,6 +188,7 @@ static size_t average_time(const size_t *times, size_t trials) {
       sum += times[i];
     }
   }
+  assert(trials > 2);
   return sum / (trials - 2);
 }
 

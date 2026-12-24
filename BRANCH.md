@@ -28,6 +28,7 @@ This branch keeps the original build system and directory structure. The moderni
 - Open upstream PRs that have been reviewed and found to be good
 - Our own fixes for open upstream issues
 - Tests and documentation for these fixes
+- The CI workflow that tests this branch
 
 New features unrelated to an upstream PR or issue, pure reformatting and unreviewed changes do **not** belong here. The
 smaller the difference, the easier it is to stay in sync with upstream.
@@ -46,6 +47,21 @@ The reasons for the selection are documented here:
 4. **No rewritten history.** No rebase and no force push, because others may build on this branch.
 5. **Maintain the table.** Every fix is listed below.
 
+## Continuous integration
+
+The workflow [build.yml](.github/workflows/build.yml) builds the library and runs `make check` for every push to this
+branch and for pull requests:
+
+| Platform | Known failures |
+|---|---|
+| Linux x86-64 (GCC, GCC with `-O0`, Clang), i386 (GCC), arm64 (GCC) | None |
+| macOS arm64 | `mdtest`: the Makefile does not create its dSYM file |
+| Windows x86-64 (MSYS2 UCRT64, GCC) | 7 tests, and 2 skipped because they crash only sometimes (upstream issue #173) |
+| Windows arm64 (MSYS2 CLANGARM64, Clang) | `edtest`, `edtest_alloc` (upstream issue #174) |
+
+The unmodified upstream code has the same known failures. The workflow lists them; any other failure makes it fail, and so
+does a known failure that no longer occurs. A fix for one of them therefore also removes its entry.
+
 ## Syncing with upstream
 
 First bring `upstream-master` up to date with upstream, then merge it into this branch:
@@ -62,7 +78,7 @@ gets the status "in upstream". Never merge `master` into this branch: it has a d
 ## Included fixes
 
 As of 2026-12-24. The commit column gives the commits on this branch. Every commit passed `make check` with 42 of 42 on
-Ubuntu 24.04 (GCC 13.3, x86-64). Other platforms have not been tested.
+Ubuntu 24.04 (GCC 13.3, x86-64). The CI workflow tests the state of the branch on further platforms.
 
 | Upstream | Fix | Commit | Status |
 |---|---|---|---|

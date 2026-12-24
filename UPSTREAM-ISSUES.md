@@ -40,7 +40,8 @@ These issues are addressed in the branch `upstream-fixes`:
 | #163 | `b9226e825b4c7ba7ab44e69cc1d9a412feff69db` | Own fix |
 | #172 | `932a79de44559a51a3bc98d60fc5627242580481` | Patch by Bruno Haible from the issue |
 
-#163 was only checked with LTO on x86-64 and #172 only on Linux, not on the affected platforms.
+#163 was only checked with LTO on x86-64, not on powerpc64. #172 is confirmed by the CI workflow: on Windows, `make check`
+aborts without the fix and runs all tests with it.
 
 #60 and #72/#91 change behavior that callers can see; see [BRANCH.md](BRANCH.md).
 

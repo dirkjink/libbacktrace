@@ -1,0 +1,196 @@
+# Builds the branch "upstream-fixes" and runs "make check" on the platforms
+# that its fixes are for (see BRANCH.md). The job "Build" summarizes all
+# others, so that a branch protection needs only that one check.
+#
+# Known failures are listed per platform in "xfail" and passed to Automake as
+# XFAIL_TESTS. The job fails if any other test fails, and also if a listed
+# test passes: then remove it from the list. A test that fails only sometimes
+# is listed in "skip" instead and not run (.github/scripts/run-test.sh).
+#
+# All actions are pinned to commit SHAs, not mutable tags: a moved tag would
+# otherwise run foreign code with this workflow's token.
+
+name: Build
+
+on:
+  push:
+    branches: [upstream-fixes]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# bash with -e and -o pipefail for every run step (GitHub's default shell
+# leaves pipefail off): a failing command in a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    name: Linux (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: x86-64 gcc, runner: ubuntu-24.04, cc: gcc }
+          - { name: x86-64 clang, runner: ubuntu-24.04, cc: clang }
+          - { name: x86-64 gcc -O0, runner: ubuntu-24.04, cc: gcc, cflags: -g -O0 }
+          - { name: i386 gcc, runner: ubuntu-24.04, cc: gcc -m32, packages: gcc-multilib }
+          - { name: arm64 gcc, runner: ubuntu-24.04-arm, cc: gcc }
+    env:
+      CC: ${{ matrix.cc }}
+      CFLAGS: ${{ matrix.cflags || '-g -O2' }}
+      PACKAGES: ${{ matrix.packages }}
+      XFAIL: ${{ matrix.xfail }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # dwz and the compression libraries enable tests that are skipped
+      # without them.
+      - name: Install the tools
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086 # a list of packages
+          sudo apt-get install -y --no-install-recommends \
+            dwz liblzma-dev libzstd-dev zlib1g-dev $PACKAGES
+
+      - name: Configure
+        run: |
+          mkdir build
+          cd build
+          ../configure --enable-werror
+
+      - name: Build
+        run: make -C build -j4
+
+      - name: Test
+        run: make -C build -j4 check XFAIL_TESTS="$XFAIL"
+
+      - name: Show the test logs
+        if: failure()
+        run: cat build/test-suite.log build/config.log
+
+  macos:
+    name: macOS (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The Makefile creates no mdtest.dSYM, so mdtest finds no debug info.
+          - { runner: macos-15, xfail: mdtest }
+    env:
+      XFAIL: ${{ matrix.xfail }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Print the versions
+        run: sw_vers && uname -m && cc --version
+
+      - name: Configure
+        run: |
+          mkdir build
+          cd build
+          ../configure --enable-werror
+
+      - name: Build
+        run: make -C build -j4
+
+      - name: Test
+        run: make -C build -j4 check XFAIL_TESTS="$XFAIL"
+
+      - name: Show the test logs
+        if: failure()
+        run: cat build/test-suite.log build/config.log
+
+  windows:
+    name: Windows (${{ matrix.msystem }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # x86-64: upstream issue #173; arm64: upstream issue #174
+          - msystem: UCRT64
+            runner: windows-2025
+            cc: gcc
+            xfail: >-
+              btest.exe btest_alloc.exe btest_gnudebuglink
+              btest_gnudebuglinkfull dwarf5.exe dwarf5_alloc.exe mtest.exe
+            # crash in most runs, but not in all
+            skip: ttest.exe ttest_alloc.exe
+          - msystem: CLANGARM64
+            runner: windows-11-arm
+            cc: clang
+            xfail: edtest.exe edtest_alloc.exe
+    env:
+      CC: ${{ matrix.cc }}
+      XFAIL: ${{ matrix.xfail }}
+      SKIP_TESTS: ${{ matrix.skip }}
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      # The generated scripts must keep their line endings.
+      - name: Keep the line endings
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up MSYS2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: ${{ matrix.msystem }}
+          install: make
+          pacboy: cc:p
+
+      - name: Configure
+        run: |
+          mkdir build
+          cd build
+          ../configure --enable-werror
+
+      - name: Build
+        run: make -C build -j4
+
+      - name: Test
+        run: |
+          make -C build -j4 check XFAIL_TESTS="$XFAIL" \
+            LOG_COMPILER="sh ../.github/scripts/run-test.sh"
+
+      - name: Show the test logs
+        if: failure()
+        run: cat build/test-suite.log build/config.log
+
+  build:
+    name: Build
+    if: always()
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null

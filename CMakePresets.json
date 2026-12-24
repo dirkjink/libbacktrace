@@ -18,6 +18,16 @@
       "cacheVariables": {
         "LIBBACKTRACE_BUILD_API_DOCS": "ON"
       }
+    },
+    {
+      "name": "fuzz",
+      "displayName": "Clang only: fuzz targets as libFuzzer executables, ASan + UBSan",
+      "inherits": [
+        "fuzz-policy"
+      ],
+      "cacheVariables": {
+        "LIBBACKTRACE_FUZZING": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -28,6 +38,10 @@
         "all",
         "libbacktrace_api_docs"
       ]
+    },
+    {
+      "name": "fuzz",
+      "configurePreset": "fuzz"
     }
   ],
   "testPresets": [

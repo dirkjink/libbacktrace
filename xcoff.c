@@ -103,7 +103,7 @@ typedef struct {
   uint16_t s_nreloc;
   uint16_t s_nlnno;
   uint32_t s_flags;
-} b_xcoff_scnhdr;
+} __attribute__ ((packed)) b_xcoff_scnhdr;
 
 #define _OVERFLOW_MARKER	65535
 
@@ -120,7 +120,8 @@ typedef struct {
   uint32_t s_nreloc;
   uint32_t s_nlnno;
   uint32_t s_flags;
-} b_xcoff_scnhdr;
+  uint32_t s_reserve;
+} __attribute__ ((packed)) b_xcoff_scnhdr;
 
 #endif /* BACKTRACE_XCOFF_SIZE != 32 */
 
@@ -241,7 +242,7 @@ typedef struct {
     uint32_t l_paddr;
   } l_addr;
   uint16_t l_lnno;
-} b_xcoff_lineno;
+} __attribute__ ((packed)) b_xcoff_lineno;
 
 #define LINESZ	6
 
@@ -253,7 +254,7 @@ typedef struct {
     uint64_t l_paddr;
   } l_addr;
   uint32_t l_lnno;
-} b_xcoff_lineno;
+} __attribute__ ((packed)) b_xcoff_lineno;
 
 #define LINESZ	12
 

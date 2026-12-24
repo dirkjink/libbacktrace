@@ -615,6 +615,20 @@ test_files (void)
   test_unterminated_altlink ();
   test_debug_section_range ();
   test_table_size ();
+
+  /* Section headers and symbols that are not aligned.  */
+  {
+    struct image *file = &elf.file;
+    size_t start;
+
+    elf_symbol_file (&elf);
+    start = elf_header (&elf, 0);
+
+    memmove (file->data + start + 1, file->data + start, file->size - start);
+    ++file->size;
+    set (file, E_SHOFF, start + 1, WORD);
+    expect_symbol ("unaligned section headers", file, TEXT + 0x18, "first");
+  }
 }
 
 #endif /* defined (TEST_ELF) */
@@ -791,6 +805,14 @@ test_files (void)
   pecoff_file (&file);
   set (&file, HEADER + 16, 0xe38e38f, 4);
   expect_error ("too many symbols", &file, TEXT + 0x18, 0, "");
+
+  /* Section headers that are not aligned.  */
+  pecoff_file (&file);
+  memmove (file.data + SECTION + 1, file.data + SECTION, file.size - SECTION);
+  ++file.size;
+  set (&file, HEADER + 12, SYMBOLS + 1, 4);
+  set (&file, HEADER + 20, 241, 2);
+  expect_symbol ("unaligned section headers", &file, TEXT + 0x18, "first");
 }
 
 #endif /* defined (TEST_PECOFF) && defined (TEST_FILES) */

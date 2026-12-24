@@ -269,7 +269,7 @@ typedef struct {
   b_elf_word	sh_info;		/* Additional section information */
   b_elf_wxword	sh_addralign;		/* Section alignment */
   b_elf_wxword	sh_entsize;		/* Entry size if section holds table */
-} b_elf_shdr;  /* Elf_Shdr.  */
+} __attribute__ ((packed)) b_elf_shdr;  /* Elf_Shdr.  */
 
 #define SHN_UNDEF	0x0000		/* Undefined section */
 #define SHN_LORESERVE	0xFF00		/* Begin range of reserved indices */
@@ -293,7 +293,7 @@ typedef struct
   unsigned char	st_info;		/* Symbol binding and type */
   unsigned char	st_other;		/* Visibility and other data */
   b_elf_half	st_shndx;		/* Symbol section index */
-} b_elf_sym;  /* Elf_Sym.  */
+} __attribute__ ((packed)) b_elf_sym;  /* Elf_Sym.  */
 
 #else /* BACKTRACE_ELF_SIZE != 32 */
 
@@ -305,7 +305,7 @@ typedef struct
   b_elf_half	st_shndx;		/* Symbol section index */
   b_elf_addr	st_value;		/* Symbol value */
   b_elf_xword	st_size;		/* Symbol size */
-} b_elf_sym;  /* Elf_Sym.  */
+} __attribute__ ((packed)) b_elf_sym;  /* Elf_Sym.  */
 
 #endif /* BACKTRACE_ELF_SIZE != 32 */
 
@@ -318,7 +318,7 @@ typedef struct
   uint32_t descsz;
   uint32_t type;
   char name[1];
-} b_elf_note;
+} __attribute__ ((packed)) b_elf_note;
 
 #define NT_GNU_BUILD_ID 3
 
@@ -7055,7 +7055,8 @@ elf_add (struct backtrace_state *state, const char *filename, int descriptor,
 	  if (crc_offset + 4 <= shdr->sh_size)
 	    {
 	      debuglink_name = debuglink_data;
-	      debuglink_crc = *(const uint32_t*)(debuglink_data + crc_offset);
+	      memcpy (&debuglink_crc, debuglink_data + crc_offset,
+		      sizeof debuglink_crc);
 	    }
 	}
 

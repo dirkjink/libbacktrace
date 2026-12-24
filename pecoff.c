@@ -123,7 +123,7 @@ typedef struct {
       uint64_t image_base;
     } pep;
   } u;
-} b_coff_optional_header;
+} __attribute__ ((packed)) b_coff_optional_header;
 
 /* Values of magic in optional header.  */
 
@@ -143,7 +143,7 @@ typedef struct {
   uint16_t number_of_relocations;
   uint16_t number_of_line_numbers;
   uint32_t characteristics;
-} b_coff_section_header;
+} __attribute__ ((packed)) b_coff_section_header;
 
 /* Coff symbol name.  */
 

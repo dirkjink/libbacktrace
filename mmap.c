@@ -198,6 +198,11 @@ backtrace_free (struct backtrace_state *state, void *addr, size_t size,
 {
   int locked;
 
+  /* Like free, accept a NULL pointer.  After a failed allocation
+     callers may free an array that was never allocated.  */
+  if (addr == NULL)
+    return;
+
   /* If we are freeing a large aligned block, just release it back to
      the system.  This case arises when growing a vector for a large
      binary with lots of debug info.  Calling munmap here may cause us

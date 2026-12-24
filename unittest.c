@@ -80,6 +80,30 @@ test1 (void)
   return failures;
 }
 
+/* Freeing a NULL pointer must do nothing, whatever the size.  If it was
+   added to the free list this crashes.  */
+
+static int
+test2 (void)
+{
+  void *p;
+  int failed;
+
+  count = 0;
+  backtrace_free (state, NULL, 784, error_callback, NULL);
+  p = backtrace_alloc (state, 16, error_callback, NULL);
+  failed = count != 0 || p == NULL;
+  if (p != NULL)
+    backtrace_free (state, p, 16, error_callback, NULL);
+
+  printf ("%s: unittest backtrace_free NULL\n", failed ? "FAIL": "PASS");
+
+  if (failed)
+    ++failures;
+
+  return failures;
+}
+
 int
 main (int argc ATTRIBUTE_UNUSED, char **argv)
 {
@@ -87,6 +111,7 @@ main (int argc ATTRIBUTE_UNUSED, char **argv)
 				  error_callback_create, NULL);
 
   test1 ();
+  test2 ();
 
   exit (failures ? EXIT_FAILURE : EXIT_SUCCESS);
 }

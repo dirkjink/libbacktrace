@@ -125,6 +125,31 @@ Ubuntu 24.04 (GCC 13.3, x86-64). The CI workflow tests the state of the branch o
 | [not described upstream](#fixes-that-are-not-described-upstream) | Read the whole first ELF section header | `e49e1cc0f658903eb75f8924389c17e80bf63eb6` | not reported upstream |
 | [not described upstream](#fixes-that-are-not-described-upstream) | Initialize the string table for PE/COFF and XCOFF; compute the section end in XCOFF in 64 bits | `5bdd8e915a51078cb4f253685ffc0ff3b7a09662` | not reported upstream |
 | [not described upstream](#fixes-that-are-not-described-upstream) | Keep the memory block if `realloc` fails | `17ac1ec30d4cbbb0f635d222c768c14580d7eb69` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Verify the checksum of `.gnu_debuglink` for every name (with test) | `20cfa560a7a9145863eebaabf8a80545c5d20ad7` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Accept LZMA data with a SHA-256 checksum (with test) | `db94d08667eca2158f59483e392bfd59e7018aef` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Reject ELF string tables without an end (with tests) | `8066b4869bffb196622d0356c89acb3e8b976fab` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Do not read a PowerPC64 function descriptor beyond the end of `.opd` (with test) | `12ec33d4237c5a17d69695fe6f07ce3e5ba20937` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Ignore a `.gnu_debugaltlink` name without an end (with test) | `6f2c2a794213bf9b06e2072704750f3436bc9fa9` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Check the range in an ELF file in memory without overflow | `0c58bc69aaaa9fe13c59f514dae70f18c412d150` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Reject ELF debug sections that cannot be in the file (with tests) | `509b783eede9ceb8f7e47c9163acbb99818cb000` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Check the size of Mach-O load commands (with tests) | `a25552b3d114118dc94c97f811b8fc74d3e42700` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Reject a Mach-O string table without an end (with test) | `fd9a90e81559fbc8cedc1a7c317ee466bddf2689` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Reject a PE/COFF string table without an end (with test) | `427b48e693f100f0aee9315011f2626da67ddb6f` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Do not use a missing PE/COFF string table (with test) | `9009fcbc0f5dbf5b51efbb3ed7330360015a12d6` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Do not read a PE/COFF section name beyond its end (with test) | `539b68985311d3a49abe227bbd659ac105131606` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Reject PE/COFF debug sections that cannot be in the file (with test) | `d8ef5a67d050210d709dd1dc39ac1265a33bf3f0` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Find lines in 64-bit XCOFF files on 32-bit hosts (with test) | `07d94a6b9bcb9c0cc6397368a8fdf7eca80c21ef` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Do not use a missing XCOFF string table (with tests) | `3de87be4ca393f16e571a5beadb7653c8b394c31` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Reject an XCOFF string table without an end (with test) | `557b5162e441c60520b4f3af6322f6f5d095cde0` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Check that the auxiliary entry of an XCOFF symbol exists (with test) | `4dc1e25ee9045481d972f95c5d7208eb929357d0` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Check the section number of XCOFF functions (with tests) | `f92541993d4ea1210a28f13e7c9d111ae539c068` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Check the line pointer of XCOFF functions without overflow (with test) | `060d5f8c7fe489a14911552e4d173b3adfa3cef6` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Handle XCOFF include files without a name (with test) | `b2f90b614506d87fe353b5bb2a3f7e005de03738` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Reject XCOFF debug sections that cannot be in the file (with tests) | `fe7a808c123ee96fd35a69ddf959112361302e78` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Do not search in empty XCOFF tables (with test) | `d1a02d749ddc004198942c7bd22b8f446da95c06` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Compute the size of tables in 64 bits (with tests) | `1cadd4bbf620db93eb76035e646ca403f694ca9c` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Do not assume aligned structures in object files (with tests) | `cfe6b72f6e9bfa673204728d8655b149f4c73947` | not reported upstream |
+| [not described upstream](#fixes-that-are-not-described-upstream) | Test the 32-bit ELF reader on 64-bit hosts (test suite only) | `a486bf470b810fef40975f5ac902f3ff2ab82918` | not reported upstream |
 
 ### Open and deferred
 
@@ -314,9 +339,246 @@ Found by static analysis; there are no tests for them.
   Linux, not run.
 - `17ac1ec30d4cbbb0f635d222c768c14580d7eb69`: if `realloc` failed in `alloc.c`, the old memory block was lost.
 
+#### Bugs in the readers found by small test files
+
+We found the following 25 bugs while writing tests that create small ELF, Mach-O, PE/COFF and XCOFF files, cut them off,
+change them byte by byte and look up an address in them. The full tests are made for the modernized project; the commit
+`5b9498e41fc7a65f8601321aadddce6e238948b4` adds a short version of them to `test_format.c`. `make check` builds that
+program once for each reader (`test_elf_32`, `test_elf_64`, `test_macho`, `test_pecoff`, `test_xcoff_32` and
+`test_xcoff_64`), so that every reader is now tested on every platform. Two exceptions: on macOS the Mach-O reader, and
+on Windows the PE/COFF reader, look at the modules of the running program and not at a file; there `test_macho` and
+`test_pecoff` only create a state, as before.
+
+Unless stated otherwise, "test" means a case in `test_format.c` that fails without the fix. All fixes were checked on
+Linux x86-64 (GCC, Clang, with AddressSanitizer and UndefinedBehaviorSanitizer) and on i386; the test programs also ran
+on Windows x86-64 under Wine. **The XCOFF reader has not been run on AIX**, only on these platforms with files that the
+test writes.
+
+Five of the bugs affect **valid files**: the checksum, SHA-256, the lines on 32-bit hosts, the empty tables and the
+alignment. The others need a damaged or a specially crafted file. They matter for programs that create a backtrace of a
+file they do not trust, or whose own file is damaged.
+
+##### Debug file of another build is accepted
+
+- **Commit:** `20cfa560a7a9145863eebaabf8a80545c5d20ad7`
+- **Affected:** `elf.c`, with separate debug files found through `.gnu_debuglink`. **The file does not have to be
+  corrupt.**
+- **Symptom:** if the debug file belongs to another build of the program, libbacktrace uses it anyway and reports wrong
+  functions and lines.
+- **Cause:** the section has the name, a zero byte, zero bytes up to a multiple of four, and the checksum. `elf_add`
+  rounded up the length of the name without its zero byte. If that length is a multiple of four, as in `app1.dbg`, it
+  read the padding as the checksum. That is zero, which means "do not verify". One name in four is affected.
+- **Fix:** count the zero byte.
+- **Evidence:** the test uses names of four consecutive lengths, each with a right and a wrong checksum.
+
+##### Minidebug info with a SHA-256 checksum is rejected
+
+- **Commit:** `db94d08667eca2158f59483e392bfd59e7018aef`
+- **Affected:** `elf.c`, with `.gnu_debugdata` that was compressed with `xz --check=sha256`.
+- **Symptom:** libbacktrace finds no symbols from the minidebug info.
+- **Cause:** the lower four bits of the stream flags are the type of the checksum, the upper four are reserved. The
+  check for reserved bits used the mask `0xf8` and so rejected the types from 8 on. SHA-256 is type 10, and the decoder
+  has a case for it.
+- **Fix:** use the mask `0xf0`. As before, the decoder skips a SHA-256 checksum without verifying it.
+- **Evidence:** a new sample in `xztest.c`, which fails without the fix.
+
+##### String tables without an end
+
+- **Commits:** `8066b4869bffb196622d0356c89acb3e8b976fab` (`elf.c`, section names and symbol names),
+  `fd9a90e81559fbc8cedc1a7c317ee466bddf2689` (`macho.c`), `427b48e693f100f0aee9315011f2626da67ddb6f` (`pecoff.c`) and
+  `557b5162e441c60520b4f3af6322f6f5d095cde0` (`xcoff.c`)
+- **Symptom:** a read outside the string table, and possibly a crash.
+- **Cause:** the readers checked that a name starts inside the string table, but not that it ends there. If the last
+  byte of the table is not zero, `strcmp` and the caller's own functions read on behind it.
+- **Fix:** reject a file with such a string table. The formats require the zero byte.
+- **Evidence:** a test for each of the five tables.
+
+##### Function descriptor at the end of `.opd`
+
+- **Commit:** `12ec33d4237c5a17d69695fe6f07ce3e5ba20937`
+- **Affected:** `elf.c`, with files for PowerPC64 and the old ABI (ELFv1).
+- **Symptom:** a read of up to seven bytes behind the section, and a wrong address for the function.
+- **Cause:** a symbol is there the address of a descriptor in `.opd`, which starts with the address of the code. The
+  reader checked that the descriptor starts inside the section, but not that the address fits in.
+- **Fix:** check the whole address. If it does not fit, the symbol keeps its own value.
+- **Evidence:** a test with an intact descriptor and one that is cut off.
+
+##### Name in `.gnu_debugaltlink` without an end
+
+- **Commit:** `6f2c2a794213bf9b06e2072704750f3436bc9fa9`
+- **Affected:** `elf.c`, with files processed by `dwz`.
+- **Symptom:** libbacktrace opens a file whose name continues with the data behind the section.
+- **Cause:** the name was stored before the check whether it ends inside the section.
+- **Fix:** store it after the check, so that a name without an end is ignored.
+- **Evidence:** in the test, the next section completes the name to that of a file that exists. Without the fix, its
+  symbols are used.
+
+##### Range check for ELF files in memory
+
+- **Commit:** `0c58bc69aaaa9fe13c59f514dae70f18c412d150`
+- **Affected:** `elf.c`, with the ELF file that comes out of `.gnu_debugdata`.
+- **Symptom:** a read outside the memory block.
+- **Cause:** `elf_get_view` added the offset and the size of a section. With a very large size the sum overflows and
+  passes the check.
+- **Fix:** subtract instead of add.
+- **Evidence:** found by reading the code. **There is no test:** it would need a crafted file inside LZMA data.
+
+##### Debug sections that cannot be in the file
+
+- **Commits:** `509b783eede9ceb8f7e47c9163acbb99818cb000` (`elf.c`, and the function `libbacktrace_is_file_range` in
+  `internal.h`), `d8ef5a67d050210d709dd1dc39ac1265a33bf3f0` (`pecoff.c`) and `fe7a808c123ee96fd35a69ddf959112361302e78`
+  (`xcoff.c`)
+- **Symptom:** a read outside the debug sections, and possibly a crash.
+- **Cause:** the readers read all debug sections as one block, from the lowest offset to the highest end. They used the
+  offset 0 for "not set yet". If a section really has the offset 0, the block can start at a later section, and the data
+  of the first one is then in front of it. In addition, an end that overflows `off_t` was not taken into account.
+- **Fix:** reject a debug section with a size if its offset is 0, where the file header is, or if its end does not fit
+  in `off_t`.
+- **Evidence:** a test with the offset 0 for each format; for 64-bit ELF also one with an end that overflows.
+
+##### Mach-O load commands of the wrong size
+
+- **Commit:** `a25552b3d114118dc94c97f811b8fc74d3e42700`
+- **Affected:** `macho.c`.
+- **Symptom:** a read behind the load commands.
+- **Cause:** the reader only checked that the first eight bytes of a load command are there. It then copied the whole
+  structure for the type of the command, which has up to 72 bytes, whatever size the command stated.
+- **Fix:** reject a load command that is smaller than its structure or that ends behind the load commands.
+- **Evidence:** a test for each of the two cases.
+
+##### PE/COFF symbol names without a string table
+
+- **Commit:** `9009fcbc0f5dbf5b51efbb3ed7330360015a12d6`
+- **Affected:** `pecoff.c`.
+- **Symptom:** a symbol gets a NULL pointer or an address close to it as its name; the caller can crash when using it.
+- **Cause:** a string table with nothing but its own length of four bytes is not read, so its address is NULL. A symbol
+  with an offset from 0 to 3 passed the check against the length.
+- **Fix:** use an empty name.
+- **Evidence:** a test. Without the fix, the callback gets a NULL pointer.
+
+##### PE/COFF section names with seven digits
+
+- **Commit:** `539b68985311d3a49abe227bbd659ac105131606`
+- **Affected:** `pecoff.c`.
+- **Symptom:** libbacktrace does not recognize a debug section, or finds no debug info.
+- **Cause:** a long section name is given as a slash and the offset in the string table, in a field of eight bytes. With
+  seven digits the field has no zero byte. `atoi` read on in the next field, the size of the section, and took bytes
+  that happen to be digits as part of the number.
+- **Fix:** copy the digits and add the zero byte.
+- **Evidence:** a test with a section size that consists of digits. A file needs a string table of about 1 MB for an
+  offset with seven digits, unless it is padded with zeros as in the test.
+
+##### Lines in 64-bit XCOFF files on 32-bit hosts
+
+- **Commit:** `07d94a6b9bcb9c0cc6397368a8fdf7eca80c21ef`
+- **Affected:** `xcoff.c`, if a 32-bit program reads a 64-bit XCOFF file. This does not happen on AIX, where a program
+  and its file have the same size.
+- **Symptom:** the line is always the first line of the function minus one.
+- **Cause:** the address to look up has 32 bits, and it was compared with a 64-bit address that was not reduced to the
+  same size.
+- **Fix:** compare both as `uintptr_t`.
+- **Evidence:** the existing line tests now also run on i386 and fail there without the fix.
+
+##### XCOFF string table with a negative size
+
+- **Commit:** `3de87be4ca393f16e571a5beadb7653c8b394c31`
+- **Affected:** `xcoff.c`.
+- **Symptom:** a crash.
+- **Cause:** the size of the string table is a signed number. If it is negative, the table is not read, but the size was
+  passed on as a very large positive number. Every symbol name then pointed into unmapped memory. Sizes from 1 to 4 had
+  the same effect for the offsets 0 to 3.
+- **Fix:** if the table is not read, its size is 0, and symbols have no names.
+- **Evidence:** the test crashes without the fix.
+
+##### XCOFF symbols without their auxiliary entry
+
+- **Commit:** `4dc1e25ee9045481d972f95c5d7208eb929357d0`
+- **Affected:** `xcoff.c`.
+- **Symptom:** a read behind the symbol table; wrong sizes, file names or lines.
+- **Cause:** a symbol states how many auxiliary entries follow it. For the last symbol, the reader did not check that
+  they exist.
+- **Fix:** ignore a function without its auxiliary entry. For a file or the start of a function, do not use the entry.
+- **Evidence:** a test with a symbol table that ends after a function symbol.
+
+##### XCOFF functions with a wrong section number
+
+- **Commit:** `f92541993d4ea1210a28f13e7c9d111ae539c068`
+- **Affected:** `xcoff.c`, with files that have XCOFF line numbers.
+- **Symptom:** a crash.
+- **Cause:** the section number of a function was used as an index into the section headers without checking its upper
+  limit.
+- **Fix:** ignore functions with a section number that does not exist.
+- **Evidence:** the test crashes without the fix.
+
+##### XCOFF line pointer with an overflow
+
+- **Commit:** `060d5f8c7fe489a14911552e4d173b3adfa3cef6`
+- **Affected:** `xcoff.c`, with 64-bit files, or 32-bit files on 32-bit hosts.
+- **Symptom:** lines are read from outside the line number table, which gives wrong lines or a crash.
+- **Cause:** the check added the size of an entry to the pointer. With a pointer close to the largest number the sum
+  overflows and passes the check.
+- **Fix:** subtract instead of add.
+- **Evidence:** a test. Without the fix, the 64-bit variant reports an arbitrary line; the 32-bit variant is only
+  affected on 32-bit hosts.
+
+##### XCOFF include files without a name
+
+- **Commit:** `b2f90b614506d87fe353b5bb2a3f7e005de03738`
+- **Affected:** `xcoff.c`, with files that have XCOFF line numbers.
+- **Symptom:** a crash in `strcmp`.
+- **Cause:** the name of an include file is NULL if its offset is outside the string table. The lookup of a line did not
+  expect that.
+- **Fix:** ignore the include file and report the source file of the function.
+- **Evidence:** the test crashes without the fix.
+
+##### Search in empty XCOFF tables
+
+- **Commit:** `d1a02d749ddc004198942c7bd22b8f446da95c06`
+- **Affected:** `xcoff.c`, with **valid files** that have line numbers but no function or no include file.
+- **Symptom:** none known. Passing NULL to `bsearch` is undefined, even for zero elements.
+- **Fix:** do not search if there is nothing to search in.
+- **Evidence:** UndefinedBehaviorSanitizer reports the test without the fix. Without the sanitizer the test passes
+  either way.
+
+##### Size of tables on 32-bit hosts
+
+- **Commit:** `1cadd4bbf620db93eb76035e646ca403f694ca9c`
+- **Affected:** all four readers, on hosts with a 32-bit `size_t`.
+- **Symptom:** a read far outside the data, and a crash.
+- **Cause:** the number of symbols, section headers or line numbers was multiplied by the size of an entry in 32 bits.
+  If the product overflows, too little is read, but the reader still goes through all entries.
+- **Fix:** multiply in 64 bits. The function that reads the data already rejects a size that does not fit in `size_t`.
+- **Evidence:** a test for each format. On i386 without the fix, `test_macho` crashes. The other three end with an error
+  either way, so for them the tests do not prove the fix.
+
+##### Structures that are not aligned
+
+- **Commit:** `cfe6b72f6e9bfa673204728d8655b149f4c73947`
+- **Affected:** `elf.c`, `pecoff.c` and `xcoff.c`, also with **valid files**.
+- **Symptom:** none on x86 and arm64. On a machine that requires alignment, the program can crash.
+- **Cause:** the readers use section headers, symbols and line numbers directly where they are in the file. Nothing
+  guarantees their alignment, and the line numbers of 64-bit XCOFF files, with 12 bytes each, can never all be aligned
+  to 8 bytes.
+- **Fix:** declare these structures as packed, as other structures in the readers already are, and copy the checksum of
+  `.gnu_debuglink`. The 64-bit section header of XCOFF now names its last four bytes, which had been padding.
+- **Evidence:** UndefinedBehaviorSanitizer reports the tests without the fix: those for XCOFF with every file, those for
+  ELF and PE/COFF with files whose headers are moved by one byte. Without the sanitizer they pass either way.
+
+##### `test_elf_32` tested the 64-bit reader
+
+- **Commit:** `a486bf470b810fef40975f5ac902f3ff2ab82918`
+- **Affected:** only the test suite (`Makefile.am`, `Makefile.in`).
+- **Symptom:** on a 64-bit host, `test_elf_32` tested the 64-bit reader a second time; on a 32-bit host, `test_elf_64`
+  tested the 32-bit one. A bug in the other reader could not be found.
+- **Cause:** the rule that creates `elf_32.c` puts the size in the place of an `#error` line. The preprocessor skips
+  that line if `configure` has already set a valid size.
+- **Fix:** set the size directly behind the include of `config.h`, for XCOFF too.
+- **Evidence:** the new tests write a 32-bit file for `test_elf_32`, and it was rejected with "unexpected ELF class"
+  without the fix.
+
 ### Changes in behavior
 
-Three fixes change results that callers can see:
+Five fixes change results that callers can see:
 
 - **#72/#91:** file names that were reported relative to the compilation directory are now absolute. They stay relative
   if the compilation directory itself is relative, for example because of `-ffile-prefix-map`.
@@ -325,3 +587,8 @@ Three fixes change results that callers can see:
 - **Function names from the symbol table** (`f8b14d4`): the callback of `backtrace_full` and `backtrace_pcinfo` can now
   get a function name without a file name and line number where it got no name before. `backtrace_print` now also prints
   the offset from the symbol (`main+0x56`) if no module has debug info; before, it printed only the name.
+- **Damaged files** (`8066b48`, `a25552b` and others): a file with a string table without an end, a load
+  command of the wrong size or a debug section outside the file is now rejected as a whole, with a call of the error
+  callback. Before, libbacktrace could still return symbols from it if nothing crashed.
+- **Checksum of debug files** (`20cfa56`): a debug file that does not belong to the program is no longer used. A program
+  that relied on it gets no file names and lines any more.

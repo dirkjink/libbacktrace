@@ -437,7 +437,7 @@ elf_get_view (struct backtrace_state *state, int descriptor,
     }
   else
     {
-      if ((uint64_t) offset + size > (uint64_t) memory_size)
+      if (size > memory_size || (uint64_t) offset > memory_size - size)
 	{
 	  error_callback (data, "out of range for in-memory file", 0);
 	  return 0;

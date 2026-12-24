@@ -594,11 +594,12 @@ xcoff_symname (const b_xcoff_syment *asym,
   return (const char *) strtab + asym->n_offset_;
 }
 
-/* Return whether symbol I of NSYMS is a function that is defined in a
-   section and has an auxiliary entry.  */
+/* Return whether symbol I of NSYMS is a function that is defined in one of
+   the NSCNS sections and has an auxiliary entry.  */
 
 static int
-xcoff_is_function (const b_xcoff_syment *syms, size_t i, size_t nsyms)
+xcoff_is_function (const b_xcoff_syment *syms, size_t i, size_t nsyms,
+		   size_t nscns)
 {
   const b_xcoff_syment *asym = &syms[i];
 
@@ -606,7 +607,7 @@ xcoff_is_function (const b_xcoff_syment *syms, size_t i, size_t nsyms)
 	   || asym->n_sclass == C_WEAKEXT)
 	  && ISFCN (asym->n_type)
 	  && asym->n_numaux > 0 && asym->n_numaux < nsyms - i
-	  && asym->n_scnum > 0);
+	  && asym->n_scnum > 0 && (size_t) asym->n_scnum <= nscns);
 }
 
 /* Initialize the symbol table info for xcoff_syminfo.  */
@@ -615,7 +616,8 @@ static int
 xcoff_initialize_syminfo (struct backtrace_state *state,
 			  struct libbacktrace_base_address base_address,
 			  const b_xcoff_syment *syms, size_t nsyms,
-			  const unsigned char *strtab, size_t strtab_size,
+			  size_t nscns, const unsigned char *strtab,
+			  size_t strtab_size,
 			  backtrace_error_callback error_callback, void *data,
 			  struct xcoff_syminfo_data *sdata)
 {
@@ -630,7 +632,7 @@ xcoff_initialize_syminfo (struct backtrace_state *state,
   for (i = 0; i < nsyms; ++i)
     {
       const b_xcoff_syment *asym = &syms[i];
-      if (xcoff_is_function (syms, i, nsyms))
+      if (xcoff_is_function (syms, i, nsyms, nscns))
 	++xcoff_symbol_count;
 
       i += asym->n_numaux;
@@ -647,7 +649,7 @@ xcoff_initialize_syminfo (struct backtrace_state *state,
   for (i = 0; i < nsyms; ++i)
     {
       const b_xcoff_syment *asym = &syms[i];
-      if (xcoff_is_function (syms, i, nsyms))
+      if (xcoff_is_function (syms, i, nsyms, nscns))
 	{
 	  const b_xcoff_auxent *aux = (const b_xcoff_auxent *) (asym + 1);
 	  xcoff_symbols[j].name = xcoff_symname (asym, strtab, strtab_size);
@@ -907,7 +909,7 @@ xcoff_fileline (struct backtrace_state *state, uintptr_t pc,
 static int
 xcoff_initialize_fileline (struct backtrace_state *state,
 			   struct libbacktrace_base_address base_address,
-			   const b_xcoff_scnhdr *sects,
+			   const b_xcoff_scnhdr *sects, size_t nscns,
 			   const b_xcoff_syment *syms, size_t nsyms,
 			   const unsigned char *strtab, size_t strtab_size,
 			   const unsigned char *linenos, size_t linenos_size,
@@ -1006,7 +1008,7 @@ xcoff_initialize_fileline (struct backtrace_state *state,
 	    fsym = NULL;
 	    lnnoptr = 0;
 	    fsize = 0;
-	    if (!xcoff_is_function (syms, i, nsyms))
+	    if (!xcoff_is_function (syms, i, nsyms, nscns))
 	      break;
 	    if (filename == NULL)
 	      break;
@@ -1277,7 +1279,7 @@ xcoff_add (struct backtrace_state *state, int descriptor, off_t offset,
 	goto fail;
 
       if (!xcoff_initialize_syminfo (state, base_address,
-				     syms_view.data, fhdr.f_nsyms,
+				     syms_view.data, fhdr.f_nsyms, fhdr.f_nscns,
 				     str_view.data, str_size,
 				     error_callback, data, sdata))
 	{
@@ -1384,7 +1386,7 @@ xcoff_add (struct backtrace_state *state, int descriptor, off_t offset,
 	goto fail;
       linenos_view_valid = 1;
 
-      if (xcoff_initialize_fileline (state, base_address, sects,
+      if (xcoff_initialize_fileline (state, base_address, sects, fhdr.f_nscns,
 				     syms_view.data, fhdr.f_nsyms,
 				     str_view.data, str_size,
 				     linenos_view.data, linenos_size,

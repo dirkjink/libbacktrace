@@ -953,6 +953,13 @@ test_files (void)
   expect_symbol ("symbol before the cut", &file, TEXT + 0x18, "first");
   expect_symbol ("symbol without its auxiliary entry", &file, TEXT + 0x40,
 		 "(null)");
+
+  xcoff_file (&file);
+  set (&file, SYMBOLS + 3 * 36 + N_SCNUM, 0x7fff, 2);
+  expect_symbol ("section number out of range", &file, TEXT + 0x18,
+		 "(null)");
+  expect_line ("line with a section number out of range", &file, TEXT + 0x1c,
+	       "(null)", 0);
 }
 
 #endif /* defined (TEST_XCOFF) */

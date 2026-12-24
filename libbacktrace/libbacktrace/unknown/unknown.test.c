@@ -6,7 +6,6 @@
 #include <libbacktrace/testing/testlib.h>
 
 #include <stdint.h>
-#include <stdio.h>
 #include <stdlib.h>
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
@@ -19,9 +18,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   addresses of a backtrace, and no crash.
   struct object_file file = {.size = 0};
   struct lookup result;
-  char path[4096];
+  char path[1024];
 
-  (void)snprintf(path, sizeof path, "%s.input", argv[0]);
+  object_file_path(path, sizeof path, argv[0]);
   object_file_pad(&file, 256);
 
   result = object_file_syminfo(&file, path, 0x1000);

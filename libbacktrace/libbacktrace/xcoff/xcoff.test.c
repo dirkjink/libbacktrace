@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/testing/dwarf_unit.h>
 #include <libbacktrace/testing/object_file.h>
 #include <libbacktrace/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 // The reader is compiled for one size only; the build runs the test for both.
 #define IS_64 (BACKTRACE_XCOFF_SIZE == 64)
@@ -85,28 +87,167 @@ static struct object_file xcoff_file(void) {
   return file;
 }
 
-int main(int argc ATTRIBUTE_UNUSED, char **argv) {
-  // What is tested: the reader of XCOFF files on a small executable that the
-  //   test writes, and on a file in another format.
-  // Success criteria: an address inside a function gives its name without
-  //   the period of the file, its start and size; an address behind its end and
-  //   a variable give no name; a file without debug information and a foreign
-  //   file each give one error that says so.
-  // Why it matters: it shows on every system that the directory xcoff/ was
-  //   built in and works; no CI job runs AIX.
+static void put_header(struct object_file *file, size_t sections,
+                       size_t symbols, size_t count) {
+  object_file_put(file, IS_64 ? 0767 : 0737, 2);
+  object_file_put(file, sections, 2);
+  object_file_put(file, 0, 4);
+  object_file_put(file, symbols, IS_64 ? 8 : 4);
+  if (!IS_64) {
+    object_file_put(file, count, 4);
+  }
+  object_file_put(file, 0, 4);
+  if (IS_64) {
+    object_file_put(file, count, 4);
+  }
+}
+
+static void put_section(struct object_file *file, const char *name,
+                        uint64_t address, uint64_t size, uint64_t offset,
+                        uint64_t lines, uint32_t lines_count, uint32_t flags) {
+  const size_t word = IS_64 ? 8 : 4;
+  const size_t end = file->size + (IS_64 ? 72 : 40);
+
+  object_file_put_text(file, name, 8);
+  object_file_put(file, address, word);
+  object_file_put(file, address, word);
+  object_file_put(file, size, word);
+  object_file_put(file, offset, word);
+  object_file_put(file, 0, word);
+  object_file_put(file, lines, word);
+  object_file_put(file, 0, IS_64 ? 4 : 2);
+  object_file_put(file, lines_count, IS_64 ? 4 : 2);
+  object_file_put(file, flags, 4);
+  object_file_pad(file, end);
+}
+
+// An executable with the DWARF sections of a unit at the start of .text.
+static struct object_file xcoff_debug_file(void) {
+  static const struct {
+    enum dwarf_section section;
+    uint32_t flags;
+    const char *name;
+  } kinds[] = {{DEBUG_INFO, 0x10010, ".dwinfo"},
+               {DEBUG_LINE, 0x20010, ".dwline"},
+               {DEBUG_ABBREV, 0x60010, ".dwabrev"},
+               {DEBUG_STR, 0x70010, ".dwstr"},
+               {DEBUG_RANGES, 0x80010, ".dwrnges"}};
+  static struct dwarf_unit_sections sections;
+  const size_t count = sizeof kinds / sizeof kinds[0];
+  const uint64_t text = TEXT_BASE + TEXT_OFFSET;
+  struct unit_options options = plain_unit(4, text);
+  struct object_file file = {.size = 0};
+  struct object_file content = {.size = 0};
+  size_t offsets[DEBUG_MAX];
+  const size_t content_offset =
+      (IS_64 ? 24U : 20U) + ((count + 1) * (IS_64 ? 72U : 40U));
+
+  memset(&sections, 0, sizeof sections);
+  set_big_endian(&sections, 1);
+  options.address_size = IS_64 ? 8 : 4;
+  options.string_form = FORM_STRP;
+  options.ranges = RANGES_V4;
+  (void)add_unit(&sections, &options);
+  put_debug_sections(&content, &sections, offsets);
+
+  put_header(&file, count + 1, 0, 0);
+  put_section(&file, ".text", text, 0x100, TEXT_OFFSET, 0, 0, 0x20);
+  for (size_t i = 0; i < count; ++i) {
+    put_section(&file, kinds[i].name, 0, sections.data[kinds[i].section].size,
+                content_offset + offsets[kinds[i].section], 0, 0,
+                kinds[i].flags);
+  }
+  object_file_put_bytes(&file, content.data, content.size);
+  return file;
+}
+
+// A symbol with an auxiliary entry of which the test sets the first bytes.
+static size_t put_line_symbol(struct object_file *file, uint64_t value,
+                              uint32_t name, uint32_t type, uint32_t class) {
+  if (IS_64) {
+    object_file_put(file, value, 8);
+    object_file_put(file, name, 4);
+  } else {
+    object_file_put(file, 0, 4);
+    object_file_put(file, name, 4);
+    object_file_put(file, value, 4);
+  }
+  object_file_put(file, 1, 2);
+  object_file_put(file, type, 2);
+  object_file_put(file, class, 1);
+  object_file_put(file, 1, 1);
+  object_file_pad(file, file->size + 18);
+  return file->size - 18;
+}
+
+static void put_function(struct object_file *file, uint64_t address,
+                         uint32_t name, uint64_t lines) {
+  const size_t aux = put_line_symbol(file, address, name, 0x20, 2);  // C_EXT
+  object_file_set(file, aux + (IS_64 ? 8 : 4), 0x20, 4);
+  object_file_set(file, aux + (IS_64 ? 0 : 8), lines, IS_64 ? 8 : 4);
+}
+
+// The begin of a function (".bf") with its first line.
+static void put_first_line(struct object_file *file, uint32_t name,
+                           uint32_t line) {
+  const size_t aux = put_line_symbol(file, 0, name, 0, 101);  // C_FCN
+  object_file_set(file, aux + (IS_64 ? 0 : 4), line, IS_64 ? 4 : 2);
+}
+
+static void put_line_entry(struct object_file *file, uint64_t address,
+                           uint32_t line) {
+  object_file_put(file, address, IS_64 ? 8 : 4);
+  object_file_put(file, line, IS_64 ? 4 : 2);
+}
+
+// An executable with the line numbers of XCOFF instead of DWARF: "first" at
+// 0x10 in "main.c" starts at line 10; "second" at 0x40 has lines from the
+// include file "inc.h".
+static struct object_file xcoff_lines_file(void) {
+  const size_t entry = IS_64 ? 12 : 6;
+  const size_t lines = (IS_64 ? 24 : 20) + (IS_64 ? 72 : 40);
+  const size_t symbols = lines + (6 * entry);
+  const uint64_t text = TEXT_BASE + TEXT_OFFSET;
+  const size_t count = 7;
+  struct object_file file = {.size = 0};
+  size_t aux;
+
+  put_header(&file, 1, symbols, count * 2);
+  put_section(&file, ".text", text, 0x100, TEXT_OFFSET, lines, 6, 0x20);
+
+  put_line_entry(&file, 0, 0);  // Points to the symbol of "first".
+  put_line_entry(&file, text + 0x10, 1);
+  put_line_entry(&file, text + 0x18, 3);
+  put_line_entry(&file, 0, 0);  // Points to the symbol of "second".
+  put_line_entry(&file, text + 0x40, 5);
+  put_line_entry(&file, text + 0x48, 7);
+
+  aux = put_line_symbol(&file, 0, 4, 0, 103);  // C_FILE
+  memcpy(file.data + aux, "main.c", 6);
+  (void)put_line_symbol(&file, lines + (4 * entry), 25, 0, 108);  // C_BINCL
+  (void)put_line_symbol(&file, lines + (5 * entry), 25, 0, 109);  // C_EINCL
+  put_function(&file, text + 0x10, 10, lines);
+  put_first_line(&file, 31, 10);
+  put_function(&file, text + 0x40, 17, lines + (3 * entry));
+  put_first_line(&file, 31, 30);
+
+  object_file_put(&file, 35, 4);
+  object_file_put_text(&file, ".file", 6);    // 4
+  object_file_put_text(&file, ".first", 7);   // 10
+  object_file_put_text(&file, ".second", 8);  // 17
+  object_file_put_text(&file, "inc.h", 6);    // 25
+  object_file_put_text(&file, ".bf", 4);      // 31
+  return file;
+}
+
+static void test_symbols(const char *path) {
   const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
   struct object_file file = xcoff_file();
   struct lookup result;
-  char path[4096];
 
-  (void)snprintf(path, sizeof path, "%s.input", argv[0]);
   result = object_file_syminfo(&file, path, text + 0x18);
   check_symbol("inside the first function", &result, "first", text + 0x10);
-  if (result.size != 0x20) {
-    fprintf(stderr, "size %#llx, expected 0x20\n",
-            (unsigned long long)result.size);
-    ++failures;
-  }
+  check_that("size of the first function", result.size == 0x20);
   result = object_file_syminfo(&file, path, text + 0x40);
   check_symbol("start of the second function", &result, "second", text + 0x40);
   result = object_file_syminfo(&file, path, text + 0x34);
@@ -118,6 +259,68 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   object_file_put_text(&file, "\177ELF", 256);
   result = object_file_syminfo(&file, path, text);
   check_error("foreign file", &result, "not XCOFF");
+}
 
+static void test_lines(const char *path) {
+  const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
+  struct object_file file = xcoff_debug_file();
+  struct lookup result;
+
+  result = object_file_pcinfo(&file, path, text + 4);
+  check_plain_line("line", &result);
+  result = object_file_pcinfo(&file, path, text + 0x24);
+  check_inlined_line("inlined line", &result);
+  result = object_file_syminfo(&file, path, text);
+  check_error("no symbol table", &result, "no symbol table in XCOFF");
+
+  file = xcoff_lines_file();
+  result = object_file_pcinfo(&file, path, text + 0x14);
+  check_frame("first line", &result, 0, 1, "main.c", 10, "first");
+  result = object_file_pcinfo(&file, path, text + 0x1c);
+  check_frame("line inside", &result, 0, 1, "main.c", 12, "first");
+  result = object_file_pcinfo(&file, path, text + 0x4c);
+  check_frame("line of an include file", &result, 0, 1, "inc.h", 7, "second");
+  result = object_file_pcinfo(&file, path, text + 0x80);
+  check_frame("behind the functions", &result, 0, 1, "", 0, "");
+}
+
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+
+static void test_damage(const char *path) {
+  const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
+  const struct object_file files[] = {xcoff_file(), xcoff_debug_file(),
+                                      xcoff_lines_file()};
+
+  for (size_t i = 0; i < sizeof files / sizeof files[0]; ++i) {
+    object_file_fail_allocations(&files[i], path, text + 0x18);
+    object_file_damage(&files[i], path, text + 0x18);
+  }
+}
+
+#endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
+
+int main(int argc ATTRIBUTE_UNUSED, char **argv) {
+  // What is tested: the reader of XCOFF files on small executables that the
+  //   test writes: symbols, DWARF sections, the line numbers of XCOFF, and a
+  //   file in another format. The variants "alloc" cut the files off or
+  //   change them at each byte, and make each allocation fail in turn.
+  // Success criteria: an address inside a function gives its name without
+  //   the period of the file, its start and size, or its file and line; an
+  //   address behind its end and a variable give no name; what is missing
+  //   gives one error that says so; a damaged file ends without a crash.
+  // Why it matters: it shows on every system that the directory xcoff/
+  //   works; no CI job runs AIX.
+  char path[1024];
+
+  object_file_path(path, sizeof path, argv[0]);
+  for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
+    object_file_set_flags(flags);
+    test_symbols(path);
+    test_lines(path);
+  }
+  object_file_set_flags(0);
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  test_damage(path);
+#endif
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

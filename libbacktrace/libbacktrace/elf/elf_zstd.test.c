@@ -276,6 +276,69 @@ static void test_sample(struct backtrace_state *state,
   free(uncompressed);
 }
 
+static void ignore_error(void *data ATTRIBUTE_UNUSED,
+                         const char *message ATTRIBUTE_UNUSED,
+                         int errnum ATTRIBUTE_UNUSED) {}
+
+// Uncompress the first SIZE bytes of TEST with the bits MASK of byte INDEX
+// changed. The copy has the exact size, so that the address sanitizer notices
+// a read beyond it. Return 0 for a wrong result: the frame says how long
+// it is, but has no checksum that the decoder reads, so other data is not
+// wrong.
+
+static int test_damaged(struct backtrace_state *state,
+                        const struct zstd_test *test, size_t size, size_t index,
+                        unsigned char mask) {
+  const size_t length = test->uncompressed_len != 0
+                            ? test->uncompressed_len
+                            : strlen(test->uncompressed);
+  unsigned char *copy = malloc(size == 0 ? 1 : size);
+  unsigned char *uncompressed = malloc(length == 0 ? 1 : length);
+  int right;
+
+  assert(copy != NULL && uncompressed != NULL);
+  memcpy(copy, test->compressed, size);
+  if (index < size) {
+    copy[index] ^= mask;
+  }
+  right = !backtrace_uncompress_zstd(state, copy, size, ignore_error, NULL,
+                                     uncompressed, length) ||
+          size == test->compressed_len || length == 0;
+  free(uncompressed);
+  free(copy);
+  return right;
+}
+
+// Test each sample cut off at every length, and with each byte changed.
+
+static void test_damaged_samples(struct backtrace_state *state) {
+  int passed = 1;
+
+  for (size_t i = 0; i < sizeof tests / sizeof tests[0]; ++i) {
+    const size_t size = tests[i].compressed_len;
+
+    for (size_t cut = 0; cut < size; ++cut) {
+      if (!test_damaged(state, &tests[i], cut, 0, 0)) {
+        fprintf(stderr, "test %s: cut off at %zu\n", tests[i].name, cut);
+        passed = 0;
+      }
+    }
+    for (size_t j = 0; j < size; ++j) {
+      for (unsigned mask = 1; mask <= 0x80; mask <<= 1) {
+        if (!test_damaged(state, &tests[i], size, j, (unsigned char)mask)) {
+          fprintf(stderr, "test %s: byte %zu changed by %#x\n", tests[i].name,
+                  j, mask);
+          passed = 0;
+        }
+      }
+    }
+  }
+  if (!passed) {
+    ++failures;
+  }
+  printf("%s: damaged samples\n", passed ? "PASS" : "FAIL");
+}
+
 // Test the hand coded samples.
 
 static void test_samples(struct backtrace_state *state) {
@@ -551,7 +614,9 @@ done:
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the zstd decompressor of elf.c on small samples and
   //   on a book that libzstd compresses, where libzstd is installed.
-  // Success criteria: the decompressed bytes are the original ones.
+  // Success criteria: the decompressed bytes are the original ones; a sample
+  //   that is cut off or changed at any byte ends without a crash, and one
+  //   that is cut off is reported.
   // Why it matters: debug sections may be compressed with zstd; the
   //   library must not depend on libzstd to read them.
   struct backtrace_state *state;
@@ -560,6 +625,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
                                  error_callback_create, NULL);
 
   test_samples(state);
+  test_damaged_samples(state);
   test_large(state);
 
   exit(failures != 0 ? EXIT_FAILURE : EXIT_SUCCESS);

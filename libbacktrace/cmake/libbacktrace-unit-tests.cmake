@@ -24,6 +24,11 @@ libbacktrace_add_variant(instrumented_alloc ${libbacktrace_unwind_sources} ${lib
   libbacktrace/read.c libbacktrace/testing/instrumented_alloc.c)
 
 # --- Every platform ---------------------------------------------------------------------
+# DWARF units and object files that tests build in memory.
+set(libbacktrace_object_file_sources
+  ${PROJECT_SOURCE_DIR}/libbacktrace/testing/dwarf_unit.c
+  ${PROJECT_SOURCE_DIR}/libbacktrace/testing/object_file.c)
+
 foreach(variant IN ITEMS "" alloc)
   if(variant)
     set(library VARIANT ${variant} LIBRARY libbacktrace_${variant})
@@ -31,11 +36,34 @@ foreach(variant IN ITEMS "" alloc)
     set(library)
   endif()
   libbacktrace_add_unit_test(libbacktrace/dwarf.test.c ${library})
+  libbacktrace_add_unit_test(libbacktrace/mmap.test.c ${library}
+    SOURCES ${libbacktrace_object_file_sources})
   libbacktrace_add_unit_test(libbacktrace/sort.test.c ${library})
+  # Without a file format, the library does not open the file.
+  if(NOT libbacktrace_platform STREQUAL "unknown")
+    libbacktrace_add_unit_test(libbacktrace/state.test.c ${library}
+      SOURCES ${libbacktrace_object_file_sources})
+  endif()
 endforeach()
 
-# Each object file format compiles and reports an error, not a crash, for a
-# file in another format, on every platform.
+# DWARF units and object files in memory. In the variants "alloc", they are also
+# damaged, and allocations fail on request.
+libbacktrace_add_unit_test(libbacktrace/dwarf_forms.test.c SOURCES ${libbacktrace_object_file_sources})
+libbacktrace_add_unit_test(libbacktrace/dwarf_forms.test.c VARIANT alloc
+  LIBRARY libbacktrace_instrumented_alloc
+  DEFINITIONS LIBBACKTRACE_TEST_FAILING_ALLOC
+  SOURCES ${libbacktrace_object_file_sources})
+
+# The reader of each object file format, on every platform: the test program,
+# which most of them cannot read, and the files that the test of the reader
+# writes.
+if(HAVE_DL_ITERATE_PHDR)
+  # Without the test program and its shared libraries.
+  set(libbacktrace_no_modules dl_iterate_phdr=libbacktrace_test_no_modules)
+else()
+  set(libbacktrace_no_modules)
+endif()
+set(libbacktrace_crafted_build_id_dir ${PROJECT_BINARY_DIR}/crafted-build-id)
 foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
   string(REGEX MATCH "^[a-z]+" base ${format})
   string(REGEX MATCH "[0-9]+$" size ${format})
@@ -47,6 +75,37 @@ foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
   endif()
   libbacktrace_add_unit_test(libbacktrace/format.test.c VARIANT ${format}
     LIBRARY libbacktrace_format_${format})
+
+  foreach(alloc IN ITEMS "" alloc)
+    set(variant ${size})
+    set(definitions)
+    if(size)
+      list(APPEND definitions BACKTRACE_${macro}_SIZE=${size})
+    endif()
+    if(alloc)
+      list(APPEND variant alloc)
+      list(APPEND definitions LIBBACKTRACE_TEST_FAILING_ALLOC)
+      set(allocator libbacktrace/read.c libbacktrace/testing/instrumented_alloc.c)
+    else()
+      set(allocator ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})
+    endif()
+    list(JOIN variant "-" variant)
+    set(library crafted_${format}${alloc})
+    libbacktrace_add_variant(${library} ${libbacktrace_unwind_sources}
+      libbacktrace/${base}/${base}.c ${allocator})
+    if(size)
+      target_compile_definitions(libbacktrace_${library} PRIVATE BACKTRACE_${macro}_SIZE=${size})
+    endif()
+    if(base STREQUAL "elf")
+      target_compile_definitions(libbacktrace_${library} PRIVATE ${libbacktrace_no_modules}
+        SYSTEM_BUILD_ID_DIR="${libbacktrace_crafted_build_id_dir}/")
+      list(APPEND definitions LIBBACKTRACE_TEST_BUILD_ID_DIR="${libbacktrace_crafted_build_id_dir}")
+    endif()
+    libbacktrace_add_unit_test(libbacktrace/${base}/${base}.test.c VARIANT ${variant}
+      LIBRARY libbacktrace_${library}
+      DEFINITIONS ${definitions}
+      SOURCES ${libbacktrace_object_file_sources})
+  endforeach()
 endforeach()
 
 # --- Platform configuration ---------------------------------------------------------
@@ -136,6 +195,7 @@ foreach(variant IN ITEMS "" alloc)
   endif()
 endforeach()
 libbacktrace_add_unit_test(libbacktrace/moredata.test.c OPTIONS -O)
+libbacktrace_add_unit_test(libbacktrace/print.test.c SOURCES ${libbacktrace_object_file_sources})
 libbacktrace_add_unit_test(libbacktrace/symtab.test.c OPTIONS -O)
 
 libbacktrace_add_unit_test(libbacktrace/alloc.test.c LIBRARY libbacktrace_instrumented_alloc NO_TEST)

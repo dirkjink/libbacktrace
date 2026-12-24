@@ -13,6 +13,12 @@
 #include <string.h>
 #include <sys/types.h>
 
+// An error callback for callers that pass NULL.
+
+void backtrace_ignore_error(void *data ATTRIBUTE_UNUSED,
+                            const char *msg ATTRIBUTE_UNUSED,
+                            int errnum ATTRIBUTE_UNUSED) {}
+
 // Create the backtrace state.  This will then be passed to all the
 // other routines.
 
@@ -23,6 +29,10 @@ struct backtrace_state *backtrace_create_state(
   int moredata;
   struct backtrace_state init_state;
   struct backtrace_state *state;
+
+  if (error_callback == NULL) {
+    error_callback = backtrace_ignore_error;
+  }
 
   threaded = (flags & 1) != 0;
   moredata = (flags & 2) != 0;

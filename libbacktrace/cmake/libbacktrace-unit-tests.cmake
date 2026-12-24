@@ -22,6 +22,9 @@ libbacktrace_add_variant(alloc ${libbacktrace_unwind_sources} ${libbacktrace_pla
 # Allocations that fail on request.
 libbacktrace_add_variant(instrumented_alloc ${libbacktrace_unwind_sources} ${libbacktrace_platform_source}
   libbacktrace/read.c libbacktrace/testing/instrumented_alloc.c)
+# No unwinder: every backtrace reports an error.
+libbacktrace_add_variant(nounwind libbacktrace/nounwind.c ${libbacktrace_platform_source}
+  ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})
 
 # --- Every platform ---------------------------------------------------------------------
 # DWARF units and object files that tests build in memory.
@@ -45,6 +48,9 @@ foreach(variant IN ITEMS "" alloc)
       SOURCES ${libbacktrace_object_file_sources})
   endif()
 endforeach()
+libbacktrace_add_unit_test(libbacktrace/error_callback.test.c)
+libbacktrace_add_unit_test(libbacktrace/error_callback.test.c VARIANT nounwind
+  LIBRARY libbacktrace_nounwind)
 
 # DWARF units and object files in memory. In the variants "alloc", they are also
 # damaged, and allocations fail on request.

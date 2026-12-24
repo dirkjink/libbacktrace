@@ -7,6 +7,7 @@
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
 
 #include <unwind.h>
 
@@ -68,6 +69,10 @@ int __attribute__((noinline)) backtrace_simple(
     struct backtrace_state *state, int skip, backtrace_simple_callback callback,
     backtrace_error_callback error_callback, void *data) {
   struct backtrace_simple_data bdata;
+
+  if (error_callback == NULL) {
+    error_callback = backtrace_ignore_error;
+  }
 
   bdata.skip = skip + 1;
   bdata.state = state;

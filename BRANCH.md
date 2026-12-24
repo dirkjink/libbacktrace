@@ -193,11 +193,26 @@ As of 2026-12-24, no upstream issue or PR describes the following bugs or their 
   program can still crash when it loads another DLL after unloading that one. libbacktrace has no function to undo the
   registration. Pass the file name of the DLL to avoid this.
 
+#### Missing function names if only another module has debug info
+
+- **Commit:** `f8b14d4accebdd202861b2db5fa6be4157cb1068`
+- **Affected:** `backtrace_full` and `backtrace_pcinfo` (`dwarf.c`), in a program without debug info that uses a shared
+  library with debug info, such as the C library. `backtrace_print` is not affected: it looks up the symbol itself.
+- **Symptom:** the callback gets no function name for the code of the program, although the symbol table has it.
+- **Cause:** libbacktrace used the symbol table only if no module at all had debug info. As soon as one had some, it
+  searched only the debug info.
+- **Fix:** if there is no debug info for an address, look for a symbol.
+- **Evidence:** a new test in `unittest.c`, which fails without the fix. `strippedtest_stripped` now also passes with
+  AddressSanitizer. It failed there because it is then linked dynamically; normally it is linked statically.
+
 ### Changes in behavior
 
-Two fixes change results that callers can see:
+Three fixes change results that callers can see:
 
 - **#72/#91:** file names that were reported relative to the compilation directory are now absolute. They stay relative
   if the compilation directory itself is relative, for example because of `-ffile-prefix-map`.
 - **#60:** the `skip` argument of `backtrace_full` and `backtrace_print` now counts inlined functions as separate frames.
   Callers that adjusted `skip` to work around the old behavior must undo that. `backtrace_simple` is unchanged.
+- **Function names from the symbol table** (`f8b14d4`): the callback of `backtrace_full` and `backtrace_pcinfo` can now
+  get a function name without a file name and line number where it got no name before. `backtrace_print` now also prints
+  the offset from the symbol (`main+0x56`) if no module has debug info; before, it printed only the name.

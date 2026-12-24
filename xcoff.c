@@ -1015,7 +1015,8 @@ xcoff_initialize_fileline (struct backtrace_state *state,
 	    aux = (const b_xcoff_auxent *) (asym + 1);
 	    lnnoptr = aux->x_fcn.x_lnnoptr;
 	    if (lnnoptr < lnnoptr0
-		|| lnnoptr + LINESZ > lnnoptr0 + linenos_size)
+		|| linenos_size < LINESZ
+		|| lnnoptr - lnnoptr0 > linenos_size - LINESZ)
 	      break;
 	    /* x_fsize will be 0 if there is no debug information.  */
 	    fsize = aux->x_fcn.x_fsize;

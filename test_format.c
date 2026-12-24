@@ -960,6 +960,10 @@ test_files (void)
 		 "(null)");
   expect_line ("line with a section number out of range", &file, TEXT + 0x1c,
 	       "(null)", 0);
+
+  xcoff_file (&file);
+  set (&file, SYMBOLS + 3 * 36 + X_LNNOPTR, ~(uint64_t) 0, WORD);
+  expect_line ("line pointer out of range", &file, TEXT + 0x1c, "(null)", 0);
 }
 
 #endif /* defined (TEST_XCOFF) */

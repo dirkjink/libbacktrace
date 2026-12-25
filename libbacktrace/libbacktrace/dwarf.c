@@ -4524,19 +4524,22 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
     // This implies that the start of the compilation unit has no
     // line number information.
 
-    if (entry->u->abs_filename == NULL) {
-      const char *filename;
-
-      filename = entry->u->filename;
+    if (!state->threaded) {
+      filename = u->abs_filename;
+    } else {
+      filename = backtrace_atomic_load_pointer(&u->abs_filename);
+    }
+    if (filename == NULL) {
+      filename = u->filename;
       if (filename != NULL && !IS_ABSOLUTE_PATH(filename) &&
-          entry->u->comp_dir != NULL) {
+          u->comp_dir != NULL) {
         size_t filename_len;
         const char *dir;
         size_t dir_len;
         char *s;
 
         filename_len = strlen(filename);
-        dir = entry->u->comp_dir;
+        dir = u->comp_dir;
         dir_len = strlen(dir);
         s = (char *)backtrace_alloc(state, dir_len + filename_len + 2,
                                     error_callback, data);
@@ -4550,11 +4553,15 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
         memcpy(s + dir_len + 1, filename, filename_len + 1);
         filename = s;
       }
-      entry->u->abs_filename = filename;
+      // If another thread does the same, we leak one of the two names.
+      if (!state->threaded) {
+        u->abs_filename = filename;
+      } else {
+        backtrace_atomic_store_pointer(&u->abs_filename, filename);
+      }
     }
 
-    return call_callback(state, callback, data, pc, entry->u->abs_filename, 0,
-                         NULL, 0, 0);
+    return call_callback(state, callback, data, pc, filename, 0, NULL, 0, 0);
   }
 
   // Search for function name within this unit.

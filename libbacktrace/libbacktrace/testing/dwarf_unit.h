@@ -98,6 +98,9 @@ struct unit_options {
   // another file: FORM_GNU_STRP_ALT, FORM_STRP_SUP, FORM_GNU_REF_ALT.
   struct dwarf_unit_sections *alternate;
   uint64_t alternate_inner;
+  // The line table begins with the lines of a function of this size that the
+  // linker discarded, at address 0.
+  unsigned discarded_size;
 };
 
 struct dwarf_unit_sections {

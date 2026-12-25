@@ -1581,6 +1581,13 @@ static int starts_at_discarded_section(uintptr_t low, uintptr_t zero) {
   return (uintptr_t)(low - zero + 2) <= 3;
 }
 
+// The same for an address of SIZE bytes as it is in the file.
+
+static int is_discarded_address(uint64_t address, int size) {
+  return address <= 1 || is_highest_address(address, size) ||
+         is_highest_address(address + 1, size);
+}
+
 // It is possible for the unit_addrs list to contain overlaps, as in
 //
 //     10: low == 10, high == 20, unit 1
@@ -3335,9 +3342,17 @@ static int read_line_program(struct backtrace_state *state,
   const char *filename;
   int lineno;
   unsigned int disc;
+  int have_address;
+  int discarded;
 
   address = 0;
   op_index = 0;
+  // Whether the current sequence has set its address, and whether it belongs
+  // to a section that the linker discarded.  The lines of such a sequence
+  // would mix with those of the code at the start of a position-independent
+  // file.
+  have_address = 0;
+  discarded = 0;
   if (hdr->filenames_count > 1) {
     reset_filename = hdr->filenames[1];
   } else {
@@ -3361,8 +3376,10 @@ static int read_line_program(struct backtrace_state *state,
       op_index = (unsigned int)((op_index + advance) % hdr->max_ops_per_insn);
       lineno =
           add_to_lineno(lineno, hdr->line_base + (int)(op % hdr->line_range));
-      add_line(state, ddata, address, filename, lineno, (int)disc,
-               line_buf->error_callback, line_buf->data, vec);
+      if (!discarded) {
+        add_line(state, ddata, address, filename, lineno, (int)disc,
+                 line_buf->error_callback, line_buf->data, vec);
+      }
       disc = 0;
     } else if (op == DW_LNS_extended_op) {
       uint64_t len;
@@ -3378,9 +3395,15 @@ static int read_line_program(struct backtrace_state *state,
           filename = reset_filename;
           lineno = 1;
           disc = 0;
+          have_address = 0;
+          discarded = 0;
           break;
         case DW_LNE_set_address:
           address = read_address(line_buf, hdr->addrsize);
+          if (!have_address) {
+            have_address = 1;
+            discarded = is_discarded_address(address, hdr->addrsize);
+          }
           break;
         case DW_LNE_define_file: {
           const char *f;
@@ -3445,8 +3468,10 @@ static int read_line_program(struct backtrace_state *state,
     } else {
       switch (op) {
         case DW_LNS_copy:
-          add_line(state, ddata, address, filename, lineno, (int)disc,
-                   line_buf->error_callback, line_buf->data, vec);
+          if (!discarded) {
+            add_line(state, ddata, address, filename, lineno, (int)disc,
+                     line_buf->error_callback, line_buf->data, vec);
+          }
           disc = 0;
           break;
         case DW_LNS_advance_pc: {

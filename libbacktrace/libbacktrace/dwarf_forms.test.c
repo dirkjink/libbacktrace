@@ -220,6 +220,18 @@ static void test_type_unit(void) {
   check_inlined_line("reference behind a type unit", &result);
 }
 
+static void test_discarded_function(void) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options = plain_unit(4, START);
+  struct lookup result;
+
+  memset(&sections, 0, sizeof sections);
+  options.discarded_size = START + 2;
+  (void)add_unit(&sections, &options);
+  result = look_up(&sections, NULL, 0, START + 4);
+  check_plain_line("lines of a discarded function", &result);
+}
+
 static int on_moredata_frame(void *data, uintptr_t pc, const char *filename,
                              int line, const char *function) {
   const struct backtrace_moredata *more = data;
@@ -404,6 +416,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   test_alternate_file();
   test_nested_units();
   test_type_unit();
+  test_discarded_function();
   test_flags();
   test_damage();
 

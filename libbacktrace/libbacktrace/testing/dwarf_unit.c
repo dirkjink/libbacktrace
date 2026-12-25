@@ -430,6 +430,21 @@ static void put_row(struct object_file *line, unsigned file, unsigned advance,
   object_file_put(line, 1, 1);  // DW_LNS_copy
 }
 
+static void put_set_address(struct builder *b, uint64_t address) {
+  struct object_file *line = section(b, DEBUG_LINE);
+
+  object_file_put(line, 0, 1);
+  put_uleb(line, b->options->address_size + 1);
+  object_file_put(line, 2, 1);  // DW_LNE_set_address
+  object_file_put(line, address, b->options->address_size);
+}
+
+static void put_end_sequence(struct object_file *line) {
+  object_file_put(line, 0, 1);
+  object_file_put(line, 1, 1);
+  object_file_put(line, 1, 1);  // DW_LNE_end_sequence
+}
+
 static void put_line_table(struct builder *b) {
   static const unsigned char lengths[] = {0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1};
   const struct unit_options *options = b->options;
@@ -459,11 +474,13 @@ static void put_line_table(struct builder *b) {
   put_line_paths(b);
   end_length(b, line, header);
 
-  object_file_put(line, 0, 1);
-  put_uleb(line, options->address_size + 1);
-  object_file_put(line, 2, 1);  // DW_LNE_set_address
-  object_file_put(line, options->start + options->first_line,
-                  options->address_size);
+  if (options->discarded_size != 0) {
+    put_set_address(b, 0);
+    put_row(line, 2, 0, 1);
+    put_row(line, 2, options->discarded_size, 1);
+    put_end_sequence(line);
+  }
+  put_set_address(b, options->start + options->first_line);
   if (options->with_unused) {
     put_unused_opcodes(line);
   }
@@ -472,9 +489,7 @@ static void put_line_table(struct builder *b) {
   put_row(line, 1, 0x10, 8);   // line 13
   object_file_put(line, 2, 1);
   put_uleb(line, options->size - 0x30 - options->first_line);
-  object_file_put(line, 0, 1);
-  object_file_put(line, 1, 1);
-  object_file_put(line, 1, 1);  // DW_LNE_end_sequence
+  put_end_sequence(line);
   end_length(b, line, start);
 }
 

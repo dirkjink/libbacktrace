@@ -395,8 +395,13 @@ static int check_symbols(struct backtrace_state *state, enum contents contents,
     if (!is_code(symbol) || !is_known(symbol->name)) {
       continue;
     }
-    if (i + 1 < symbols_count && symbols[i + 1].address < end) {
-      end = symbols[i + 1].address;
+    // The next symbol can be another one for the same address, such as ".text"
+    // in a Windows program of GCC; the locale decides which one nm puts first.
+    for (int j = i + 1; j < symbols_count; ++j) {
+      if (symbols[j].address > symbol->address) {
+        end = symbols[j].address < end ? symbols[j].address : end;
+        break;
+      }
     }
     ++functions_checked;
     passed &= contents == CONTENTS_LINES

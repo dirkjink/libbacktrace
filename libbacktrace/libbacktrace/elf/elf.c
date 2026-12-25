@@ -1075,6 +1075,13 @@ done:
 
 static void elf_uncompress_failed(void) {}
 
+// Read a little-endian 32-bit value at P, which need not be aligned.
+
+static inline uint32_t elf_read_le32(const unsigned char *p) {
+  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+         ((uint32_t)p[3] << 24);
+}
+
 // *PVAL is the current value being read from the stream, and *PBITS
 // is the number of valid bits.  Ensure that *PVAL holds at least 15
 // bits by reading additional bits from *PPIN, up to PINEND, as
@@ -1123,8 +1130,7 @@ static int elf_fetch_bits(const unsigned char **ppin,
   next = __builtin_bswap32(next);
 #  endif
 #else
-  next = ((uint32_t)pin[0] | ((uint32_t)pin[1] << 8) |
-          ((uint32_t)pin[2] << 16) | ((uint32_t)pin[3] << 24));
+  next = elf_read_le32(pin);
 #endif
 
   val |= (uint64_t)next << bits;
@@ -1191,8 +1197,7 @@ static int elf_fetch_bits_backward(const unsigned char **ppin,
   next = __builtin_bswap32(next);
 #  endif
 #else
-  next = ((uint32_t)pin[0] | ((uint32_t)pin[1] << 8) |
-          ((uint32_t)pin[2] << 16) | ((uint32_t)pin[3] << 24));
+  next = elf_read_le32(pin);
 #endif
 
   val <<= 32;
@@ -5405,10 +5410,7 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
   // Block header CRC.
   computed_crc =
       elf_crc32(0, compressed + block_header_offset, block_header_size - 4);
-  stream_crc =
-      ((uint32_t)compressed[off] | ((uint32_t)compressed[off + 1] << 8) |
-       ((uint32_t)compressed[off + 2] << 16) |
-       ((uint32_t)compressed[off + 3] << 24));
+  stream_crc = elf_read_le32(compressed + off);
   if (unlikely(computed_crc != stream_crc)) {
     elf_uncompress_failed();
     return 0;
@@ -5851,10 +5853,7 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
         return 0;
       }
       computed_crc = elf_crc32(0, uncompressed, uncompressed_offset);
-      stream_crc =
-          ((uint32_t)compressed[off] | ((uint32_t)compressed[off + 1] << 8) |
-           ((uint32_t)compressed[off + 2] << 16) |
-           ((uint32_t)compressed[off + 3] << 24));
+      stream_crc = elf_read_le32(compressed + off);
       if (computed_crc != stream_crc) {
         elf_uncompress_failed();
         return 0;
@@ -5951,9 +5950,7 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
 
   // Next comes a CRC of the stream flags.
   computed_crc = elf_crc32(0, compressed + 6, 2);
-  stream_crc =
-      ((uint32_t)compressed[8] | ((uint32_t)compressed[9] << 8) |
-       ((uint32_t)compressed[10] << 16) | ((uint32_t)compressed[11] << 24));
+  stream_crc = elf_read_le32(compressed + 8);
   if (unlikely(computed_crc != stream_crc)) {
     elf_uncompress_failed();
     return 0;
@@ -5982,19 +5979,13 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
 
   // Before that is the size of the index field, which precedes the
   // footer.
-  index_size =
-      ((size_t)compressed[offset - 4] | ((size_t)compressed[offset - 3] << 8) |
-       ((size_t)compressed[offset - 2] << 16) |
-       ((size_t)compressed[offset - 1] << 24));
+  index_size = elf_read_le32(compressed + offset - 4);
   index_size = (index_size + 1) * 4;
   offset -= 4;
 
   // Before that is a footer CRC.
   computed_crc = elf_crc32(0, compressed + offset, 6);
-  stream_crc = ((uint32_t)compressed[offset - 4] |
-                ((uint32_t)compressed[offset - 3] << 8) |
-                ((uint32_t)compressed[offset - 2] << 16) |
-                ((uint32_t)compressed[offset - 1] << 24));
+  stream_crc = elf_read_le32(compressed + offset - 4);
   if (unlikely(computed_crc != stream_crc)) {
     elf_uncompress_failed();
     return 0;
@@ -6051,10 +6042,7 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
     return 0;
   }
   computed_crc = elf_crc32(0, compressed + index_offset, offset - index_offset);
-  stream_crc =
-      ((uint32_t)compressed[offset] | ((uint32_t)compressed[offset + 1] << 8) |
-       ((uint32_t)compressed[offset + 2] << 16) |
-       ((uint32_t)compressed[offset + 3] << 24));
+  stream_crc = elf_read_le32(compressed + offset);
   if (unlikely(computed_crc != stream_crc)) {
     elf_uncompress_failed();
     return 0;

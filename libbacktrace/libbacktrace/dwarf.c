@@ -3409,6 +3409,18 @@ static int read_defined_file(struct backtrace_state *state,
   return 1;
 }
 
+// Advance *ADDRESS and *OP_INDEX by ADVANCE operations.  Only a whole
+// instruction changes the address.
+
+static void advance_address(const struct line_header *hdr, uint64_t advance,
+                            uint64_t *address, unsigned int *op_index) {
+  uint64_t operations;
+
+  operations = *op_index + advance;
+  *address += hdr->min_insn_len * (operations / hdr->max_ops_per_insn);
+  *op_index = (unsigned int)(operations % hdr->max_ops_per_insn);
+}
+
 // Read the line program, adding line mappings to VEC.  Return 1 on
 // success, 0 on failure.
 
@@ -3445,9 +3457,7 @@ static int read_line_program(struct backtrace_state *state,
       // Special opcode.
       op -= hdr->opcode_base;
       advance = op / hdr->line_range;
-      address +=
-          (hdr->min_insn_len * (op_index + advance) / hdr->max_ops_per_insn);
-      op_index = (unsigned int)((op_index + advance) % hdr->max_ops_per_insn);
+      advance_address(hdr, advance, &address, &op_index);
       lineno =
           add_to_lineno(lineno, hdr->line_base + (int)(op % hdr->line_range));
       if (!discarded &&
@@ -3508,10 +3518,7 @@ static int read_line_program(struct backtrace_state *state,
           uint64_t advance;
 
           advance = read_uleb128(line_buf);
-          address += (hdr->min_insn_len * (op_index + advance) /
-                      hdr->max_ops_per_insn);
-          op_index =
-              (unsigned int)((op_index + advance) % hdr->max_ops_per_insn);
+          advance_address(hdr, advance, &address, &op_index);
         } break;
         case DW_LNS_advance_line:
           lineno = add_to_lineno(lineno, read_sleb128(line_buf));
@@ -3541,10 +3548,7 @@ static int read_line_program(struct backtrace_state *state,
 
           op = 255 - hdr->opcode_base;
           advance = op / hdr->line_range;
-          address += (hdr->min_insn_len * (op_index + advance) /
-                      hdr->max_ops_per_insn);
-          op_index =
-              (unsigned int)((op_index + advance) % hdr->max_ops_per_insn);
+          advance_address(hdr, advance, &address, &op_index);
         } break;
         case DW_LNS_fixed_advance_pc:
           address += read_uint16(line_buf);

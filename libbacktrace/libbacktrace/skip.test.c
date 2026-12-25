@@ -83,14 +83,28 @@ static __attribute__((noinline)) void collect(
   }
 }
 
-static void check_simple_skip(struct backtrace_state *flags_state, int flags) {
-  static struct addresses stacks[4];
-  struct lookup result;
-
+// Collect the stack with 0 to 3 frames to skip, DEPTH calls further down. The
+// stack below main() is not equally deep on every system.
+static __attribute__((noinline)) void collect_all(
+    struct backtrace_state *flags_state, struct addresses *stacks,
+    volatile int depth) {
+  if (depth > 0) {
+    collect_all(flags_state, stacks, depth - 1);
+    // As above.
+    depth = 0;
+    return;
+  }
   // With volatile, the loop keeps a single call of collect().
   for (volatile int skip = 0; skip < 4; ++skip) {
     collect(flags_state, skip, &stacks[skip]);
   }
+}
+
+static void check_simple_skip(struct backtrace_state *flags_state, int flags) {
+  static struct addresses stacks[4];
+  struct lookup result;
+
+  collect_all(flags_state, stacks, 3);
   check_that("the stack has a few frames", stacks[0].count > 3);
   memset(&result, 0, sizeof result);
   (void)backtrace_pcinfo(flags_state, stacks[0].pcs[0],

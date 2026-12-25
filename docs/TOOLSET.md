@@ -1,0 +1,115 @@
+# Toolset
+
+The versions of the toolchain and the platforms that this project supports. It
+follows the [toolset of the template](https://dirkjink.github.io/cmake-canonical/spec/toolset/),
+which has the rules (TOOL-1 to TOOL-7). The tables here hold the versions of
+this project.
+
+A version counts as supported only if it was run
+([TOOL-1](https://dirkjink.github.io/cmake-canonical/spec/toolset/#tool-1)). The
+*Tested* columns list exactly the versions that were run, in December 2026: in
+CI, or locally on Ubuntu 24.04 where a table says so. "Or newer" means that
+nothing is known to speak against a newer version. A *Lower bound shown by*
+entry is the test result, or the documented fact, that sets the lower bound.
+
+## Platforms {#platforms}
+
+[TOOL-2](https://dirkjink.github.io/cmake-canonical/spec/toolset/#tool-2). Linux is
+the preferred platform; [decision 0001](decisions/0001-adopt-cmake-canonical.md)
+adds the others.
+
+| Platform | Architecture | Tested | Object format | Notes |
+| --- | --- | --- | --- | --- |
+| Ubuntu 24.04 LTS (glibc 2.39) | x86-64, i386, arm64 | 24.04.5 | ELF | The reference platform. x86-64 also with `-O0`, link time optimization and the sanitizers |
+| Alpine (musl) | x86-64 | 3.23.8, musl 1.2.5 | ELF | Without the tests that need dwz, which Alpine 3.23 has no package of |
+| Windows, MSYS2 UCRT64 | x86-64 | Windows Server 2025 (10.0.26100) | PE/COFF | Debug files found by `.gnu_debuglink` are not supported |
+| Windows, MSYS2 CLANGARM64 | arm64 | Windows 11 (10.0.26200) | PE/COFF | As above |
+| macOS | arm64 | 15.8.3 (not all tests passed) | Mach-O | Not proven yet: in the last run, for commit `c545d3d`, 50 of 52 tests passed. The correction in `816d0b5` has not run, because GitHub had no free runner |
+
+Not tested: AIX (XCOFF), the BSDs, targets with FDPIC, and big-endian hosts. The
+code supports them, and the tests read small XCOFF and big-endian files on
+Linux, but no program was run there.
+
+## Build tools {#build-tools}
+
+[TOOL-3](https://dirkjink.github.io/cmake-canonical/spec/toolset/#tool-3),
+[TOOL-4](https://dirkjink.github.io/cmake-canonical/spec/toolset/#tool-4).
+
+| Tool | Supported | Tested | Lower bound shown by |
+| --- | --- | --- | --- |
+| CMake | 3.28 or newer (policies up to 4.4) | 3.28.3 (local), 3.31.6, 4.1.3, 4.5.1 | `cmake_minimum_required(VERSION 3.28...4.4)` |
+| CMake for the `tidy` preset | 3.30 or newer | 3.28.3 (local, fails), 3.30.0 (local), 3.31.6, 4.5.1 (local) | Before 3.30, `GenerateExportHeader` writes `#if 0` without `NOLINT`, which clang-tidy reports |
+| CMake presets schema | 6 | 6 | Workflow presets (`cmake --workflow`) |
+| Ninja | 1.11 or newer | 1.11.1 (local), 1.13.2; samurai 1.2 on Alpine | Not determined; 1.11 is the bound of the template |
+| Make | – | the one of macOS 15 | Only the macOS job uses it; the presets need Ninja |
+| vcpkg | the tested version only | tool 2026-11-30, registry commit `0e54c56` | Not determined. Only the presets use it; the library has no dependencies |
+| Git | 2.43 or newer | 2.43.0 (local), 2.56.1 | Not determined below |
+
+## Compilers {#compilers}
+
+[TOOL-5](https://dirkjink.github.io/cmake-canonical/spec/toolset/#tool-5). The code
+is C17 without compiler extensions, but uses built-in functions and
+attributes of GCC and Clang.
+
+| Compiler | Supported | Tested | Notes |
+| --- | --- | --- | --- |
+| GCC | 13 to 16 | 13.3.0, 14.2.0, 15.2.0 (Alpine), 16.2.0 (UCRT64) | 13 is the compiler of the reference jobs |
+| Clang | 18, 20, 23 | 18.1.3, 20.1.2, 23.1.7 (CLANGARM64) | The versions between them were not run |
+| Apple Clang | 17, see [macOS](#platforms) | 17.0.0 | Xcode 16.4 |
+| MSVC | not supported | – | `private/platform_config.h` stops the build with an error |
+
+Older compilers may work, since the code needs nothing newer than C17, but none
+was tested.
+
+## Code quality tools {#code-quality-tools}
+
+[TOOL-6](https://dirkjink.github.io/cmake-canonical/spec/toolset/#tool-6). The
+template was tested with more versions of these tools; here only the ones that
+CI uses were run.
+
+| Tool | Supported | Tested | Notes |
+| --- | --- | --- | --- |
+| clang-format | 20 | 20.1.2 | |
+| clang-tidy | 20 | 20.1.2 | Another version can report other findings |
+| codespell | the pinned version | 2.4.3 | `.github/requirements.txt` |
+| reuse | the pinned version | 6.3.0 | `.github/requirements.txt` |
+| libFuzzer (preset `fuzz`) | Clang 20 | 20.1.2 (local) | Ubuntu: `libclang-rt-20-dev`. Each target ran for 30 seconds; the nightly workflow has not run yet |
+| AddressSanitizer, UndefinedBehaviorSanitizer (preset `asan`) | GCC 13 | 13.3.0 | |
+| ThreadSanitizer | GCC 13 | 13.3.0 | Only the test with threads |
+
+## Tools of the unit tests {#test-tools}
+
+Without one of these, the tests that need it are left out, and the
+configuration names it. With `LIBBACKTRACE_REQUIRE_ALL_TESTS=ON`, a missing one
+is an error. The library itself needs none of them.
+
+| Tool | For | Tested |
+| --- | --- | --- |
+| `sh` | scripts that process a test program | the one of each platform |
+| `objcopy`, `readelf`, `nm` (GNU Binutils) | separate, stripped and compressed debug information | 2.42, 2.45.1 (Alpine), 2.47 (UCRT64); LLVM 23.1.7 (CLANGARM64) |
+| `xz` | `.gnu_debugdata` | 5.4.5 (local) |
+| `dwz` | `.gnu_debugaltlink` | 0.15 |
+| `dsymutil` | `.dSYM` directories on macOS | Xcode 16.4 |
+
+The development files of zlib, zstd and liblzma are optional too: the tests of
+the decompressors compare with these libraries where they are found.
+
+## Documentation tools {#documentation-tools}
+
+[TOOL-7](https://dirkjink.github.io/cmake-canonical/spec/toolset/#tool-7). The Python
+tools are pinned by hash in `.github/docs-requirements.txt` and
+`.github/mkdocs-requirements.txt`.
+
+| Tool | Supported | Tested | Notes |
+| --- | --- | --- | --- |
+| Doxygen | 1.9.8 or newer | 1.9.8 | `libbacktrace/cmake/libbacktrace-api-docs.cmake` asks for it |
+| gcovr | the pinned version | 8.9 | |
+| Zensical | the pinned version | 0.1.7 | Builds and publishes the site |
+| MkDocs Material | the pinned version | 9.8.3 | Builds the same `mkdocs.yml` as a check only |
+
+## Changing a version {#changing}
+
+Change a table only together with a run that proves the entry: the matrix in
+`.github/workflows/build.yml` for a compiler or platform, a local run of the
+preset otherwise. Dependabot updates the Python tools; the pull request that
+does so also changes the version here.

@@ -305,6 +305,14 @@ if(LIBBACKTRACE_HAVE_LTO)
   libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT lto OPTIONS -O -flto LINK_OPTIONS -flto)
 endif()
 
+# 64-bit DWARF: with GCC, the line tables come from the assembler, which writes
+# them in the 32-bit format.
+check_c_compiler_flag(-gdwarf64 LIBBACKTRACE_HAVE_DWARF64)
+if(LIBBACKTRACE_HAVE_DWARF5 AND LIBBACKTRACE_HAVE_DWARF64)
+  libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT dwarf64
+    OPTIONS -gdwarf-5 -gdwarf64)
+endif()
+
 # Compressed debug sections.
 foreach(format IN ITEMS zlib-gnu zlib-gabi zstd)
   string(MAKE_C_IDENTIFIER LIBBACKTRACE_LINKER_COMPRESSES_${format} supported)

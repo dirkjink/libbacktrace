@@ -163,7 +163,7 @@ static int test3(int version, const char *comp_dir, const char *want_r,
   struct section info;
   struct section line;
   struct dwarf_sections sections;
-  struct libbacktrace_base_address base_address;
+  struct backtrace_base_address base_address;
   struct backtrace_state *dwarf_state;
   fileline fileline_fn;
   char got_r[64];
@@ -311,7 +311,7 @@ static int symname_callback_moredata(void *vdata, uintptr_t pc,
 static int test4(const char *name, int moredata, syminfo syminfo_fn,
                  uintptr_t pc, const char *want) {
   struct dwarf_sections sections;
-  struct libbacktrace_base_address base_address;
+  struct backtrace_base_address base_address;
   struct backtrace_state *dwarf_state;
   fileline fileline_fn;
   char got[64];

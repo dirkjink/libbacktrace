@@ -201,6 +201,32 @@ jobs:
           cmake --build build/libbacktrace
           $WRAPPER ctest --test-dir build/libbacktrace --output-on-failure --no-tests=error -j4 -R "$TESTS"
 
+  # musl instead of glibc: it lists the program with a name, unlike glibc. In a
+  # container that is started here, because the checkout and the other steps
+  # need tools that Alpine does not have. Alpine has no package of dwz, so
+  # the tests that need it are left out. Dependabot does not update the image.
+  musl:
+    name: Linux (x86-64 musl)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      IMAGE: alpine:3.23.8@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure, build and test
+        run: |
+          docker run --rm --volume "$PWD/libbacktrace:/src:ro" "$IMAGE" sh -e -c '
+            apk add --no-cache build-base cmake samurai xz xz-dev zlib-dev zstd-dev
+            cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+            cmake --build /build
+            ctest --test-dir /build --output-on-failure --no-tests=error -j4'
+
   # GitHub often has no free macOS runner and cancels the job after a while.
   # That does not make "Build" fail, see there.
   macos:
@@ -713,6 +739,7 @@ jobs:
       - layout
       - linux
       - variants
+      - musl
       - macos
       - windows
       - presets

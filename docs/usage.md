@@ -103,6 +103,7 @@ numbers does that, so it is slower than the later ones.
 
 Where debug information is missing, the first two and `backtrace_pcinfo()`
 fall back to the symbol table: you get the function name, but no file or line.
+The same goes for a function that incomplete debug information leaves out.
 
 ## Format the frames yourself
 
@@ -420,13 +421,28 @@ the symbol table, so function names still appear.
 On macOS, the library reads the debug information from the `.dSYM` directory
 beside the program, which `dsymutil app` creates.
 
+## Programs that unload modules
+
+The library keeps what it has read about a shared library or DLL, also after
+the program has unloaded it. Two limits follow:
+
+- **A module at the address of an unloaded one** can get the names of the old
+  one.
+- **On Windows, a state with the flag THREADED** reads every DLL that is
+  loaded. Loading and unloading DLLs again and again therefore takes more
+  memory each time.
+
+On macOS, let no other thread unload a module during the first call that needs
+symbols or line numbers. The system gives the name and the address of a module
+in separate calls, so one module could get the address of another.
+
 ## Troubleshooting
 
 | Symptom | Cause and remedy |
 | --- | --- |
 | Function names, but `???:0` or `:0` for the position | The code was compiled without `-g`. |
 | Only `???` for your own functions | The program was stripped completely. Use `strip -g`, or keep a [debug file](#ship-without-debug-information). |
-| File and line, but `???` for the function | The program was compiled with `-gsplit-dwarf`. The library does not read `.dwo` files; compile without that option. |
+| File and line, but inlined functions can be missing | The program was compiled with `-gsplit-dwarf`. The library does not read `.dwo` files and takes the names from the symbol table; compile without that option. |
 | `???` for a library opened with `dlopen()` | On ELF systems and macOS, the library sees only the modules that were loaded when it first read debug information; on Windows, a state sees later ones only with the flag THREADED. Open plugins before the first backtrace if you can. |
 | Error callback with `errnum` -1 | There is no usable debug information or symbol table. If `errnum` is greater than 0, it is an `errno` value. |
 | Every call reports "failed to read executable information" | The first attempt failed, and the state remembers that. The error of the first call names the cause. |

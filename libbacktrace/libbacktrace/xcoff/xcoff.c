@@ -353,7 +353,7 @@ struct xcoff_fileline_data {
   size_t linenos_size;
   uint64_t lnnoptr0;
   // Loader address.
-  struct libbacktrace_base_address base_address;
+  struct backtrace_base_address base_address;
 };
 
 // Information we gather for the DWARF sections we care about.
@@ -604,12 +604,14 @@ static int xcoff_is_function(const b_xcoff_syment *syms, size_t i, size_t nsyms,
 
 // Initialize the symbol table info for xcoff_syminfo.
 
-static int xcoff_initialize_syminfo(
-    struct backtrace_state *state,
-    struct libbacktrace_base_address base_address, const b_xcoff_syment *syms,
-    size_t nsyms, size_t nscns, const unsigned char *strtab, size_t strtab_size,
-    backtrace_error_callback error_callback, void *data,
-    struct xcoff_syminfo_data *sdata) {
+static int xcoff_initialize_syminfo(struct backtrace_state *state,
+                                    struct backtrace_base_address base_address,
+                                    const b_xcoff_syment *syms, size_t nsyms,
+                                    size_t nscns, const unsigned char *strtab,
+                                    size_t strtab_size,
+                                    backtrace_error_callback error_callback,
+                                    void *data,
+                                    struct xcoff_syminfo_data *sdata) {
   size_t xcoff_symbol_count;
   size_t xcoff_symbol_size;
   struct xcoff_symbol *xcoff_symbols;
@@ -647,7 +649,7 @@ static int xcoff_initialize_syminfo(
           xcoff_keep_name(state, xcoff_symname(asym, strtab, strtab_size, buf),
                           buf, error_callback, data);
       xcoff_symbols[j].address =
-          libbacktrace_add_base(asym->n_value, base_address);
+          backtrace_add_base(asym->n_value, base_address);
       // x_fsize will be 0 if there is no debug information.
       xcoff_symbols[j].size = aux->x_fcn.x_fsize;
       ++j;
@@ -783,8 +785,8 @@ static int xcoff_lookup_pc(
     }
     // PC is exact: the functions that walk the stack subtract 1 from a return
     // address, so that it is inside the call.
-    if (pc < (uintptr_t)libbacktrace_add_base(lineno->l_addr.l_paddr,
-                                              fdata->base_address)) {
+    if (pc < (uintptr_t)backtrace_add_base(lineno->l_addr.l_paddr,
+                                           fdata->base_address)) {
       break;
     }
     match = lnnoptr;
@@ -882,10 +884,9 @@ static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
 // Initialize the function vector info for xcoff_fileline.
 
 static int xcoff_initialize_fileline(
-    struct backtrace_state *state,
-    struct libbacktrace_base_address base_address, const b_xcoff_scnhdr *sects,
-    size_t nscns, const b_xcoff_syment *syms, size_t nsyms,
-    const unsigned char *strtab, size_t strtab_size,
+    struct backtrace_state *state, struct backtrace_base_address base_address,
+    const b_xcoff_scnhdr *sects, size_t nscns, const b_xcoff_syment *syms,
+    size_t nsyms, const unsigned char *strtab, size_t strtab_size,
     const unsigned char *linenos, size_t linenos_size, uint64_t lnnoptr0,
     backtrace_error_callback error_callback, void *data) {
   struct xcoff_fileline_data *fdata;
@@ -1026,7 +1027,7 @@ static int xcoff_initialize_fileline(
             error_callback, data);
         fn->filename = filename;
         fn->sect_base = sects[fsym->n_scnum - 1].s_paddr;
-        fn->pc = libbacktrace_add_base(fsym->n_value, base_address);
+        fn->pc = backtrace_add_base(fsym->n_value, base_address);
         fn->size = fsize;
         fn->lnno = (int)lnno;
         fn->lnnoptr = lnnoptr;
@@ -1100,8 +1101,7 @@ fail:
 // 0 on failure (in both cases descriptor is closed).
 
 static int xcoff_add(struct backtrace_state *state, int descriptor,
-                     off_t offset,
-                     struct libbacktrace_base_address base_address,
+                     off_t offset, struct backtrace_base_address base_address,
                      backtrace_error_callback error_callback, void *data,
                      fileline *fileline_fn, int *found_sym, int exe) {
   struct backtrace_view fhdr_view;
@@ -1297,7 +1297,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     if ((sects[i].s_flags & 0xffff) != STYP_DWARF || sects[i].s_size == 0) {
       continue;
     }
-    if (!libbacktrace_is_file_range(sects[i].s_scnptr, sects[i].s_size)) {
+    if (!backtrace_is_file_range(sects[i].s_scnptr, sects[i].s_size)) {
       error_callback(data, "XCOFF section out of range", 0);
       goto fail;
     }
@@ -1457,7 +1457,7 @@ static int xcoff_parse_decimal(const char *buf, size_t size, off_t *off) {
 // Returns 1 on success, 0 on failure.
 
 static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
-                           struct libbacktrace_base_address base_address,
+                           struct backtrace_base_address base_address,
                            const char *member,
                            backtrace_error_callback error_callback, void *data,
                            fileline *fileline_fn, int *found_sym) {
@@ -1585,7 +1585,7 @@ static void xcoff_add_shared_libs(struct backtrace_state *state,
 
   ldinfo = (const struct ld_info *)buf;
   while ((const char *)ldinfo < (const char *)buf + buflen) {
-    struct libbacktrace_base_address base_address;
+    struct backtrace_base_address base_address;
 
     if (*ldinfo->ldinfo_filename != '/') {
       goto next;
@@ -1632,7 +1632,7 @@ int backtrace_initialize(struct backtrace_state *state,
                          const char *filename ATTRIBUTE_UNUSED, int descriptor,
                          backtrace_error_callback error_callback, void *data,
                          fileline *fileline_fn) {
-  struct libbacktrace_base_address zero_base_address;
+  struct backtrace_base_address zero_base_address;
   int ret;
   int found_sym;
   fileline xcoff_fileline_fn = xcoff_nodebug;

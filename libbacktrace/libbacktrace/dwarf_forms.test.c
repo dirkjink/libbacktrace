@@ -26,7 +26,7 @@ static struct backtrace_state *read_units(
     const struct dwarf_unit_sections *alternate, int is_big, int flags,
     struct lookup *result) {
   const struct dwarf_unit_sections *const all[] = {alternate, sections};
-  struct libbacktrace_base_address base_address;
+  struct backtrace_base_address base_address;
   struct dwarf_data *alternate_data = NULL;
   struct backtrace_state *dwarf_state;
   fileline fileline_fn = NULL;
@@ -104,6 +104,16 @@ static void test_versions(void) {
       (void)snprintf(test, sizeof test, "version %d, variant %d", version, i);
       check_unit(test, &options, is_big);
     }
+  }
+}
+
+static void test_line_table_format(void) {
+  for (int version = 2; version <= 5; ++version) {
+    struct unit_options options = plain_unit(version, START);
+
+    options.is_dwarf64 = 1;
+    options.with_dwarf32_lines = 1;
+    check_unit("64-bit unit with a 32-bit line table", &options, 0);
   }
 }
 
@@ -263,6 +273,47 @@ static void test_missing_lines(void) {
               13, "outer");
 }
 
+static void symbol_of_unit(
+    struct backtrace_state *dwarf_state ATTRIBUTE_UNUSED, uintptr_t address,
+    backtrace_syminfo_callback callback,
+    backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
+  callback(data, address, "symbol", START, 0x100);
+}
+
+// Units that lack a part, in a program with a symbol table.
+static void test_symbol_names(void) {
+  static struct dwarf_unit_sections sections;
+
+  for (int i = 0; i < 4; ++i) {
+    struct unit_options options = plain_unit(4, START);
+    struct backtrace_state *dwarf_state;
+    struct lookup result;
+
+    memset(&sections, 0, sizeof sections);
+    memset(&result, 0, sizeof result);
+    options.without_lines = i == 0;
+    options.first_line = i == 1 ? 8 : 0;
+    options.without_function = i == 2;
+    (void)add_unit(&sections, &options);
+    dwarf_state = read_units(&sections, NULL, 0, 0, &result);
+    assert(dwarf_state != NULL);
+    dwarf_state->syminfo_fn = symbol_of_unit;
+    (void)backtrace_pcinfo(dwarf_state, START + 4, lookup_on_frame,
+                           lookup_on_error, &result);
+    if (i == 0) {
+      check_frame("symbol, no line table", &result, 0, 1, "", 0, "symbol");
+    } else if (i == 1) {
+      check_frame("symbol, no line for the address", &result, 0, 1,
+                  "/build/unit.c", 0, "symbol");
+    } else if (i == 2) {
+      check_frame("symbol, no function", &result, 0, 1, "/build/unit.c", 10,
+                  "symbol");
+    } else {
+      check_plain_line("no symbol for a complete unit", &result);
+    }
+  }
+}
+
 static void test_defined_file(void) {
   static struct dwarf_unit_sections sections;
   struct unit_options options = plain_unit(4, START);
@@ -365,7 +416,7 @@ static void test_decl_line(void) {
 static void look_up_copy(const struct dwarf_unit_sections *sections) {
   // Copies of the exact size, so that the address sanitizer notices a read
   // beyond them.
-  struct libbacktrace_base_address base_address;
+  struct backtrace_base_address base_address;
   struct dwarf_sections data;
   unsigned char *copies[DEBUG_MAX];
   struct lookup result;
@@ -475,11 +526,12 @@ static void test_failing_allocations(void) {
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   // What is tested: the DWARF reader on units that the test builds: versions
-  //   2 to 5, 32-bit and 64-bit DWARF, both byte orders, every form of a
-  //   string, an address, a reference and a range list, names in another
-  //   file, units inside each other, and the flags of the state. Then the
-  //   same units cut off or changed at each byte, and, in the variant
-  //   "alloc", with each allocation failing in turn.
+  //   2 to 5, 32-bit and 64-bit DWARF, also a 64-bit unit with a 32-bit line
+  //   table, both byte orders, every form of a string, an address, a
+  //   reference and a range list, names in another file, units inside each
+  //   other, and the flags of the state. Then the same units cut off or
+  //   changed at each byte, and, in the variant "alloc", with each allocation
+  //   failing in turn.
   // Success criteria: every lookup gives the file, line and function that the
   //   unit describes, inlined functions included; damaged units end without
   //   a crash; a failing allocation is reported.
@@ -489,12 +541,14 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   test_failing_allocations();
 #endif
   test_versions();
+  test_line_table_format();
   test_forms();
   test_alternate_file();
   test_nested_units();
   test_type_unit();
   test_discarded_function();
   test_missing_lines();
+  test_symbol_names();
   test_defined_file();
   test_flags();
   test_decl_line();

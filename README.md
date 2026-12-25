@@ -17,7 +17,7 @@ libbacktrace release. The library itself is the work of Ian Lance Taylor and the
 
 ## Quick start
 
-Build, test and install the library; it needs CMake 3.28 or newer and a C17 compiler:
+Build, test and install the library; it needs CMake 3.28 or newer and a C17 compiler ([tested versions](docs/TOOLSET.md)):
 
 ```sh
 cmake -S libbacktrace -B build/libbacktrace -DCMAKE_BUILD_TYPE=Release

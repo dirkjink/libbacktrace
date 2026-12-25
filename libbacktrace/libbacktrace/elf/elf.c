@@ -601,8 +601,7 @@ static int elf_is_syminfo_symbol(const b_elf_sym *sym, const b_elf_shdr *shdrs,
 // Initialize the symbol table info for elf_syminfo.
 
 static int elf_initialize_syminfo(
-    struct backtrace_state *state,
-    struct libbacktrace_base_address base_address,
+    struct backtrace_state *state, struct backtrace_base_address base_address,
     const unsigned char *symtab_data, size_t symtab_size,
     const unsigned char *strtab, size_t strtab_size, const b_elf_shdr *shdrs,
     unsigned int shnum, backtrace_error_callback error_callback, void *data,
@@ -670,7 +669,7 @@ static int elf_initialize_syminfo(
       elf_symbols[j].address = sym->st_value;
     }
     elf_symbols[j].address =
-        libbacktrace_add_base(elf_symbols[j].address, base_address);
+        backtrace_add_base(elf_symbols[j].address, base_address);
     elf_symbols[j].size = sym->st_size;
     ++j;
   }
@@ -5988,7 +5987,7 @@ int backtrace_uncompress_lzma(struct backtrace_state *state,
 static int elf_add(struct backtrace_state *state, const char *filename,
                    int descriptor, const unsigned char *memory,
                    size_t memory_size,
-                   struct libbacktrace_base_address base_address,
+                   struct backtrace_base_address base_address,
                    struct elf_ppc64_opd_data *caller_opd,
                    backtrace_error_callback error_callback, void *data,
                    fileline *fileline_fn, int *found_sym, int *found_dwarf,
@@ -6237,7 +6236,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     for (j = 0; j < (int)DEBUG_MAX; ++j) {
       if (strcmp(name, dwarf_section_names[j]) == 0) {
         if (shdr->sh_size != 0 &&
-            !libbacktrace_is_file_range(shdr->sh_offset, shdr->sh_size)) {
+            !backtrace_is_file_range(shdr->sh_offset, shdr->sh_size)) {
           error_callback(data, "ELF debug section out of range", 0);
           goto fail;
         }
@@ -6252,7 +6251,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       for (j = 0; j < (int)DEBUG_MAX; ++j) {
         if (strcmp(name + 2, dwarf_section_names[j] + 1) == 0) {
           if (shdr->sh_size != 0 &&
-              !libbacktrace_is_file_range(shdr->sh_offset, shdr->sh_size)) {
+              !backtrace_is_file_range(shdr->sh_offset, shdr->sh_size)) {
             error_callback(data, "ELF debug section out of range", 0);
             goto fail;
           }
@@ -6835,25 +6834,23 @@ static int
   const char *filename;
   int descriptor;
   int does_not_exist;
-  struct libbacktrace_base_address base_address;
+  struct backtrace_base_address base_address;
   fileline elf_fileline_fn;
   int found_sym;
   int found_dwarf;
 
-  // There is not much we can do if we don't have the module name,
-  // unless executable is ET_DYN, where we expect the very first
-  // phdr_callback to be for the PIE.
-  if (info->dlpi_name == NULL || info->dlpi_name[0] == '\0') {
-    if (pd->exe_descriptor == -1) {
-      return 0;
-    }
+  // The first call is for the executable.  If its descriptor is still open, it
+  // is a PIE, whose address we learn here.  Most systems give it no name.
+  // musl gives the one it was started with, which can be a relative path that
+  // means another file by now, so don't open it again by that name.
+  if (pd->exe_descriptor != -1) {
     filename = pd->exe_filename;
     descriptor = pd->exe_descriptor;
     pd->exe_descriptor = -1;
   } else {
-    if (pd->exe_descriptor != -1) {
-      backtrace_close(pd->exe_descriptor, pd->error_callback, pd->data);
-      pd->exe_descriptor = -1;
+    // There is not much we can do if we don't have the module name.
+    if (info->dlpi_name == NULL || info->dlpi_name[0] == '\0') {
+      return 0;
     }
 
     filename = info->dlpi_name;
@@ -6900,8 +6897,8 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
   // When using fdpic we must use dl_iterate_phdr for all modules, including
   // the main executable, so that we can get the right base address
   // mapping.
-  if (!libbacktrace_using_fdpic()) {
-    struct libbacktrace_base_address zero_base_address;
+  if (!backtrace_using_fdpic()) {
+    struct backtrace_base_address zero_base_address;
 
     memset(&zero_base_address, 0, sizeof zero_base_address);
     ret = elf_add(state, filename, descriptor, NULL, 0, zero_base_address, NULL,

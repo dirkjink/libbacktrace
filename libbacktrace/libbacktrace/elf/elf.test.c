@@ -36,6 +36,7 @@ enum {
   HEADER_SIZE = IS_64 ? 64 : 52,
   SECTION_SIZE = IS_64 ? 64 : 40,
   // Offsets in the header.
+  HEADER_TYPE = 16,
   HEADER_SECTIONS = IS_64 ? 40 : 32,
   HEADER_FLAGS = IS_64 ? 48 : 36,
   HEADER_COUNT = IS_64 ? 60 : 48,
@@ -67,8 +68,9 @@ struct elf_file {
 
 #ifdef HAVE_DL_ITERATE_PHDR
 
-// The file that is loaded in addition to the program, or NULL.
+// The file that is loaded in addition to the program, or NULL, and its address.
 static const char *module_path;
+static uintptr_t module_address;
 
 // The library is built with this name instead of dl_iterate_phdr(), so that
 // it reads the files of the test and not the test program and its libraries.
@@ -85,6 +87,7 @@ int libbacktrace_test_modules(int (*callback)(struct dl_phdr_info *, size_t,
   }
   memset(&info, 0, sizeof info);
   info.dlpi_name = module_path;
+  info.dlpi_addr = module_address;
   return callback(&info, sizeof info, data);
 }
 
@@ -335,6 +338,22 @@ static void test_module(const char *path) {
   check_plain_line("lines of the module", &result);
   module_path = NULL;
   object_file_remove(name);
+}
+
+// A position-independent program whose name in the list of modules leads to no
+// file: musl gives the path of the start, which can be relative.
+static void test_program_with_name(const char *path) {
+  struct object_file program = symbols_file();
+  struct lookup result;
+
+  object_file_set(&program, HEADER_TYPE, 3, 2);  // ET_DYN
+  module_path = "./no-such-file";
+  module_address = 0x100000;
+  result = object_file_syminfo(&program, path, module_address + TEXT + 0x48);
+  check_symbol("program with a name in the list of modules", &result, "second",
+               module_address + TEXT + 0x40);
+  module_path = NULL;
+  module_address = 0;
 }
 
 #endif  // defined(HAVE_DL_ITERATE_PHDR)
@@ -854,9 +873,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   test writes: symbols, DWARF sections, extended section numbers,
   //   function descriptors, debug files found by .gnu_debuglink,
   //   .gnu_debugaltlink and build ID, .gnu_debugdata, a program with a loaded
-  //   module, and files with one wrong field. The variants "alloc" cut the
-  //   files off or change them at each byte, and make each allocation fail in
-  //   turn.
+  //   module, a program that the system lists by a name, and files with one
+  //   wrong field. The variants "alloc" cut the files off or change them at
+  //   each byte, and make each allocation fail in turn.
   // Success criteria: an address inside a function gives its name, start and
   //   size, also if other symbols are at the same address or inside it, or its
   //   file and line; a debug file with another checksum or build ID does not
@@ -874,6 +893,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     test_lines(path);
 #ifdef HAVE_DL_ITERATE_PHDR
     test_module(path);
+    test_program_with_name(path);
 #endif
   }
   object_file_set_flags(0);

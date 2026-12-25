@@ -247,6 +247,15 @@ static void test_missing_lines(void) {
   (void)add_unit(&sections, &options);
   result = look_up(&sections, NULL, 0, START + 0x1004);
   check_frame("unit without a line table", &result, 0, 1, "", 0, "");
+
+  // The same inside a unit that has lines.
+  options = plain_unit(4, START + 0x800);
+  options.name = "large.c";
+  options.size = 0x1000;
+  (void)add_unit(&sections, &options);
+  result = look_up(&sections, NULL, 0, START + 0x1004);
+  check_frame("first lookup in a better unit", &result, 0, 1, "/build/large.c",
+              13, "outer");
 }
 
 static int on_moredata_frame(void *data, uintptr_t pc, const char *filename,

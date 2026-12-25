@@ -4441,8 +4441,8 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
       read_function_info(state, ddata, &lhdr, error_callback, data, entry->u,
                          pfvec, &function_addrs, &function_addrs_count);
       free_line_header(state, &lhdr, error_callback, data);
-      new_data = 1;
     }
+    new_data = 1;
 
     // Atomically store the information we just read into the unit.
     // If another thread is simultaneously writing, it presumably

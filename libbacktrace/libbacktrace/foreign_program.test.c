@@ -29,6 +29,7 @@ enum {
   MARKS_MAX = 64,
   SYMBOLS_MAX = 256,
   FUNCTION_SIZE_MAX = 4096,
+  PADDING_MAX = 15,  // Functions start at multiples of 16 at most.
   OUTPUT_LINES_MAX = 512,
   OUTPUT_LINE_SIZE = 256,
   GENERATED_FIRST = 500,  // The number in the #line of main.c.
@@ -210,9 +211,10 @@ static struct function *function_of_frame(const struct lookup *result,
     struct function *function = &functions[i];
     const int line = result->frames[index].line;
 
-    // Compilers give code that they have merged the line 0, and any file.
+    // Compilers give code that they have merged the line 0, and any file; but
+    // a call that is inlined has a line.
     if (strcmp(result->frames[index].function, function->name) == 0 &&
-        (line == 0 ||
+        ((line == 0 && index == 0) ||
          (strcmp(base_name(result->frames[index].file), function->file) == 0 &&
           line >= function->first && line <= function->last))) {
       return function;
@@ -258,10 +260,27 @@ static int is_code(const struct symbol *symbol) {
   return symbol->type == 'T' || symbol->type == 't';
 }
 
-// Look the addresses from SYMBOL up to END up. Return whether all is right.
+// Whether the addresses from GAP to END, of which the library does not know
+// all, can be behind the end of SYMBOL. GAP is 0 if there are none.
+static int is_padding(const struct symbol *symbol, uintptr_t gap, uintptr_t end,
+                      uintptr_t gap_max) {
+  if (gap != 0 && end - gap > gap_max) {
+    (void)fprintf(stderr, "in %s: nothing known from 0x%llx to 0x%llx\n",
+                  symbol->name, (unsigned long long)gap,
+                  (unsigned long long)end);
+    return 0;
+  }
+  return 1;
+}
+
+// Look the addresses from SYMBOL up to END up. The function may end up to
+// GAP_MAX addresses before END. Return whether all is right.
 static int check_function(struct backtrace_state *state,
                           const struct symbol *symbol, uintptr_t end,
-                          uintptr_t *found_chains) {
+                          uintptr_t gap_max, uintptr_t *found_chains) {
+  uintptr_t gap = 0;
+  uintptr_t without_line = 0;
+  uintptr_t size;
   int passed = 1;
 
   for (uintptr_t address = symbol->address; address < end; ++address) {
@@ -274,16 +293,18 @@ static int check_function(struct backtrace_state *state,
     if (address != symbol->address && result.errors == 0 && result.calls == 1 &&
         (result.frames[0].file[0] == '\0' ||
          result.frames[0].function[0] == '\0')) {
-      // Between two functions.
+      // Between two functions, so up to END: see below for another frame.
+      gap = gap == 0 ? address : gap;
       continue;
     }
+    without_line += result.calls > 0 && result.frames[0].line == 0;
     for (int i = 0; i < result.calls && i < MAX_FRAMES; ++i) {
       function = function_of_frame(&result, i);
       if (function == NULL) {
         break;
       }
     }
-    if (result.errors != 0 || function == NULL ||
+    if (result.errors != 0 || function == NULL || gap != 0 ||
         !is_part_of(symbol->name, function->name)) {
       (void)fprintf(stderr, "in %s:\n", symbol->name);
       print_frames(address, &result);
@@ -296,14 +317,24 @@ static int check_function(struct backtrace_state *state,
       }
     }
   }
-  return passed;
+  size = (gap == 0 ? end : gap) - symbol->address;
+  if (passed && 2 * without_line >= size) {
+    (void)fprintf(stderr, "in %s: %llu of %llu addresses have no line\n",
+                  symbol->name, (unsigned long long)without_line,
+                  (unsigned long long)size);
+    passed = 0;
+  }
+  return passed && is_padding(symbol, gap, end, gap_max);
 }
 
 // The same without debug information: only the name of SYMBOL is known, or
 // nothing at all.
 static int check_function_without_lines(struct backtrace_state *state,
                                         const struct symbol *symbol,
-                                        uintptr_t end, enum contents contents) {
+                                        uintptr_t end, uintptr_t gap_max,
+                                        enum contents contents) {
+  uintptr_t gap = 0;
+
   for (uintptr_t address = symbol->address; address < end; ++address) {
     const char *name = contents == CONTENTS_NAMES ? symbol->name : "";
     struct lookup result;
@@ -318,11 +349,15 @@ static int check_function_without_lines(struct backtrace_state *state,
                strncmp(result.message, "no debug info in ", 17) == 0;
     } else {
       passed = result.errors == 0 && result.calls == 1 &&
-               result.frames[0].file[0] == '\0' && result.frames[0].line == 0 &&
-               (strcmp(result.frames[0].function, name) == 0 ||
-                // Between two functions.
-                (address != symbol->address &&
-                 result.frames[0].function[0] == '\0'));
+               result.frames[0].file[0] == '\0' && result.frames[0].line == 0;
+      if (contents == CONTENTS_NAMES && address != symbol->address &&
+          result.frames[0].function[0] == '\0') {
+        // Between two functions, so up to END.
+        gap = gap == 0 ? address : gap;
+      } else {
+        passed =
+            passed && gap == 0 && strcmp(result.frames[0].function, name) == 0;
+      }
     }
     if (!passed) {
       (void)fprintf(stderr, "in %s:\n", symbol->name);
@@ -330,7 +365,7 @@ static int check_function_without_lines(struct backtrace_state *state,
       return 0;
     }
   }
-  return 1;
+  return is_padding(symbol, gap, end, gap_max);
 }
 
 // Check that nothing names SYMBOL.
@@ -383,6 +418,7 @@ static int check_symbols(struct backtrace_state *state, enum contents contents,
   for (int i = 0; i < symbols_count; ++i) {
     const struct symbol *symbol = &symbols[i];
     uintptr_t end = symbol->address + FUNCTION_SIZE_MAX;
+    uintptr_t gap_max = FUNCTION_SIZE_MAX;
     // The reader of Mach-O does not report the last symbol: nothing says where
     // it ends.
     const int has_name = contents != CONTENTS_NOTHING &&
@@ -403,10 +439,19 @@ static int check_symbols(struct backtrace_state *state, enum contents contents,
         break;
       }
     }
+    // Something else than a function of the source, or nothing, can be far
+    // away.
+    for (int j = i + 1; j < symbols_count; ++j) {
+      if (symbols[j].address == end && is_code(&symbols[j]) &&
+          is_known(symbols[j].name)) {
+        gap_max = PADDING_MAX;
+      }
+    }
     ++functions_checked;
     passed &= contents == CONTENTS_LINES
-                  ? check_function(state, symbol, end, found_chains)
-                  : check_function_without_lines(state, symbol, end, contents);
+                  ? check_function(state, symbol, end, gap_max, found_chains)
+                  : check_function_without_lines(state, symbol, end, gap_max,
+                                                 contents);
     if (contents == CONTENTS_NOTHING) {
       passed &= check_no_symbol(state, symbol);
     }

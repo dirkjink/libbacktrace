@@ -182,14 +182,14 @@ jobs:
       matrix:
         include:
           - { name: i386 gcc, runner: ubuntu-24.04, flags: -m32 -O2, packages: gcc-multilib }
-          - { name: arm64 gcc, runner: ubuntu-24.04-arm, flags: -O2 }
-          - { name: x86-64 gcc -O0, runner: ubuntu-24.04, flags: -O0 }
-          - { name: x86-64 gcc LTO, runner: ubuntu-24.04, flags: -O3 -flto=auto }
+          - { name: arm64 gcc, runner: ubuntu-24.04-arm, flags: -O2, packages: clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64 }
+          - { name: x86-64 gcc -O0, runner: ubuntu-24.04, flags: -O0, packages: clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64 }
+          - { name: x86-64 gcc LTO, runner: ubuntu-24.04, flags: -O3 -flto=auto, packages: clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64 }
           # Only the test with threads: the others have nothing to race with.
           # ThreadSanitizer fails to start with some randomized addresses.
           # If it finds a race while another thread lists the loaded modules,
           # it can hang instead of reporting it: a timeout is a finding too.
-          - { name: x86-64 gcc ThreadSanitizer, runner: ubuntu-24.04, flags: -O1 -g -fsanitize=thread, tests: '^libbacktrace\.threads\.test$', wrapper: setarch --addr-no-randomize }
+          - { name: x86-64 gcc ThreadSanitizer, runner: ubuntu-24.04, flags: -O1 -g -fsanitize=thread, tests: '^libbacktrace\.threads\.test$', wrapper: setarch --addr-no-randomize, packages: clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64 }
     env:
       CC: gcc
       CFLAGS: ${{ matrix.flags }}
@@ -203,7 +203,8 @@ jobs:
           persist-credentials: false
 
       # dwz and the compression libraries enable tests that are skipped
-      # without them.
+      # without them. So do Clang, LLD, LLVM and MinGW: they build a program for
+      # other systems, which only the 64-bit tests read.
       - name: Install the tools
         run: .github/scripts/apt-install.sh dwz liblzma-dev libzstd-dev zlib1g-dev $PACKAGES
 

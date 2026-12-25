@@ -32,7 +32,7 @@ struct lookup {
   uintptr_t value;
   uintptr_t size;
   struct {
-    char file[64];
+    char file[1024];  // A whole path: compilers put the build directory in.
     int line;
     char function[64];
   } frames[MAX_FRAMES];

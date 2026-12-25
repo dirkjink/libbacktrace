@@ -38,11 +38,8 @@ static void error_callback(void *data, const char *msg, int errnum) {
 // Print one level of a backtrace if we couldn't get a file or function name.
 // Use syminfo to try to get a symbol name.
 
-static void print_syminfo_callback(void *data, uintptr_t pc,
-                                   const char *symname, uintptr_t symval,
-                                   uintptr_t symsize ATTRIBUTE_UNUSED) {
-  struct print_data *pdata = (struct print_data *)data;
-
+static void print_symbol(const struct print_data *pdata, uintptr_t pc,
+                         const char *symname, uintptr_t symval) {
   if (symname == NULL) {
     fprintf(pdata->f, "0x%lx ???\n\t???:0\n", (unsigned long)pc);
   } else {
@@ -51,17 +48,35 @@ static void print_syminfo_callback(void *data, uintptr_t pc,
   }
 }
 
+static void print_syminfo_callback(void *data, uintptr_t pc,
+                                   const char *symname, uintptr_t symval,
+                                   uintptr_t symsize ATTRIBUTE_UNUSED) {
+  print_symbol((const struct print_data *)data, pc, symname, symval);
+}
+
+// The same for a state with the flag MOREDATA, whose callbacks get a struct
+// backtrace_moredata.
+
+static void print_syminfo_callback_moredata(
+    void *data, uintptr_t pc, const char *symname, uintptr_t symval,
+    uintptr_t symsize ATTRIBUTE_UNUSED) {
+  const struct backtrace_moredata *md = (const struct backtrace_moredata *)data;
+
+  print_symbol((const struct print_data *)md->backtrace_data, pc, symname,
+               symval);
+}
+
 // Print one level of a backtrace.
 
-static int print_callback(void *data, uintptr_t pc, const char *filename,
-                          int lineno, const char *function) {
-  struct print_data *pdata = (struct print_data *)data;
-
+static int print_frame(struct print_data *pdata, uintptr_t pc,
+                       const char *filename, int lineno, const char *function) {
   // Without a file name, any function name comes from the symbol table.
   // Look it up there to print the offset too.
   if (filename == NULL) {
-    backtrace_syminfo(pdata->state, pc, print_syminfo_callback, error_callback,
-                      data);
+    backtrace_syminfo(pdata->state, pc,
+                      (pdata->state->moredata ? print_syminfo_callback_moredata
+                                              : print_syminfo_callback),
+                      error_callback, pdata);
     return 0;
   }
 
@@ -69,6 +84,20 @@ static int print_callback(void *data, uintptr_t pc, const char *filename,
           function == NULL ? "???" : function,
           filename == NULL ? "???" : filename, lineno);
   return 0;
+}
+
+static int print_callback(void *data, uintptr_t pc, const char *filename,
+                          int lineno, const char *function) {
+  return print_frame((struct print_data *)data, pc, filename, lineno, function);
+}
+
+static int print_callback_moredata(void *data, uintptr_t pc,
+                                   const char *filename, int lineno,
+                                   const char *function) {
+  const struct backtrace_moredata *md = (const struct backtrace_moredata *)data;
+
+  return print_frame((struct print_data *)md->backtrace_data, pc, filename,
+                     lineno, function);
 }
 
 // Print a backtrace.
@@ -79,6 +108,7 @@ void __attribute__((noinline)) backtrace_print(struct backtrace_state *state,
 
   data.state = state;
   data.f = f;
-  backtrace_full(state, skip + 1, print_callback, error_callback,
-                 (void *)&data);
+  backtrace_full(state, skip + 1,
+                 (state->moredata ? print_callback_moredata : print_callback),
+                 error_callback, (void *)&data);
 }

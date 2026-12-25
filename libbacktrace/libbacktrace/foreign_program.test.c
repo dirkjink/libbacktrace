@@ -29,7 +29,7 @@ enum {
   MARKS_MAX = 64,
   SYMBOLS_MAX = 256,
   FUNCTION_SIZE_MAX = 4096,
-  PADDING_MAX = 15,  // Functions start at multiples of 16 at most.
+  ALIGNMENT_MAX = 64,  // Of a function; GCC 14 aligns sections to 32 or 64.
   OUTPUT_LINES_MAX = 512,
   OUTPUT_LINE_SIZE = 256,
   GENERATED_FIRST = 500,  // The number in the #line of main.c.
@@ -444,7 +444,9 @@ static int check_symbols(struct backtrace_state *state, enum contents contents,
     for (int j = i + 1; j < symbols_count; ++j) {
       if (symbols[j].address == end && is_code(&symbols[j]) &&
           is_known(symbols[j].name)) {
-        gap_max = PADDING_MAX;
+        // Padding is shorter than the alignment of what follows.
+        gap_max = (end & (0 - end)) - 1;
+        gap_max = gap_max < ALIGNMENT_MAX ? gap_max : ALIGNMENT_MAX - 1;
       }
     }
     ++functions_checked;

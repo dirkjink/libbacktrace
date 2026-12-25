@@ -40,7 +40,7 @@ their content, the build system, formatting (listed in
 | TEST-8 | The fuzz targets call internal functions, and have an allocator of their own (`testing/fuzz_alloc.c`) | The public API takes files, not buffers, and never releases memory. Mach-O, PE/COFF and XCOFF have no target yet: they read from a file descriptor only. |
 | QA-6 | More clang-tidy checks are off, with the reasons in `libbacktrace/.clang-tidy` | They ask for C++, or do not fit code that reads file formats. |
 | REPO-4 | The main branch is `master`, not `main` | It is the name of the upstream branch and of the existing one. |
-| TOOL-2 | CI also builds for Windows, macOS, i386 and arm64, and runs the test with threads with ThreadSanitizer | The library supports these platforms, and the upstream branches of this fork are tested there. Its threads share a state without a lock. |
+| TOOL-2 | CI also builds for Windows, macOS, i386, arm64 and musl, and runs the test with threads with ThreadSanitizer | The library supports these platforms, and the upstream branches of this fork are tested there. Its threads share a state without a lock. |
 
 The rules themselves are not repeated here: `docs/spec/` and `docs/guide/`
 in comments and documents mean the pages of the template. Its check of

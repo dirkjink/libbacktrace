@@ -117,6 +117,33 @@ static void test_line_table_format(void) {
   }
 }
 
+// Every opcode that advances the address, and instructions that are longer or
+// have several operations, as those of VLIW processors.
+static void test_advances(void) {
+  static const unsigned lengths[] = {1, 4, 16, 16};
+  static const unsigned operations[] = {1, 1, 1, 3};
+  char test[64];
+
+  for (int version = 2; version <= 5; ++version) {
+    for (int advance = ADVANCE_PC; advance <= ADVANCE_FIXED_PC; ++advance) {
+      for (size_t i = 0; i < sizeof lengths / sizeof lengths[0]; ++i) {
+        struct unit_options options = plain_unit(version, START);
+
+        if (version < 4 && operations[i] > 1) {
+          continue;
+        }
+        options.advance = advance;
+        options.instruction_length = lengths[i];
+        options.operations = operations[i];
+        (void)snprintf(test, sizeof test,
+                       "version %d, opcode %d, length %u, %u operations",
+                       version, advance, lengths[i], operations[i]);
+        check_unit(test, &options, 0);
+      }
+    }
+  }
+}
+
 // Small processors have such addresses.
 static void test_address_sizes(void) {
   static struct dwarf_unit_sections sections;
@@ -629,12 +656,12 @@ static void test_failing_allocations(void) {
 int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   // What is tested: the DWARF reader on units that the test builds: versions
   //   2 to 5, 32-bit and 64-bit DWARF, also a 64-bit unit with a 32-bit line
-  //   table, both byte orders, addresses of 1, 2 and 3 bytes, numbers and
-  //   references that lead nowhere, every form of a string, an address, a
-  //   reference and a range list, names in another file, units inside each
-  //   other, and the flags of the state. Then the same units cut off or
-  //   changed at each byte, and, in the variant "alloc", with each allocation
-  //   failing in turn.
+  //   table, both byte orders, the opcodes that advance the address, addresses
+  //   of 1, 2 and 3 bytes, numbers and references that lead nowhere, every form
+  //   of a string, an address, a reference and a range list, names in another
+  //   file, units inside each other, and the flags of the state. Then the same
+  //   units cut off or changed at each byte, and, in the variant "alloc", with
+  //   each allocation failing in turn.
   // Success criteria: every lookup gives the file, line and function that the
   //   unit describes, inlined functions included; damaged units end without
   //   a crash; a failing allocation is reported.
@@ -645,6 +672,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
 #endif
   test_versions();
   test_line_table_format();
+  test_advances();
   test_address_sizes();
   test_long_numbers();
   test_forms();

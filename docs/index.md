@@ -9,6 +9,7 @@ built with CMake and arranged after the template
 | Page | Contents |
 | --- | --- |
 | [Usage guide](usage.md) | how to link the library, print backtraces and handle crashes, with examples |
+| [Testing guide](testing.md) | how to run the tests, what they cover, and how to add one |
 | [Toolset](TOOLSET.md) | the supported and tested versions of platforms, compilers and tools |
 | [API reference](https://dirkjink.github.io/libbacktrace/api/libbacktrace/) | generated with Doxygen from the public headers |
 | [Test evidence](tests/test-evidence.md) | every test of the latest run on `master`, with its rationale |

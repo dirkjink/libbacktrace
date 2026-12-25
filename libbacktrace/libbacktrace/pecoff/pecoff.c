@@ -963,6 +963,12 @@ dll_notification(ULONG reason, struct dll_notification_data *notification_data,
 
   coff_add(state, descriptor, dll_notification_error, NULL, &fileline,
            &found_sym, &found_dwarf, (uintptr_t)module_handle);
+
+  // The DLL may be the first module with symbols.  coff_nodebug looks for new
+  // line numbers itself.
+  if (found_sym) {
+    backtrace_atomic_store_pointer(&state->syminfo_fn, coff_syminfo);
+  }
 }
 
 // Return the handle of the loaded module whose file is FILENAME, which is a
@@ -1053,6 +1059,9 @@ int backtrace_initialize(struct backtrace_state *state,
                &module_found_sym, &found_dwarf, module_handle);
       if (module_found_sym) {
         found_sym = 1;
+      }
+      if (found_dwarf) {
+        coff_fileline_fn = module_fileline_fn;
       }
     }
 

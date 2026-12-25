@@ -768,6 +768,11 @@ static int macho_add_fat(struct backtrace_state *state, const char *filename,
     }
 
     if (fcputype == cputype) {
+      // Offset 0 is the fat header itself.
+      if (foffset == 0) {
+        error_callback(data, "Mach-O offset out of range in fat file", 0);
+        goto fail;
+      }
       // The first match counts; cpusubtype is not compared.
       backtrace_release_view(state, &arch_view, error_callback, data);
       return macho_add(state, filename, descriptor, (off_t)foffset, match_uuid,
@@ -969,6 +974,12 @@ static int macho_add(struct backtrace_state *state, const char *filename,
     case MACH_O_MH_MAGIC_FAT_64: {
       struct macho_header_fat fat_header;
 
+      // A fat file inside a fat file could contain itself.
+      if (offset != 0) {
+        error_callback(data, "fat Mach-O file inside a fat file", 0);
+        goto fail;
+      }
+
       hdroffset = (off_t)((size_t)offset + sizeof(struct macho_header_fat));
       memcpy(&fat_header, &header, sizeof fat_header);
       return macho_add_fat(state, filename, descriptor, 0, hdroffset,
@@ -981,6 +992,11 @@ static int macho_add(struct backtrace_state *state, const char *filename,
     case MACH_O_MH_CIGAM_FAT_64: {
       struct macho_header_fat fat_header;
       uint32_t nfat_arch;
+
+      if (offset != 0) {
+        error_callback(data, "fat Mach-O file inside a fat file", 0);
+        goto fail;
+      }
 
       hdroffset = (off_t)((size_t)offset + sizeof(struct macho_header_fat));
       memcpy(&fat_header, &header, sizeof fat_header);

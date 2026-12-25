@@ -238,6 +238,18 @@ static void test_lines(const char *path) {
       check_plain_line("file with two architectures", &result);
     }
 #  endif
+#  if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
+      LIBBACKTRACE_IS(CPU_ARM64)
+    // A file that contains itself.
+    fat = fat_file(&file, is_64, 0);
+    object_file_set(&fat, 8 + (is_64 ? 32 : 20) + 8, 0, is_64 ? 8 : 4);
+    result = object_file_pcinfo(&fat, path, ADDRESS + 4);
+    check_error("fat file with an offset of 0", &result, "out of range");
+    fat = fat_file(&file, is_64, 0);
+    fat = fat_file(&fat, is_64, 0);
+    result = object_file_pcinfo(&fat, path, ADDRESS + 4);
+    check_error("fat file inside a fat file", &result, "inside a fat file");
+#  endif
     fat = fat_file(&file, is_64, 0);
     object_file_set(&fat, 4, 1, 4);  // Without the one of the host.
     result = object_file_pcinfo(&fat, path, ADDRESS + 4);

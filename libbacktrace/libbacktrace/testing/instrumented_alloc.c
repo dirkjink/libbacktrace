@@ -6,9 +6,7 @@
 
 // Include all the header files of alloc here, to make sure they're not
 // processed when including alloc.c below, such that the redefinitions of malloc
-// and realloc are only effective in alloc.c itself.  This does not work for
-// config.h, because it's not wrapped in "#ifndef CONFIG_H\n#define CONFIG_H"
-// and "#endif" but that does not seem to be harmful.
+// and realloc are only effective in alloc.c itself.
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>

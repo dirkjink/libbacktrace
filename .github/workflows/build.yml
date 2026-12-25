@@ -119,7 +119,7 @@ jobs:
       fail-fast: false
       matrix:
         compiler:
-          - { name: gcc-13, cc: gcc-13, cxx: g++-13, tools: liblzma-dev libzstd-dev zlib1g-dev }
+          - { name: gcc-13, cc: gcc-13, cxx: g++-13, tools: dwz liblzma-dev libzstd-dev zlib1g-dev clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64 }
           - { name: gcc-14, cc: gcc-14, cxx: g++-14 }
           - { name: clang-18, cc: clang-18, cxx: clang++-18, packages: clang-18 clang-tools-18 }
           - { name: clang-20, cc: clang-20, cxx: clang++-20, packages: clang-20 clang-tools-20 }
@@ -164,8 +164,11 @@ jobs:
         with:
           cache-key: ${{ matrix.compiler.name }}
 
+      # The workflow preset keeps the cached value.
       - name: Configure, build and test
-        run: cmake --workflow --preset ci
+        run: |
+          if [ -n "$TOOLS" ]; then cmake --preset ci -DLIBBACKTRACE_REQUIRE_ALL_TESTS=ON; fi
+          cmake --workflow --preset ci
 
       # vcpkg's new packages for later runs, also when the step failed
       - name: Keep the vcpkg packages
@@ -373,6 +376,11 @@ jobs:
           .github/scripts/apt-install.sh clang-tidy-20
           clang-tidy-20 --version
 
+      # AddressSanitizer sees most in the readers with all of their tests.
+      - name: Install the tools of the tests
+        if: matrix.preset == 'asan'
+        run: .github/scripts/apt-install.sh dwz liblzma-dev libzstd-dev zlib1g-dev clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64
+
       # Input of the tests libbacktrace.object_testfiles.test.*. Not copied into
       # this repository, because it has no license. With another commit, the
       # expected output in libbacktrace/tests/data may have to change.
@@ -410,7 +418,8 @@ jobs:
                 cmake --build --preset tidy
               fi ;;
             *)
-              cmake --preset "$PRESET" -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+              all=$([ "$PRESET" = asan ] && echo ON || echo OFF)
+              cmake --preset "$PRESET" -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DLIBBACKTRACE_REQUIRE_ALL_TESTS="$all"
               cmake --build --preset "$PRESET"
               ctest --preset "$PRESET" ;;
           esac

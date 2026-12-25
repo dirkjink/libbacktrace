@@ -31,18 +31,6 @@
 #  include <dl.h>
 #endif
 
-#ifdef HAVE_WINDOWS_H
-#  ifndef WIN32_LEAN_AND_MEAN
-#    define WIN32_LEAN_AND_MEAN
-#  endif
-
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
-
-#  include <windows.h>
-#endif
-
 #ifndef HAVE_GETEXECNAME
 #  define getexecname() NULL
 #endif
@@ -182,39 +170,6 @@ static char *macho_get_executable_path(struct backtrace_state *state,
 
 #endif  // !HAVE_DECL__PGMPTR
 
-#ifdef HAVE_WINDOWS_H
-
-#  define FILENAME_BUF_SIZE (MAX_PATH)
-
-static char *windows_get_executable_path(
-    char *buf, backtrace_error_callback error_callback, void *data) {
-  size_t got;
-  DWORD error;
-
-  got = GetModuleFileNameA(NULL, buf, FILENAME_BUF_SIZE - 1);
-  error = GetLastError();
-  if (got == 0 ||
-      (got == FILENAME_BUF_SIZE - 1 && error == ERROR_INSUFFICIENT_BUFFER)) {
-    char message[100];
-
-    // The code is not an errno value, so it cannot be the last argument.
-    snprintf(message, sizeof message,
-             "could not get the filename of the current executable: "
-             "Windows error %lu",
-             error);
-    error_callback(data, message, 0);
-    return NULL;
-  }
-  return buf;
-}
-
-#else  // !defined (HAVE_WINDOWS_H)
-
-#  define windows_get_executable_path(buf, error_callback, data) NULL
-#  define FILENAME_BUF_SIZE 64
-
-#endif  // !defined (HAVE_WINDOWS_H)
-
 fileline backtrace_publish(struct backtrace_state *state, int found_sym,
                            syminfo syms, syminfo nosyms, fileline own,
                            fileline nodebug) {
@@ -251,7 +206,7 @@ static int fileline_initialize(struct backtrace_state *state,
   int called_error_callback;
   int descriptor;
   const char *filename;
-  char buf[FILENAME_BUF_SIZE];
+  char buf[64];
 
   // Look at the function first.  If several threads initialize the state at
   // once and one of them fails, the result of the others still counts.
@@ -292,30 +247,42 @@ static int fileline_initialize(struct backtrace_state *state,
         break;
       case 2:
         // Test this before /proc/self/exe, as the latter exists but points
-        // to the wine binary (and thus doesn't work).
-        filename = windows_executable_filename();
+        // to the wine binary (and thus doesn't work).  The name may not exist
+        // in the code page, so the file is opened without it.  The empty name
+        // means the program.
+        filename = NULL;
+#ifdef HAVE_WINDOWS_H
+        descriptor = backtrace_open_module(state, NULL, error_callback, data,
+                                           &does_not_exist);
+        if (descriptor >= 0) {
+          filename = "";
+        } else if (!does_not_exist) {
+          called_error_callback = 1;
+        }
+#endif
         break;
       case 3:
-        filename = "/proc/self/exe";
+        // The same without windows.h.
+        filename = windows_executable_filename();
         break;
       case 4:
-        filename = "/proc/curproc/file";
+        filename = "/proc/self/exe";
         break;
       case 5:
+        filename = "/proc/curproc/file";
+        break;
+      case 6:
         snprintf(buf, sizeof(buf), "/proc/%ld/object/a.out", (long)getpid());
         filename = buf;
         break;
-      case 6:
+      case 7:
         filename = sysctl_exec_name1(state, error_callback, data);
         break;
-      case 7:
+      case 8:
         filename = sysctl_exec_name2(state, error_callback, data);
         break;
-      case 8:
-        filename = macho_get_executable_path(state, error_callback, data);
-        break;
       case 9:
-        filename = windows_get_executable_path(buf, error_callback, data);
+        filename = macho_get_executable_path(state, error_callback, data);
         break;
       case 10:
         filename = hpux_get_executable_path(state, error_callback, data);
@@ -324,6 +291,9 @@ static int fileline_initialize(struct backtrace_state *state,
         abort();
     }
 
+    if (descriptor >= 0 || called_error_callback) {
+      break;
+    }
     if (filename == NULL) {
       continue;
     }

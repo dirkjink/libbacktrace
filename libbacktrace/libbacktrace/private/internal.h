@@ -132,6 +132,18 @@ extern int backtrace_open(const char *filename,
                           backtrace_error_callback error_callback, void *data,
                           int *does_not_exist);
 
+#ifdef HAVE_WINDOWS_H
+
+// Open the file of the loaded MODULE, an HMODULE, or of the program if it is
+// NULL.  The path can have any length and characters that a file name in the
+// code page of the program cannot have.  Returns and reports errors like
+// backtrace_open.
+extern int backtrace_open_module(struct backtrace_state *state, void *module,
+                                 backtrace_error_callback error_callback,
+                                 void *data, int *does_not_exist);
+
+#endif
+
 // A view of the contents of a file.  This supports mmap when
 // available.  A view will remain in memory even after backtrace_close
 // is called on the file descriptor from which the view was

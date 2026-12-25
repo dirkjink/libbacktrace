@@ -51,6 +51,13 @@
 #  define LIBBACKTRACE_FLAG_OS_HPUX() 0
 #endif
 
+// Windows programs with the file functions of a Unix system.
+#if defined(__CYGWIN__)
+#  define LIBBACKTRACE_FLAG_OS_CYGWIN() 1
+#else
+#  define LIBBACKTRACE_FLAG_OS_CYGWIN() 0
+#endif
+
 // Processor: at most one flag is true. Only the ones that Mach-O files and
 // the unwinder need are known.
 #if defined(__x86_64__)

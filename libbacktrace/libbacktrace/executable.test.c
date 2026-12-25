@@ -57,6 +57,20 @@ static int fake_fileline(
   return callback(data, pc, "found.c", 1, "found");
 }
 
+#ifdef HAVE_WINDOWS_H
+
+// The file of the running program does not exist.
+static int fake_open_module(
+    struct backtrace_state *file_state ATTRIBUTE_UNUSED, void *module,
+    backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
+    void *data ATTRIBUTE_UNUSED, int *does_not_exist) {
+  check_that("the program is asked for", module == NULL);
+  *does_not_exist = 1;
+  return -1;
+}
+
+#endif
+
 static int fake_initialize(
     struct backtrace_state *file_state ATTRIBUTE_UNUSED, const char *filename,
     int descriptor, backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
@@ -69,11 +83,13 @@ static int fake_initialize(
 
 // All headers are included above, so that only the code calls the replacements.
 #define backtrace_open fake_open
+#define backtrace_open_module fake_open_module
 #define backtrace_initialize fake_initialize
 // The same code with the functions replaced.
 // NOLINTNEXTLINE(bugprone-suspicious-include)
 #include <libbacktrace/fileline.c>
 #undef backtrace_open
+#undef backtrace_open_module
 #undef backtrace_initialize
 
 // Look an address up in a new state for the program FILENAME.

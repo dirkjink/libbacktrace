@@ -943,7 +943,6 @@ static void dll_notification_error(void *data ATTRIBUTE_UNUSED,
 static VOID CALLBACK
 dll_notification(ULONG reason, struct dll_notification_data *notification_data,
                  PVOID context) {
-  char module_name[MAX_PATH];
   int descriptor;
   struct backtrace_state *state = (struct backtrace_state *)context;
   fileline fileline_fn;
@@ -964,11 +963,8 @@ dll_notification(ULONG reason, struct dll_notification_data *notification_data,
     return;
   }
 
-  if (!GetModuleFileNameA((HMODULE)module_handle, module_name, MAX_PATH - 1)) {
-    return;
-  }
-
-  descriptor = backtrace_open(module_name, dll_notification_error, NULL, NULL);
+  descriptor = backtrace_open_module(state, module_handle,
+                                     dll_notification_error, NULL, NULL);
 
   if (descriptor < 0) {
     return;
@@ -1167,7 +1163,8 @@ int backtrace_initialize(struct backtrace_state *state,
         continue;
       }
 
-      descriptor = backtrace_open(entry.szExePath, error_callback, data, NULL);
+      descriptor = backtrace_open_module(state, entry.hModule, error_callback,
+                                         data, NULL);
       if (descriptor < 0) {
         continue;
       }

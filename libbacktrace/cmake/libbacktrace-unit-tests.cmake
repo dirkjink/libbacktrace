@@ -241,8 +241,11 @@ if(LIBBACKTRACE_SH AND LIBBACKTRACE_OBJCOPY AND NOT libbacktrace_platform STREQU
   foreach(kind IN ITEMS gnudebuglink gnudebuglinkfull)
     libbacktrace_add_processed_test(libbacktrace.backtrace.test ${kind})
     if(libbacktrace_platform STREQUAL "pecoff")
-      # Not implemented for PE/COFF: upstream issue #173.
-      set_tests_properties(libbacktrace.backtrace.test.${kind} PROPERTIES WILL_FAIL ON)
+      # Not implemented for PE/COFF: upstream issue #173. The program must run
+      # to its end and find no names; WILL_FAIL would accept any failure, also
+      # that it does not start.
+      set_tests_properties(libbacktrace.backtrace.test.${kind} PROPERTIES PASS_REGULAR_EXPRESSION
+        "test1: .0.: missing file name or function name.*test6: .0.: missing file name or function name")
     endif()
   endforeach()
 endif()

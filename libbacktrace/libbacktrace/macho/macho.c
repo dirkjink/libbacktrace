@@ -10,7 +10,6 @@
 #include <libbacktrace/private/internal.h>
 #include <libbacktrace/private/platform_config.h>
 
-#include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>

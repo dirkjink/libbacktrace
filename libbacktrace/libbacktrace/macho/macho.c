@@ -1247,8 +1247,10 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
     struct backtrace_base_address zero_base_address;
 
     memset(&zero_base_address, 0, sizeof zero_base_address);
+    // The symbols are in the list even if a later step fails.
     if (!macho_add(state, filename, descriptor, 0, NULL, zero_base_address, 0,
-                   error_callback, data, &macho_fileline_fn, &found_sym)) {
+                   error_callback, data, &macho_fileline_fn, &found_sym) &&
+        !found_sym) {
       return 0;
     }
   }

@@ -40,10 +40,11 @@ enum { ADDRESS = 0x4000 };
 
 static const unsigned char build_id[17] = "0123456789abcdef";
 
-// An executable with the symbols "_first" at ADDRESS, "_second" 0x20 bytes
-// later and an undefined one in between. "_end" follows because the reader
-// does not report the last symbol: nothing says where it ends.
-static struct object_file macho_file(int is_64) {
+// Append the symbols "_first" at ADDRESS, "_second" 0x20 bytes later and an
+// undefined one in between, for the load command at COMMAND. "_end" follows
+// because the reader does not report the last symbol: nothing says where it
+// ends.
+static void put_symbols(struct object_file *file, int is_64, size_t command) {
   static const struct {
     uint32_t name;
     uint32_t type;
@@ -51,40 +52,43 @@ static struct object_file macho_file(int is_64) {
   } symbols[] = {
       {1, 0x0e, 0}, {8, 0x01, 0x10}, {19, 0x0e, 0x20}, {27, 0x0e, 0x30}};
   const size_t count = sizeof symbols / sizeof symbols[0];
+
+  object_file_set(file, command, 2, 4);  // cmd: LC_SYMTAB
+  object_file_set(file, command + 4, 24, 4);
+  object_file_set(file, command + 8, file->size, 4);
+  object_file_set(file, command + 12, count, 4);
+  object_file_set(file, command + 16, file->size + (count * (is_64 ? 16 : 12)),
+                  4);
+  object_file_set(file, command + 20, 32, 4);  // strsize
+
+  for (size_t i = 0; i < count; ++i) {
+    object_file_put(file, symbols[i].name, 4);
+    object_file_put(file, symbols[i].type, 1);
+    object_file_put(file, 1, 1);  // n_sect
+    object_file_put(file, 0, 2);  // n_desc
+    object_file_put(file, ADDRESS + symbols[i].offset, is_64 ? 8 : 4);
+  }
+
+  object_file_put_text(file, "", 1);
+  object_file_put_text(file, "_first", 7);
+  object_file_put_text(file, "_undefined", 11);
+  object_file_put_text(file, "_second", 8);
+  object_file_put_text(file, "_end", 5);
+}
+
+// An executable with these symbols.
+static struct object_file macho_file(int is_64) {
   const size_t header_size = is_64 ? 32 : 28;
-  const size_t symbol_size = is_64 ? 16 : 12;
-  const size_t command_size = 24;
-  const size_t symbols_offset = header_size + command_size;
   struct object_file file = {.size = 0};
 
   object_file_put(&file, is_64 ? 0xfeedfacf : 0xfeedface, 4);
-  object_file_put(&file, 0, 4);  // cputype
-  object_file_put(&file, 0, 4);  // cpusubtype
-  object_file_put(&file, 2, 4);  // filetype: MH_EXECUTE
-  object_file_put(&file, 1, 4);  // ncmds
-  object_file_put(&file, command_size, 4);
-  object_file_pad(&file, header_size);
-
-  object_file_put(&file, 2, 4);  // cmd: LC_SYMTAB
-  object_file_put(&file, command_size, 4);
-  object_file_put(&file, symbols_offset, 4);
-  object_file_put(&file, count, 4);
-  object_file_put(&file, symbols_offset + (count * symbol_size), 4);
-  object_file_put(&file, 32, 4);  // strsize
-
-  for (size_t i = 0; i < count; ++i) {
-    object_file_put(&file, symbols[i].name, 4);
-    object_file_put(&file, symbols[i].type, 1);
-    object_file_put(&file, 1, 1);  // n_sect
-    object_file_put(&file, 0, 2);  // n_desc
-    object_file_put(&file, ADDRESS + symbols[i].offset, is_64 ? 8 : 4);
-  }
-
-  object_file_put_text(&file, "", 1);
-  object_file_put_text(&file, "_first", 7);
-  object_file_put_text(&file, "_undefined", 11);
-  object_file_put_text(&file, "_second", 8);
-  object_file_put_text(&file, "_end", 5);
+  object_file_put(&file, 0, 4);   // cputype
+  object_file_put(&file, 0, 4);   // cpusubtype
+  object_file_put(&file, 2, 4);   // filetype: MH_EXECUTE
+  object_file_put(&file, 1, 4);   // ncmds
+  object_file_put(&file, 24, 4);  // sizeofcmds
+  object_file_pad(&file, header_size + 24);
+  put_symbols(&file, is_64, header_size);
   return file;
 }
 
@@ -191,6 +195,27 @@ static void test_damage(const char *path) {
 }
 
 #endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
+
+// The symbols of a file whose DWARF has a version that does not exist: the
+// load command for the UUID becomes the one for the symbols.
+static void test_unusable_dwarf(const char *path) {
+  for (int is_64 = 0; is_64 <= 1; ++is_64) {
+    struct object_file file = macho_debug_file(is_64, 1);
+    const size_t header_size = is_64 ? 32 : 28;
+    const size_t debug_info = header_size + 24 + (is_64 ? 72 : 56) +
+                              ((size_t)DEBUG_MAX * (is_64 ? 80 : 68));
+    struct lookup result;
+
+    put_symbols(&file, is_64, header_size);
+    object_file_set(&file, debug_info + 4, 99, 2);
+    result = object_file_syminfo(&file, path, ADDRESS + 0x18);
+    check_that(
+        "the symbols stay if the DWARF cannot be used",
+        result.errors == 1 &&
+            strstr(result.message, "unrecognized DWARF version") != NULL &&
+            result.calls == 1 && strcmp(result.name, "first") == 0);
+  }
+}
 
 static void test_symbols(const char *path) {
   struct object_file file;
@@ -339,6 +364,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     test_lines(path);
   }
   object_file_set_flags(FILE_FLAGS_MIN);
+  test_unusable_dwarf(path);
   test_dsym(path);
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_damage(path);

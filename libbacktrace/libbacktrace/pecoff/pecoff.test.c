@@ -251,6 +251,29 @@ static void test_section_name_out_of_range(const char *path) {
                "second_function", IMAGE_BASE + SECTION + 0x40);
 }
 
+// The file of pe_debug_file() with the function "_first" at 0x10, and with
+// DWARF in a version that does not exist.
+static void test_unusable_dwarf(const char *path) {
+  const struct object_file debug = pe_debug_file(1);
+  const size_t debug_info = 0x80 + 4 + 20 + 240 + ((size_t)DEBUG_MAX * 40);
+  struct object_file file = debug;
+  struct lookup result;
+  uint32_t strings;
+
+  memcpy(&strings, debug.data + 0x80 + 4 + 8, sizeof strings);
+  file.size = strings;
+  object_file_put_text(&file, "_first", 8);
+  put_symbol(&file, 0x10, 0x20);
+  object_file_put_bytes(&file, debug.data + strings, debug.size - strings);
+  object_file_set(&file, 0x80 + 4 + 12, 1, 4);  // number of symbols
+  object_file_set(&file, debug_info + 4, 99, 2);
+  result = object_file_syminfo(&file, path, IMAGE_BASE + 0x18);
+  check_that("the symbols stay if the DWARF cannot be used",
+             result.errors == 1 &&
+                 strstr(result.message, "unrecognized DWARF version") != NULL &&
+                 result.calls == 1 && strcmp(result.name, "_first") == 0);
+}
+
 // The last DWARF section ends 4 GiB behind the others: with a size_t of 32
 // bits, its end must not become smaller than its start.
 static void test_far_section(const char *path) {
@@ -294,6 +317,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   object_file_set_flags(FILE_FLAGS_MIN);
   test_similar_section_name(path);
   test_section_name_out_of_range(path);
+  test_unusable_dwarf(path);
   test_far_section(path);
   file.size = 0;
   object_file_put_text(&file, "\177ELF", 256);

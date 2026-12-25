@@ -321,7 +321,57 @@ static void test_late_thread(const char *path) {
   check_plain_line("line numbers that another thread found", &result);
 }
 
+// Symbols, and DWARF in a version that does not exist.
+static struct object_file unusable_dwarf_file(void) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options = plain_unit(4, TEXT);
+  struct elf_file elf;
+
+  memset(&sections, 0, sizeof sections);
+  options.address_size = WORD;
+  (void)add_unit(&sections, &options);
+  object_file_set(&sections.data[DEBUG_INFO], 4, 99, 2);
+  begin_file(&elf, 0);
+  add_symbols(&elf, SYMTAB, TEXT);
+  add_dwarf(&elf, &sections);
+  return end_file(&elf);
+}
+
+static void check_unusable_dwarf(const char *path) {
+  const struct object_file file = unusable_dwarf_file();
+  struct lookup result;
+
+  result = object_file_syminfo(&file, path, TEXT + 0x48);
+  check_that("the symbols stay if the DWARF cannot be used",
+             result.errors == 1 &&
+                 strstr(result.message, "unrecognized DWARF version") != NULL &&
+                 result.calls == 1 && strcmp(result.name, "second") == 0);
+  result = object_file_pcinfo(&file, path, TEXT + 0x48);
+  check_that("a line has the name of the symbol then",
+             result.errors == 1 && result.calls == 1 &&
+                 result.frames[0].file[0] == '\0' &&
+                 strcmp(result.frames[0].function, "second") == 0);
+}
+
 #ifdef HAVE_DL_ITERATE_PHDR
+
+// The loaded modules are still read if the DWARF of the program is unusable.
+static void test_module_of_unusable_program(const char *path) {
+  const struct object_file module = debug_file();
+  const struct object_file program = unusable_dwarf_file();
+  struct lookup result;
+  char name[4200];
+
+  (void)snprintf(name, sizeof name, "%s.module", path);
+  object_file_write(&module, name);
+  module_path = name;
+  result = object_file_pcinfo(&program, path, TEXT + 4);
+  check_that(
+      "lines of a module next to a program with unusable DWARF",
+      result.errors == 1 && result.calls == 1 && result.frames[0].line == 10);
+  module_path = NULL;
+  object_file_remove(name);
+}
 
 // A program with symbols and a loaded module that has only DWARF.
 static void test_module(const char *path) {
@@ -952,8 +1002,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   size, also if other symbols are at the same address or inside it, or its
   //   file and line; a debug file with another checksum or build ID does not
   //   count; each wrong field gives one error that names it; a damaged debug
-  //   file does not hide the symbols of the program; a damaged file ends
-  //   without a crash.
+  //   file and unusable DWARF do not hide the symbols of the program; a
+  //   damaged file ends without a crash.
   // Why it matters: linkers do not produce these files on request, and a
   //   program with a damaged file must not crash when it reports an error.
   char path[1024];
@@ -963,12 +1013,14 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     object_file_set_flags(flags);
     test_symbols(path);
     test_lines(path);
+    check_unusable_dwarf(path);
   }
   for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
     test_file_only(path, flags);
     object_file_set_flags(flags);
 #ifdef HAVE_DL_ITERATE_PHDR
     test_module(path);
+    test_module_of_unusable_program(path);
     test_program_with_name(path);
 #endif
   }

@@ -1105,7 +1105,7 @@ int backtrace_initialize(struct backtrace_state *state,
   int ret;
   int found_sym;
   int found_dwarf;
-  fileline coff_fileline_fn;
+  fileline coff_fileline_fn = coff_nodebug;
   // The module of the file DESCRIPTOR, or 0 without Windows.
   uintptr_t module_handle = 0;
 #ifdef HAVE_TLHELP32_H
@@ -1125,7 +1125,8 @@ int backtrace_initialize(struct backtrace_state *state,
 
   ret = coff_add(state, descriptor, error_callback, data, &coff_fileline_fn,
                  &found_sym, &found_dwarf, module_handle);
-  if (!ret) {
+  // The symbols are in the list even if a later step failed.
+  if (!ret && !found_sym) {
     return 0;
   }
 

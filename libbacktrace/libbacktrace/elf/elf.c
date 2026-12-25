@@ -6905,7 +6905,8 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
     ret = elf_add(state, filename, descriptor, NULL, 0, zero_base_address, NULL,
                   error_callback, data, &elf_fileline_fn, &found_sym,
                   &found_dwarf, NULL, 1, 0, NULL, 0);
-    if (!ret) {
+    // The symbols are in the list even if a later step failed.
+    if (!ret && !found_sym) {
       return 0;
     }
   }

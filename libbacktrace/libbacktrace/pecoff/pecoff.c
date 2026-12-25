@@ -823,6 +823,10 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     *found_sym = 1;
 
     coff_add_syminfo_data(state, sdata);
+
+    // The names in the list point into the string table, so it has to stay,
+    // even if a later step fails.
+    str_view_valid = 0;
   }
 
   backtrace_release_view(state, &sects_view, error_callback, data);

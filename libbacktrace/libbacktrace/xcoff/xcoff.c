@@ -1078,6 +1078,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   int syms_view_valid;
   int str_view_valid;
   int dwarf_view_valid;
+  int has_dwarf;
   int magic_ok;
   int i;
   struct dwarf_sections dwarf_sections;
@@ -1090,6 +1091,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   memset(&str_view, 0, sizeof str_view);
   str_view_valid = 0;
   dwarf_view_valid = 0;
+  has_dwarf = 0;
 
   str_size = 0;
 
@@ -1223,6 +1225,10 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     *found_sym = 1;
 
     xcoff_add_syminfo_data(state, sdata);
+
+    // The names in the list point into the string table, so it has to stay,
+    // even if a later step fails.
+    str_view_valid = 0;
   }
 
   // Read all the DWARF sections in a single view, since they are
@@ -1309,11 +1315,14 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
                              NULL /* returned fileline_entry */)) {
       goto fail;
     }
+    // The state refers to the view now.
+    dwarf_view_valid = 0;
+    has_dwarf = 1;
   }
 
   // Read the XCOFF line number entries if DWARF sections not found.
 
-  if (!dwarf_view_valid && fhdr.f_symptr != 0 && lnnoptr != 0) {
+  if (!has_dwarf && fhdr.f_symptr != 0 && lnnoptr != 0) {
     uint64_t linenos_size = (uint64_t)nlnno * LINESZ;
 
     // We never release this view.
@@ -1328,6 +1337,8 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
             state, base_address, sects, fhdr.f_nscns, syms_view.data,
             fhdr.f_nsyms, str_view.data, (size_t)str_size, linenos_view.data,
             (size_t)linenos_size, lnnoptr, error_callback, data)) {
+      // The state refers to the view now.
+      linenos_view_valid = 0;
       *fileline_fn = xcoff_fileline;
     }
   }

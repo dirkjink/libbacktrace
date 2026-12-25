@@ -209,6 +209,36 @@ static void test_similar_section_name(const char *path) {
   check_frame("section with a similar name", &result, 0, 1, "", 0, "");
 }
 
+// The string table is at the end of a page and of the file, and the name of a
+// section is behind it. A view of the table can have the size of a page, but
+// starts in the middle of one: what follows is nothing or another view of the
+// file, where the name of a DWARF section is at the same place.
+static void test_section_name_out_of_range(const char *path) {
+  const struct object_file file = pe_file(1);
+  const size_t section = 0x80 + 4 + 20 + 240;
+  const size_t symbols = section + 40;
+  const size_t page = 0x1000;
+  const size_t place = 0x300;
+  const size_t strings = 20;
+  struct object_file changed = file;
+  struct lookup result;
+  char name[16] = "";
+
+  changed.size = symbols;
+  object_file_pad(&changed, place);
+  (void)object_file_put_string(&changed, ".debug_info");
+  object_file_pad(&changed, page - (file.size - symbols));
+  object_file_set(&changed, 0x80 + 4 + 8, changed.size, 4);
+  object_file_put_bytes(&changed, file.data + symbols, file.size - symbols);
+  (void)snprintf(name, sizeof name, "/%u", (unsigned)(strings + place));
+  memcpy(changed.data + section, name, 8);
+  // At the start of the file, where no DWARF section can be.
+  object_file_set(&changed, section + 16, 0x10, 4);
+  result = object_file_syminfo(&changed, path, IMAGE_BASE + SECTION + 0x40);
+  check_symbol("section name behind the string table", &result,
+               "second_function", IMAGE_BASE + SECTION + 0x40);
+}
+
 // The last DWARF section ends 4 GiB behind the others: with a size_t of 32
 // bits, its end must not become smaller than its start.
 static void test_far_section(const char *path) {
@@ -251,6 +281,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   }
   object_file_set_flags(FILE_FLAGS_MIN);
   test_similar_section_name(path);
+  test_section_name_out_of_range(path);
   test_far_section(path);
   file.size = 0;
   object_file_put_text(&file, "\177ELF", 256);

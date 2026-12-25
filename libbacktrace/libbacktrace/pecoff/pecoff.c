@@ -268,14 +268,16 @@ static int coff_short_name_eq(const char *name, const char *cname) {
   return name[8] == 0;
 }
 
-// Return true iff NAME is the same as string at offset OFF.
+// Return true iff NAME is the same as the string at offset OFF of the string
+// table STRTAB, which has STRTAB_SIZE bytes and ends with a zero byte.  The
+// table is NULL if the file has none.
 
 static int coff_long_name_eq(const char *name, unsigned int off,
-                             struct backtrace_view *str_view) {
-  if (str_view->data == NULL || off >= str_view->len) {
+                             const char *strtab, size_t strtab_size) {
+  if (strtab == NULL || off >= strtab_size) {
     return 0;
   }
-  return strcmp(name, (const char *)str_view->data + off) == 0;
+  return strcmp(name, strtab + off) == 0;
 }
 
 // Compare struct coff_symbol for qsort.
@@ -777,7 +779,9 @@ static int coff_add(struct backtrace_state *state, int descriptor,
       int match;
 
       if (name_off != 0) {
-        match = coff_long_name_eq(dbg_name, name_off, &str_view);
+        match =
+            coff_long_name_eq(dbg_name, name_off,
+                              str_view_valid ? str_view.data : NULL, str_size);
       } else {
         match = coff_short_name_eq(dbg_name, s->name);
       }

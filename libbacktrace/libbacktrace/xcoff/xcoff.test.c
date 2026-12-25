@@ -418,7 +418,7 @@ enum { MODULE_START = 0x7000000 };
 // The loaded modules: ld_info structures one after the other.
 static union {
   struct ld_info first;
-  char bytes[2048];
+  char bytes[16384];  // For names of any usual length.
 } loaded;
 static size_t loaded_size;
 
@@ -448,6 +448,11 @@ static void load_module(const char *file, const char *member, uintptr_t start) {
     const unsigned int next = (unsigned int)(at - last);
     memcpy(loaded.bytes + last + offsetof(struct ld_info, ldinfo_next), &next,
            sizeof next);
+  }
+  if (sizeof loaded.bytes - at <
+      names + strlen(file) + 1 + strlen(member) + 1 + 15) {
+    (void)fprintf(stderr, "the paths of the modules are too long: %s\n", file);
+    exit(EXIT_FAILURE);
   }
   memset(&info, 0, sizeof info);
   info.ldinfo_textorg = (void *)start;

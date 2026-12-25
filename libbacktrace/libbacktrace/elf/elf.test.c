@@ -404,6 +404,39 @@ static void test_compressed(const char *path) {
   }
 }
 
+// A compressed section that the reader cannot use counts as empty: the
+// program has no debug information then, and nothing else happens.
+static void test_unusable_compression(const char *path) {
+  struct object_file content = {.size = 0};
+  struct object_file file;
+  struct elf_file elf;
+  struct lookup result;
+
+  for (int i = 0; i < 4; ++i) {
+    static const char *const tests[] = {
+        "compressed section without contents behind its header",
+        "unknown kind of compression", "section shorter than its header",
+        "damaged zstd section"};
+    const uint64_t kinds[] = {1, 77, 1, 2};
+
+    content.size = 0;
+    object_file_put(&content, kinds[i], WORD);
+    object_file_put(&content, 0x40, WORD);
+    object_file_put(&content, 1, WORD);
+    object_file_pad(&content, content.size + (i == 0 ? 0 : 0x20));
+    if (i == 2) {
+      content.size = (size_t)2 * WORD;
+    }
+    begin_file(&elf, 0);
+    add_symbols(&elf, SYMTAB, TEXT);
+    add_section(&elf, ".debug_info", PROGBITS, FLAG_COMPRESSED, 0, 0,
+                content.data, content.size);
+    file = end_file(&elf);
+    result = object_file_pcinfo(&file, path, TEXT + 0x48);
+    check_frame(tests[i], &result, 0, 1, "", 0, "second");
+  }
+}
+
 // Symbols, and DWARF in a version that does not exist.
 static struct object_file unusable_dwarf_file(void) {
   static struct dwarf_unit_sections sections;
@@ -1138,8 +1171,8 @@ static void test_damage(const char *path) {
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the reader of ELF files on small executables that the
-  //   test writes: symbols, DWARF sections, extended section numbers,
-  //   function descriptors, debug files found by .gnu_debuglink,
+  //   test writes: symbols, DWARF sections, also compressed, extended section
+  //   numbers, function descriptors, debug files found by .gnu_debuglink,
   //   .gnu_debugaltlink and build ID, .gnu_debugdata, a program with a loaded
   //   module, a program that the system lists by a name, a single file
   //   without the loaded modules, and files with one
@@ -1162,6 +1195,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     test_lines(path);
     check_unusable_dwarf(path);
     test_compressed(path);
+    test_unusable_compression(path);
   }
   for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
     test_file_only(path, flags);
@@ -1190,7 +1224,11 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_damage(path);
   for (int is_gnu = 0; is_gnu <= 1; ++is_gnu) {
-    const struct object_file file = compressed_file(is_gnu, 99);
+    struct object_file file = compressed_file(is_gnu, 5);
+
+    object_file_fail_allocations(&file, path, TEXT + 0x24);
+    object_file_damage(&file, path, TEXT + 0x24);
+    file = compressed_file(is_gnu, 99);
     check_that("nothing is kept of compressed DWARF that cannot be used",
                object_file_kept_blocks(&file, path, TEXT) == 1);
   }

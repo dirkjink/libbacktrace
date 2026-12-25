@@ -6840,20 +6840,18 @@ static int
   int found_sym;
   int found_dwarf;
 
-  // There is not much we can do if we don't have the module name,
-  // unless executable is ET_DYN, where we expect the very first
-  // phdr_callback to be for the PIE.
-  if (info->dlpi_name == NULL || info->dlpi_name[0] == '\0') {
-    if (pd->exe_descriptor == -1) {
-      return 0;
-    }
+  // The first call is for the executable.  If its descriptor is still open, it
+  // is a PIE, whose address we learn here.  Most systems give it no name.
+  // musl gives the one it was started with, which can be a relative path that
+  // means another file by now, so don't open it again by that name.
+  if (pd->exe_descriptor != -1) {
     filename = pd->exe_filename;
     descriptor = pd->exe_descriptor;
     pd->exe_descriptor = -1;
   } else {
-    if (pd->exe_descriptor != -1) {
-      backtrace_close(pd->exe_descriptor, pd->error_callback, pd->data);
-      pd->exe_descriptor = -1;
+    // There is not much we can do if we don't have the module name.
+    if (info->dlpi_name == NULL || info->dlpi_name[0] == '\0') {
+      return 0;
     }
 
     filename = info->dlpi_name;

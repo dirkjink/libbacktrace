@@ -289,8 +289,11 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_NAME STREQUAL "Linux
   function(libbacktrace_add_foreign_program_test name format target)
     set(tools CLANG=${LIBBACKTRACE_CLANG} LLD=${libbacktrace_lld_directory} NM=${LIBBACKTRACE_LLVM_NM}
       STRIP=${LIBBACKTRACE_LLVM_STRIP} DSYMUTIL=${LIBBACKTRACE_LLVM_DSYMUTIL})
+    set(tool_files ${LIBBACKTRACE_CLANG} ${LIBBACKTRACE_LD64_LLD} ${LIBBACKTRACE_LLVM_NM}
+      ${LIBBACKTRACE_LLVM_STRIP} ${LIBBACKTRACE_LLVM_DSYMUTIL})
     if(ARGC GREATER 3)
       set(tools GCC=${ARGV3} NM=${ARGV4} STRIP=${ARGV5})
+      set(tool_files ${ARGV3} ${ARGV4} ${ARGV5})
     endif()
     set(source ${PROJECT_SOURCE_DIR}/libbacktrace/testing/foreign_program)
     set(output ${PROJECT_BINARY_DIR}/foreign-programs/${name})
@@ -308,6 +311,8 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_NAME STREQUAL "Linux
         ${target} ${source} ${output}
       DEPENDS ${PROJECT_SOURCE_DIR}/tools/build_foreign_program.sh
         ${source}/main.c ${source}/second.c ${source}/inlined.h
+        # An update of a tool keeps its path, but changes the programs.
+        ${tool_files}
       COMMENT "Building the program for ${target}"
       VERBATIM)
     set(test libbacktrace.foreign_program.test.${format}.${name})

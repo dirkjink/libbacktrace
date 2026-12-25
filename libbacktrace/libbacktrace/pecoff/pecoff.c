@@ -63,6 +63,8 @@ typedef VOID(CALLBACK *LDR_DLL_NOTIFICATION)(ULONG,
                                              PVOID);
 typedef NTSTATUS(NTAPI *LDR_REGISTER_FUNCTION)(ULONG, LDR_DLL_NOTIFICATION,
                                                PVOID, PVOID *);
+typedef NTSTATUS(NTAPI *LDR_UNREGISTER_FUNCTION)(PVOID);
+typedef BOOLEAN(NTAPI *RTL_SHUTDOWN_FUNCTION)(void);
 #endif
 
 // Coff file header.
@@ -973,6 +975,96 @@ dll_notification(ULONG reason, struct dll_notification_data *notification_data,
   }
 }
 
+// A registration of dll_notification.  Each state has its own.
+
+struct dll_registration {
+  struct dll_registration *next;
+  LDR_UNREGISTER_FUNCTION unregister_func;
+  PVOID cookie;
+};
+
+// The registrations made by this copy of libbacktrace.
+
+static struct dll_registration *dll_registrations;
+
+// Ask Windows to call dll_notification for STATE.  Without this, only the
+// DLLs that are loaded later are missing, so this is not an error, except that
+// a lack of memory is reported.
+
+static void register_dll_notification(struct backtrace_state *state,
+                                      backtrace_error_callback error_callback,
+                                      void *data) {
+  HMODULE nt_dll_handle;
+  LDR_REGISTER_FUNCTION register_func;
+  LDR_UNREGISTER_FUNCTION unregister_func;
+  struct dll_registration *registration;
+
+  nt_dll_handle = GetModuleHandleW(L"ntdll.dll");
+  if (nt_dll_handle == NULL) {
+    return;
+  }
+
+  // Never register what cannot be undone, see unregister_dll_notifications.
+  register_func =
+      (void *)GetProcAddress(nt_dll_handle, "LdrRegisterDllNotification");
+  unregister_func =
+      (void *)GetProcAddress(nt_dll_handle, "LdrUnregisterDllNotification");
+  if (register_func == NULL || unregister_func == NULL) {
+    return;
+  }
+
+  registration = ((struct dll_registration *)backtrace_alloc(
+      state, sizeof *registration, error_callback, data));
+  if (registration == NULL) {
+    return;
+  }
+  registration->unregister_func = unregister_func;
+
+  // Don't pass ERROR_CALLBACK and DATA: they are only valid during this call.
+  if (register_func(0, &dll_notification, state, &registration->cookie) != 0) {
+    backtrace_free(state, registration, sizeof *registration, error_callback,
+                   data);
+    return;
+  }
+
+  do {
+    registration->next = backtrace_atomic_load_pointer(&dll_registrations);
+  } while (!__sync_bool_compare_and_swap(&dll_registrations, registration->next,
+                                         registration));
+}
+
+// Runs when the module with this copy of libbacktrace is unloaded, which can
+// be a plugin.  Windows would go on calling dll_notification, whose code is
+// gone then, and the program would crash.  What is left of the states is lost
+// like the states themselves.
+
+__attribute__((destructor)) static void unregister_dll_notifications(void) {
+  struct dll_registration *registration;
+  HMODULE nt_dll_handle;
+  RTL_SHUTDOWN_FUNCTION is_shutdown;
+
+  // No other thread runs code of this module any more.
+  registration = dll_registrations;
+  if (registration == NULL) {
+    return;
+  }
+
+  // At the end of the process, a thread that no longer exists may hold the
+  // lock of the registrations.  Nothing is loaded any more then.
+  nt_dll_handle = GetModuleHandleW(L"ntdll.dll");
+  if (nt_dll_handle != NULL) {
+    is_shutdown =
+        (void *)GetProcAddress(nt_dll_handle, "RtlDllShutdownInProgress");
+    if (is_shutdown != NULL && is_shutdown()) {
+      return;
+    }
+  }
+
+  for (; registration != NULL; registration = registration->next) {
+    registration->unregister_func(registration->cookie);
+  }
+}
+
 // Return the handle of the loaded module whose file is FILENAME, which is a
 // DLL if libbacktrace is used for the symbols of a DLL.  Return the handle
 // of the executable if there is no such module.
@@ -1017,7 +1109,6 @@ int backtrace_initialize(struct backtrace_state *state,
 #endif
 
 #ifdef HAVE_WINDOWS_H
-  HMODULE nt_dll_handle;
   int is_executable = 0;
 
   if (!state->file_only) {
@@ -1077,24 +1168,11 @@ int backtrace_initialize(struct backtrace_state *state,
 #endif
 
 #ifdef HAVE_WINDOWS_H
-  // Don't register for notifications on behalf of a DLL: we can't undo it,
-  // and Windows would call us after the DLL has been unloaded.  Windows calls
-  // us in the thread that loads a DLL, so STATE must allow for threads.
+  // A state for the symbols of a DLL does not follow what the program loads.
+  // Windows calls us in the thread that loads a DLL, so STATE must allow for
+  // threads.
   if (is_executable && state->threaded) {
-    nt_dll_handle = GetModuleHandleW(L"ntdll.dll");
-    if (nt_dll_handle) {
-      LDR_REGISTER_FUNCTION register_func;
-      const char register_name[] = "LdrRegisterDllNotification";
-      register_func = (void *)GetProcAddress(nt_dll_handle, register_name);
-
-      if (register_func) {
-        PVOID cookie;
-
-        // Don't pass ERROR_CALLBACK and DATA: they are only valid
-        // during this call.
-        register_func(0, &dll_notification, state, &cookie);
-      }
-    }
+    register_dll_notification(state, error_callback, data);
   }
 #endif  // defined(HAVE_WINDOWS_H)
 

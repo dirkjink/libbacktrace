@@ -509,6 +509,10 @@ the program has unloaded it. Two limits follow:
   loaded. Loading and unloading DLLs again and again therefore takes more
   memory each time.
 
+A Windows plugin with its own copy of the library can be unloaded: the copy
+then stops reading loaded DLLs. Its states end with it. Let no thread use one
+while the plugin is unloaded, as with any other code of the plugin.
+
 On macOS, let no other thread unload a module during the first call that needs
 symbols or line numbers. The system gives the name and the address of a module
 in separate calls, so one module could get the address of another.

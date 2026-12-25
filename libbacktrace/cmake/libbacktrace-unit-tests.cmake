@@ -475,6 +475,15 @@ if(WIN32 AND libbacktrace_platform STREQUAL "pecoff")
     DEFINITIONS LIBBACKTRACE_TEST_DLL="$<TARGET_FILE:libbacktrace_loaded_module>"
     LINK_OPTIONS LINKER:--strip-debug)
   add_dependencies(libbacktrace.pecoff.pecoff_dll.test libbacktrace_loaded_module)
+
+  # A plugin with its own copy of the library.
+  add_library(libbacktrace_plugin MODULE libbacktrace/testing/plugin.c)
+  target_link_libraries(libbacktrace_plugin PRIVATE libbacktrace)
+  libbacktrace_add_unit_test(libbacktrace/pecoff/pecoff_unload.test.c
+    SOURCES ${libbacktrace_object_file_sources}
+    DEFINITIONS LIBBACKTRACE_TEST_DLL="$<TARGET_FILE:libbacktrace_loaded_module>"
+      LIBBACKTRACE_TEST_PLUGIN="$<TARGET_FILE:libbacktrace_plugin>")
+  add_dependencies(libbacktrace.pecoff.pecoff_unload.test libbacktrace_loaded_module libbacktrace_plugin)
 endif()
 
 if(NOT libbacktrace_platform STREQUAL "elf")

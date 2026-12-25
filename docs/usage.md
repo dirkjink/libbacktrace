@@ -124,7 +124,8 @@ The same goes for a function that incomplete debug information leaves out.
 ## Format the frames yourself
 
 `backtrace_full()` calls your function for each frame. The `data` pointer
-carries your own state:
+carries your own state. `PRIxPTR` from `<inttypes.h>` prints an address in full;
+`%lx` would cut it off on 64-bit Windows:
 
 ```c
 struct trace {
@@ -137,8 +138,8 @@ static int on_frame(void *data, uintptr_t pc, const char *filename, int lineno,
                     const char *function) {
   struct trace *trace = data;
 
-  fprintf(trace->out, "#%d 0x%lx %s at %s:%d\n", trace->depth,
-          (unsigned long)pc, function != NULL ? function : "???",
+  fprintf(trace->out, "#%d 0x%" PRIxPTR " %s at %s:%d\n",
+          trace->depth, pc, function != NULL ? function : "???",
           filename != NULL ? filename : "???", lineno);
   ++trace->depth;
   return trace->depth >= trace->max_depth;  // non-zero stops the trace
@@ -213,10 +214,10 @@ static void on_symbol(void *data, uintptr_t pc, const char *symname,
   (void)data;
   (void)symsize;
   if (symname == NULL) {
-    printf("0x%lx: no symbol\n", (unsigned long)pc);
+    printf("0x%" PRIxPTR ": no symbol\n", pc);
   } else {
-    printf("0x%lx: %s+0x%lx\n", (unsigned long)pc, symname,
-           (unsigned long)(pc - symval));
+    printf("0x%" PRIxPTR ": %s+0x%" PRIxPTR "\n", pc, symname,
+           pc - symval);
   }
 }
 

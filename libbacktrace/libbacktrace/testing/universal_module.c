@@ -13,3 +13,7 @@ void universal_module_filler(void) { __asm__ volatile(".space 0x1000"); }
 
 extern int universal_module_function(int value);
 int universal_module_function(int value) { return value + 1; }
+
+// Behind the functions: the reader does not report the last symbol of a file.
+extern int universal_module_data;
+int universal_module_data = 1;

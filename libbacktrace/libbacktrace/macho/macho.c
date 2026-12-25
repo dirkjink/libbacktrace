@@ -1161,22 +1161,20 @@ fail:
 
 #ifdef HAVE_MACH_O_DYLD_H
 
-// Initialize the backtrace data we need from a Mach-O executable
-// using the dyld support functions.  This closes descriptor.
+// Add the backtrace data of the images that dyld has loaded.  FILENAME, which
+// is open as DESCRIPTOR, is usually one of them.  This closes DESCRIPTOR.  The
+// caller has set *FILELINE_FN and *FOUND_SYM.
 
-int backtrace_initialize(struct backtrace_state *state, const char *filename,
-                         int descriptor,
-                         backtrace_error_callback error_callback, void *data,
-                         fileline *fileline_fn) {
+static void macho_add_images(struct backtrace_state *state,
+                             const char *filename, int descriptor,
+                             backtrace_error_callback error_callback,
+                             void *data, fileline *fileline_fn,
+                             int *found_sym) {
   uint32_t c;
   uint32_t i;
   int closed_descriptor;
-  int found_sym;
-  fileline macho_fileline_fn;
 
   closed_descriptor = 0;
-  found_sym = 0;
-  macho_fileline_fn = macho_nodebug;
 
   // The calls of dyld are separate, so an index means another image if one is
   // unloaded in between.  docs/usage.md asks the program not to do that.
@@ -1212,43 +1210,47 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
     (void)macho_add(state, name, d, 0, NULL, base_address, 0, error_callback,
                     data, &mff, &mfs);
     if (mff != macho_nodebug) {
-      macho_fileline_fn = mff;
+      *fileline_fn = mff;
     }
     if (mfs) {
-      found_sym = 1;
+      *found_sym = 1;
     }
   }
 
   if (!closed_descriptor) {
     backtrace_close(descriptor, error_callback, data);
   }
-
-  *fileline_fn =
-      backtrace_publish(state, found_sym, macho_syminfo, macho_nosyms,
-                        macho_fileline_fn, macho_nodebug);
-
-  return 1;
 }
 
-#else  // !defined (HAVE_MACH_O_DYLD_H)
+#endif  // defined (HAVE_MACH_O_DYLD_H)
 
-// Initialize the backtrace data we need from a Mach-O executable
-// without using the dyld support functions.  This closes
-// descriptor.
+// Initialize the backtrace data we need from a Mach-O executable.
+// This closes descriptor.
 
 int backtrace_initialize(struct backtrace_state *state, const char *filename,
                          int descriptor,
                          backtrace_error_callback error_callback, void *data,
                          fileline *fileline_fn) {
-  fileline macho_fileline_fn;
-  struct backtrace_base_address zero_base_address;
-  int found_sym;
+  fileline macho_fileline_fn = macho_nodebug;
+  int found_sym = 0;
+  int use_dyld = 0;
 
-  macho_fileline_fn = macho_nodebug;
-  memset(&zero_base_address, 0, sizeof zero_base_address);
-  if (!macho_add(state, filename, descriptor, 0, NULL, zero_base_address, 0,
-                 error_callback, data, &macho_fileline_fn, &found_sym)) {
-    return 0;
+#ifdef HAVE_MACH_O_DYLD_H
+  if (!state->file_only) {
+    use_dyld = 1;
+    macho_add_images(state, filename, descriptor, error_callback, data,
+                     &macho_fileline_fn, &found_sym);
+  }
+#endif
+
+  if (!use_dyld) {
+    struct backtrace_base_address zero_base_address;
+
+    memset(&zero_base_address, 0, sizeof zero_base_address);
+    if (!macho_add(state, filename, descriptor, 0, NULL, zero_base_address, 0,
+                   error_callback, data, &macho_fileline_fn, &found_sym)) {
+      return 0;
+    }
   }
 
   *fileline_fn =
@@ -1257,5 +1259,3 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
 
   return 1;
 }
-
-#endif  // !defined (HAVE_MACH_O_DYLD_H)

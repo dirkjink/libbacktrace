@@ -15,23 +15,26 @@
 
 #ifdef HAVE_MACH_O_DYLD_H
 
-// The library reads the images that dyld has loaded, not the given file.
+// Without the flag for a single file, the library reads the files that dyld has
+// loaded, and not the given one.
+enum { FILE_FLAGS_MIN = BACKTRACE_FLAG_FILE_ONLY };
 
-int main(int argc ATTRIBUTE_UNUSED, char **argv) {
-  // What is tested: the symbol table of the running program, found through
-  //   dyld.
-  // Success criteria: the address of main() has the name "main", without
-  //   the underscore of the file.
-  // Why it matters: the names of functions without debug information come
-  //   from here.
-  const uintptr_t address = (uintptr_t)&main;
-  const struct lookup result = path_syminfo(argv[0], address);
+// The running program, at the address where it is loaded.
+static void test_running_program(const char *argv0,
+                                 int (*program)(int, char **)) {
+  const uintptr_t address = (uintptr_t)program;
+  struct lookup result;
 
+  object_file_set_flags(0);
+  result = path_syminfo(argv0, address);
   check_symbol("main", &result, "main", address);
-  return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
 #else  // !defined(HAVE_MACH_O_DYLD_H)
+
+enum { FILE_FLAGS_MIN = 0 };
+
+#endif  // !defined(HAVE_MACH_O_DYLD_H)
 
 enum { ADDRESS = 0x4000 };
 
@@ -146,15 +149,15 @@ static struct object_file macho_debug_file(int is_64, int with_dwarf) {
 // host with the content of PART.
 static struct object_file fat_file(const struct object_file *part, int is_64,
                                    int is_swapped) {
-#  if LIBBACKTRACE_IS(CPU_X86_64)
+#if LIBBACKTRACE_IS(CPU_X86_64)
   const uint32_t type = 0x01000007;
-#  elif LIBBACKTRACE_IS(CPU_X86)
+#elif LIBBACKTRACE_IS(CPU_X86)
   const uint32_t type = 7;
-#  elif LIBBACKTRACE_IS(CPU_ARM64)
+#elif LIBBACKTRACE_IS(CPU_ARM64)
   const uint32_t type = 0x0100000c;
-#  else
+#else
   const uint32_t type = 0;
-#  endif
+#endif
   const uint32_t types[] = {99, type};
   const size_t offset = 256;
   struct object_file file = {.size = 0, .swap = is_swapped};
@@ -173,7 +176,7 @@ static struct object_file fat_file(const struct object_file *part, int is_64,
   return file;
 }
 
-#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
 
 static void test_damage(const char *path) {
   for (int is_64 = 0; is_64 <= 1; ++is_64) {
@@ -187,7 +190,7 @@ static void test_damage(const char *path) {
   }
 }
 
-#  endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
+#endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
 
 static void test_symbols(const char *path) {
   struct object_file file;
@@ -230,16 +233,16 @@ static void test_lines(const char *path) {
     check_inlined_line("inlined line", &result);
     result = object_file_syminfo(&file, path, ADDRESS);
     check_error("no symbol table", &result, "no symbol table in Mach-O");
-#  if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
-      LIBBACKTRACE_IS(CPU_ARM64)
+#if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
+    LIBBACKTRACE_IS(CPU_ARM64)
     for (int is_swapped = 0; is_swapped <= 1; ++is_swapped) {
       fat = fat_file(&file, is_64, is_swapped);
       result = object_file_pcinfo(&fat, path, ADDRESS + 4);
       check_plain_line("file with two architectures", &result);
     }
-#  endif
-#  if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
-      LIBBACKTRACE_IS(CPU_ARM64)
+#endif
+#if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
+    LIBBACKTRACE_IS(CPU_ARM64)
     // A file that contains itself.
     fat = fat_file(&file, is_64, 0);
     object_file_set(&fat, 8 + (is_64 ? 32 : 20) + 8, 0, is_64 ? 8 : 4);
@@ -249,7 +252,7 @@ static void test_lines(const char *path) {
     fat = fat_file(&fat, is_64, 0);
     result = object_file_pcinfo(&fat, path, ADDRESS + 4);
     check_error("fat file inside a fat file", &result, "inside a fat file");
-#  endif
+#endif
     fat = fat_file(&file, is_64, 0);
     object_file_set(&fat, 4, 1, 4);  // Without the one of the host.
     result = object_file_pcinfo(&fat, path, ADDRESS + 4);
@@ -315,7 +318,8 @@ static void test_dsym(const char *path) {
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the reader of Mach-O files on small executables, 32-bit
   //   and 64-bit, that the test writes: symbols, DWARF sections, files with
-  //   two architectures, dSYM files and files in another format. The variant
+  //   two architectures, dSYM files and files in another format; on macOS as
+  //   a single file, and also the running program. The variant
   //   "alloc" cuts the files off or changes them at each byte, and makes each
   //   allocation fail in turn.
   // Success criteria: an address inside a function gives its name without
@@ -324,21 +328,23 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   file does not hide the symbols of the program; what is missing gives
   //   one error that says so; a damaged file ends without a crash.
   // Why it matters: it shows on every system that the directory macho/ works;
-  //   the other tests of the reader need macOS.
+  //   the other tests of the reader need macOS. The names of functions
+  //   without debug information come from the symbols.
   char path[1024];
 
   object_file_path(path, sizeof path, argv[0]);
-  for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
+  for (int flags = FILE_FLAGS_MIN; flags <= FILE_FLAGS_MAX; ++flags) {
     object_file_set_flags(flags);
     test_symbols(path);
     test_lines(path);
   }
-  object_file_set_flags(0);
+  object_file_set_flags(FILE_FLAGS_MIN);
   test_dsym(path);
-#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_damage(path);
-#  endif
+#endif
+#ifdef HAVE_MACH_O_DYLD_H
+  test_running_program(argv[0], main);
+#endif
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
-
-#endif  // !defined(HAVE_MACH_O_DYLD_H)

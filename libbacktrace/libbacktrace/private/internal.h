@@ -93,6 +93,8 @@ struct backtrace_state {
   int threaded;
   // Non-zero if passing additional data.
   int moredata;
+  // Non-zero if FILENAME is the only module, at the addresses in the file.
+  int file_only;
   // There is no lock for the members from here to
   // fileline_initialization_failed.  If threaded, they are only accessed
   // with backtrace_atomic_* and __sync_bool_compare_and_swap: a thread

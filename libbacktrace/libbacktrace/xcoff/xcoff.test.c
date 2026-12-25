@@ -514,6 +514,12 @@ static void test_loaded_modules(const char *path) {
   check_symbol("symbol of the program", &result, "first",
                (uintptr_t)(TEXT_BASE + TEXT_OFFSET + 0x10));
 
+  object_file_set_flags(BACKTRACE_FLAG_FILE_ONLY);
+  result = object_file_pcinfo(&program, path, MODULE_START + TEXT_OFFSET + 4);
+  check_that("no shared object with a single file",
+             result.calls == 1 && result.frames[0].file[0] == '\0');
+  object_file_set_flags(0);
+
   // A chain of members that goes round, without the one that is loaded.
   archive = archive_file(&module, 128);
   object_file_write(&archive, archive_path);
@@ -598,7 +604,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   char path[1024];
 
   object_file_path(path, sizeof path, argv[0]);
-  for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
+  for (int flags = 0; flags <= FILE_FLAGS_MAX; ++flags) {
     object_file_set_flags(flags);
     test_symbols(path);
     test_lines(path);

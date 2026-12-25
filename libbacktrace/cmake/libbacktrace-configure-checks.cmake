@@ -113,6 +113,13 @@ foreach(name IN ITEMS KERN_PROC KERN_PROC_ARGS)
     #include <sys/sysctl.h>
     int main(void) { int mib[] = {CTL_KERN, ${name}, KERN_PROC_PATHNAME}; return mib[0]; }" HAVE_${name})
 endforeach()
+# With FDPIC the segments of a module are loaded independently of each other, so
+# there is no address of a module that stands for the addresses in the file.
+check_c_source_compiles("
+  #ifdef __FDPIC__
+  #  error FDPIC
+  #endif
+  int main(void) { return 0; }" LIBBACKTRACE_HAVE_NO_FDPIC)
 cmake_pop_check_state()
 
 # --- What the public header backtrace_supported.h says ----------------------------
@@ -137,6 +144,11 @@ if(libbacktrace_platform MATCHES "^(pecoff|xcoff)$")
   set(BACKTRACE_SUPPORTS_DATA 0)
 else()
   set(BACKTRACE_SUPPORTS_DATA 1)
+endif()
+if(LIBBACKTRACE_HAVE_NO_FDPIC)
+  set(BACKTRACE_SUPPORTS_FILE_ONLY 1)
+else()
+  set(BACKTRACE_SUPPORTS_FILE_ONLY 0)
 endif()
 message(STATUS "libbacktrace: platform ${libbacktrace_platform}, sources ${libbacktrace_unwind_sources} "
                "${libbacktrace_view_sources} ${libbacktrace_alloc_sources}")

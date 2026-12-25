@@ -585,12 +585,13 @@ static void coff_syminfo(
 }
 
 // Add the backtrace data for one PE/COFF file.  Returns 1 on success,
-// 0 on failure (in both cases descriptor is closed).
+// 0 on failure (in both cases descriptor is closed).  MODULE_HANDLE is the
+// address where the file is loaded, or 0 for the preferred one.
 
 static int coff_add(struct backtrace_state *state, int descriptor,
                     backtrace_error_callback error_callback, void *data,
                     fileline *fileline_fn, int *found_sym, int *found_dwarf,
-                    uintptr_t module_handle ATTRIBUTE_UNUSED) {
+                    uintptr_t module_handle) {
   struct backtrace_view fhdr_view;
   off_t fhdr_off;
   int magic_ok;
@@ -798,12 +799,11 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     struct coff_syminfo_data *sdata;
 
     // Use the address where the module was loaded, which differs from
-    // the preferred address with ASLR.  Without windows.h we don't
-    // know it.
+    // the preferred address with ASLR.
     module_base = image_base;
-#ifdef HAVE_WINDOWS_H
-    module_base.m = module_handle;
-#endif
+    if (module_handle != 0) {
+      module_base.m = module_handle;
+    }
 
     sdata = ((struct coff_syminfo_data *)backtrace_alloc(state, sizeof *sdata,
                                                          error_callback, data));
@@ -884,9 +884,9 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   }
 
   memset(&base_address, 0, sizeof base_address);
-#ifdef HAVE_WINDOWS_H
-  base_address.m = module_handle - image_base.m;
-#endif
+  if (module_handle != 0) {
+    base_address.m = module_handle - image_base.m;
+  }
 
   if (!backtrace_dwarf_add(
           state, base_address, &dwarf_sections,
@@ -1018,10 +1018,12 @@ int backtrace_initialize(struct backtrace_state *state,
 
 #ifdef HAVE_WINDOWS_H
   HMODULE nt_dll_handle;
-  int is_executable;
+  int is_executable = 0;
 
-  module_handle = (uintptr_t)coff_module_handle(filename);
-  is_executable = module_handle == (uintptr_t)GetModuleHandle(NULL);
+  if (!state->file_only) {
+    module_handle = (uintptr_t)coff_module_handle(filename);
+    is_executable = module_handle == (uintptr_t)GetModuleHandle(NULL);
+  }
 #endif
 
   ret = coff_add(state, descriptor, error_callback, data, &coff_fileline_fn,
@@ -1031,10 +1033,13 @@ int backtrace_initialize(struct backtrace_state *state,
   }
 
 #ifdef HAVE_TLHELP32_H
-  do {
-    snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 0);
-  } while (snapshot == INVALID_HANDLE_VALUE &&
-           GetLastError() == ERROR_BAD_LENGTH);
+  snapshot = INVALID_HANDLE_VALUE;
+  if (!state->file_only) {
+    do {
+      snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 0);
+    } while (snapshot == INVALID_HANDLE_VALUE &&
+             GetLastError() == ERROR_BAD_LENGTH);
+  }
 
   if (snapshot != INVALID_HANDLE_VALUE) {
     MODULEENTRY32 entry;

@@ -21,20 +21,21 @@ static void test_flags(void) {
 
   memset(&result, 0, sizeof result);
   check_that("no state with an unknown flag",
-             backtrace_create_state(NULL, 4, lookup_on_error, &result) == NULL);
+             backtrace_create_state(NULL, 8, lookup_on_error, &result) == NULL);
   check_error("unknown flag", &result, "unsupported flag");
 }
 
 // The first lookup reports ERROR; later ones report only that there was one,
 // because the state remembers that it could not read the file.
 static void check_unreadable(const char *test, const char *path,
-                             const char *error) {
+                             const char *error, int more_flags) {
   for (int flags = 0; flags <= FLAGS_MAX; ++flags) {
     struct lookup result;
     struct backtrace_state *file_state;
 
     memset(&result, 0, sizeof result);
-    file_state = backtrace_create_state(path, flags, lookup_on_error, &result);
+    file_state = backtrace_create_state(path, flags | more_flags,
+                                        lookup_on_error, &result);
     if (file_state == NULL) {
       check_that("create a state", 0);
       continue;
@@ -47,6 +48,35 @@ static void check_unreadable(const char *test, const char *path,
                             &result);
     check_error("second lookup", &result, "failed to read executable");
   }
+}
+
+// A state for a single file never stands for the running program.
+static void test_file_only(const char *path) {
+  for (int flags = 0; flags <= FLAGS_MAX; ++flags) {
+    const int file_flags = flags | BACKTRACE_FLAG_FILE_ONLY;
+    struct lookup result;
+    struct backtrace_state *file_state;
+
+    memset(&result, 0, sizeof result);
+    check_that("no state for a file without a name",
+               backtrace_create_state(NULL, file_flags, lookup_on_error,
+                                      &result) == NULL);
+    check_error("file without a name", &result, "requires its name");
+
+    memset(&result, 0, sizeof result);
+    file_state =
+        backtrace_create_state(path, file_flags, lookup_on_error, &result);
+    if (file_state == NULL) {
+      check_that("create a state for a file", 0);
+      continue;
+    }
+    check_that("no stack trace for a file",
+               backtrace_full(file_state, 0, lookup_on_frame, lookup_on_error,
+                              &result) == 0);
+    check_error("stack trace for a file", &result, "no stack trace");
+  }
+  check_unreadable("missing file and no other", path, path,
+                   BACKTRACE_FLAG_FILE_ONLY);
 }
 
 static void test_files(const char *path) {
@@ -64,12 +94,14 @@ static void test_files(const char *path) {
   result = path_pcinfo(path, 1);
   check_that("empty file", result.calls + result.errors > 0);
 #else
-  check_unreadable("empty file", path, "file too short");
+  check_unreadable("empty file", path, "file too short", 0);
 #endif
+  check_unreadable("empty file only", path, "file too short",
+                   BACKTRACE_FLAG_FILE_ONLY);
   if (!LIBBACKTRACE_IS(DOS_PATHS)) {
     // Windows reports a path below a file as a missing one.
     (void)snprintf(below, sizeof below, "%s/file", path);
-    check_unreadable("path below a file", below, below);
+    check_unreadable("path below a file", below, below, 0);
   }
   object_file_remove(path);
 }
@@ -77,11 +109,12 @@ static void test_files(const char *path) {
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: a state with an unknown flag, for files that cannot
   //   be read: a missing one, an empty one and one below a file, with and
-  //   without support for threads.
+  //   without support for threads; and states for a single file: without a
+  //   name, for a missing and an empty file, and for a stack trace.
   // Success criteria: each mistake is reported once, with its reason, and no
   //   callback for a frame or a symbol is called; for a missing file, and on
   //   macOS for an empty one, the library may read the program that runs
-  //   instead.
+  //   instead, but not with a state for a single file.
   // Why it matters: the name of the program that a caller passes may be
   //   wrong; an error report must then be possible all the same.
   char path[1024];
@@ -89,5 +122,6 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   object_file_path(path, sizeof path, argv[0]);
   test_flags();
   test_files(path);
+  test_file_only(path);
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

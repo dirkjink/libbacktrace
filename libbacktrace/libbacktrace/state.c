@@ -27,6 +27,7 @@ struct backtrace_state *backtrace_create_state(
     void *data) {
   int threaded;
   int moredata;
+  int file_only;
   struct backtrace_state init_state;
   struct backtrace_state *state;
 
@@ -36,8 +37,18 @@ struct backtrace_state *backtrace_create_state(
 
   threaded = (flags & BACKTRACE_FLAG_THREADED) != 0;
   moredata = (flags & BACKTRACE_FLAG_MOREDATA) != 0;
-  if ((flags & ~(BACKTRACE_FLAG_THREADED | BACKTRACE_FLAG_MOREDATA)) != 0) {
+  file_only = (flags & BACKTRACE_FLAG_FILE_ONLY) != 0;
+  if ((flags & ~(BACKTRACE_FLAG_THREADED | BACKTRACE_FLAG_MOREDATA |
+                 BACKTRACE_FLAG_FILE_ONLY)) != 0) {
     error_callback(data, "backtrace_create_state: unsupported flag", 0);
+    return NULL;
+  }
+  if (file_only && backtrace_using_fdpic()) {
+    error_callback(data, "FDPIC does not support reading a single file", 0);
+    return NULL;
+  }
+  if (file_only && filename == NULL) {
+    error_callback(data, "reading a single file requires its name", 0);
     return NULL;
   }
 
@@ -52,6 +63,7 @@ struct backtrace_state *backtrace_create_state(
   init_state.filename = filename;
   init_state.threaded = threaded;
   init_state.moredata = moredata;
+  init_state.file_only = file_only;
 
   state = ((struct backtrace_state *)backtrace_alloc(&init_state, sizeof *state,
                                                      error_callback, data));

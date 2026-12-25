@@ -82,7 +82,8 @@ The rules for the state:
 - **Create it once** and keep it for the life of the program. It cannot be
   freed, so a new state for every backtrace leaks memory.
 - **Pass `NULL` as the file name.** The library then finds the running
-  executable itself. A name of your own must stay valid as long as the state.
+  executable itself. A name of your own must stay valid as long as the state; to
+  read a file that does not run, see [Look into another file](#look-into-another-file).
 - **Pass `BACKTRACE_FLAG_THREADED` (1) as the flags** if more than one thread
   may use the state. This requires `BACKTRACE_SUPPORTS_THREADS` to be 1.
 - **Pass an error callback** if you want to know why something failed. With
@@ -90,6 +91,21 @@ The rules for the state:
 
 Creating the state reads no files. The first call that needs symbols or line
 numbers does that, so it is slower than the later ones.
+
+## Choose the flags
+
+The second argument of `backtrace_create_state()` is 0 or a combination of these
+flags with `|`:
+
+| Flag | Value | Effect | Allowed if this is 1 |
+| --- | --- | --- | --- |
+| `BACKTRACE_FLAG_THREADED` | 1 | several threads may use the state at the same time | `BACKTRACE_SUPPORTS_THREADS` |
+| `BACKTRACE_FLAG_MOREDATA` | 2 | the callbacks [get more data per frame](#get-more-data-per-frame) | `BACKTRACE_SUPPORTS_MOREDATA` |
+| `BACKTRACE_FLAG_FILE_ONLY` | 4 | the state describes [another file](#look-into-another-file), not the running program | `BACKTRACE_SUPPORTS_FILE_ONLY` |
+
+With a flag that is not allowed, `backtrace_create_state()` calls the error
+callback and returns `NULL`. The macros in the last column are described in
+[Check for support at compile time](#check-for-support-at-compile-time).
 
 ## Choose a function
 
@@ -388,17 +404,78 @@ combine them. The flag belongs to the state, so all callbacks used with that sta
 Error callbacks and `backtrace_simple()` still get your pointer directly. Copy
 what you need: the struct is valid only during the callback.
 
+## Look into another file
+
+A state normally describes the running program. With the flag
+`BACKTRACE_FLAG_FILE_ONLY` (4) it describes one file on disk, which does not
+run:
+
+```c
+void print_line(const char *path, uintptr_t address) {
+  struct trace trace = {.out = stdout, .max_depth = 1000};
+  struct backtrace_state *file =
+      backtrace_create_state(path, BACKTRACE_FLAG_FILE_ONLY, on_error, NULL);
+
+  if (file != NULL) {
+    backtrace_pcinfo(file, address, on_frame, on_error, &trace);
+    backtrace_syminfo(file, address, on_symbol, on_error, NULL);
+  }
+}
+```
+
+- **The addresses are those in the file**, as `nm` and `addr2line` show them. For
+  Windows programs they include the preferred image base.
+- **Only this file is read**, together with its separate debug information. The
+  modules of the running program do not count, and a missing file is an error.
+- **The path is required.** With `NULL`, `backtrace_create_state()` fails.
+- **`backtrace_full()` and `backtrace_print()` report an error**, because the
+  stack belongs to the running program. Keep a second state for that.
+- **The file must fit the library:** the object file format it was built for
+  (see `LIBBACKTRACE_PLATFORM` in the README), the byte order of the host and,
+  with ELF and XCOFF, the size of its addresses. Of a universal Mach-O file, the
+  library reads the part for its own processor.
+
+A state cannot be freed. A tool that opens very many files needs more memory
+with each one.
+
 ## Check for support at compile time
 
-`<libbacktrace/backtrace_supported.h>` describes the library as it was built:
+`<libbacktrace/backtrace_supported.h>` describes the library as it was built. Each
+macro is 1 or 0:
 
-| Macro | 1 means |
-| --- | --- |
-| `BACKTRACE_SUPPORTED` | backtraces should work on this target |
-| `BACKTRACE_SUPPORTS_THREADS` | the THREADED flag is allowed |
-| `BACKTRACE_SUPPORTS_DATA` | `backtrace_syminfo()` also finds variables |
-| `BACKTRACE_SUPPORTS_MOREDATA` | the MOREDATA flag exists |
-| `BACKTRACE_USES_MALLOC` | the library calls `malloc()`; see [crashes](#print-a-backtrace-when-the-program-crashes) |
+| Macro | 1 means | 0 means |
+| --- | --- | --- |
+| `BACKTRACE_SUPPORTED` | backtraces should work on this target | the compiler has no unwinder, or the library was built for another object file format |
+| `BACKTRACE_SUPPORTS_THREADS` | `BACKTRACE_FLAG_THREADED` is allowed | the compiler has no atomic functions |
+| `BACKTRACE_SUPPORTS_MOREDATA` | `BACKTRACE_FLAG_MOREDATA` is allowed | never 0 |
+| `BACKTRACE_SUPPORTS_FILE_ONLY` | `BACKTRACE_FLAG_FILE_ONLY` is allowed | the target uses the FDPIC ABI |
+| `BACKTRACE_SUPPORTS_DATA` | `backtrace_syminfo()` also finds variables | it finds functions only: Windows and AIX |
+| `BACKTRACE_USES_MALLOC` | the library calls `malloc()`; see [crashes](#print-a-backtrace-when-the-program-crashes) | it gets its memory from `mmap()` |
+
+Older versions of libbacktrace lack the macros for newer flags. `#if` takes a
+macro that is not defined as 0, so the same check covers them:
+
+```c
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
+
+struct backtrace_state *open_file(const char *path) {
+#if BACKTRACE_SUPPORTS_FILE_ONLY
+  return backtrace_create_state(path, BACKTRACE_FLAG_FILE_ONLY, on_error, NULL);
+#else
+  (void)path;
+  return NULL;
+#endif
+}
+```
+
+Check the `BACKTRACE_SUPPORTS_` macro and not the flag itself: the flags are
+constants of an `enum`, which `#if` and `#ifdef` do not see.
+
+`<libbacktrace/version.h>` has the version of the library:
+`LIBBACKTRACE_VERSION_MAJOR`, `LIBBACKTRACE_VERSION_MINOR` and
+`LIBBACKTRACE_VERSION_PATCH` as numbers for `#if`, and `LIBBACKTRACE_VERSION_STR`
+as a string.
 
 ## Ship without debug information
 

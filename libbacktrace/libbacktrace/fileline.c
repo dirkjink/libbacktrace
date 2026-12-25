@@ -279,7 +279,8 @@ static int fileline_initialize(struct backtrace_state *state,
 
   descriptor = -1;
   called_error_callback = 0;
-  for (pass = 0; pass < 11; ++pass) {
+  // The other names are those of the running program.
+  for (pass = 0; pass < (state->file_only ? 1 : 11); ++pass) {
     int does_not_exist;
 
     switch (pass) {

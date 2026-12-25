@@ -36,3 +36,7 @@
 
 /// \brief 1 if backtrace_create_state() supports setting the MOREDATA flag.
 #define BACKTRACE_SUPPORTS_MOREDATA 1
+
+/// \brief 1 if backtrace_create_state() supports setting the FILE_ONLY flag, 0
+/// if not. It is 0 only with the FDPIC ABI.
+#define BACKTRACE_SUPPORTS_FILE_ONLY @BACKTRACE_SUPPORTS_FILE_ONLY@

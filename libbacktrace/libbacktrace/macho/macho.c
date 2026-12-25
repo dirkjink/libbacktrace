@@ -730,8 +730,9 @@ static int macho_add_fat(struct backtrace_state *state, const char *filename,
     arch_size = sizeof(struct macho_fat_arch);
   }
 
-  if (!backtrace_get_view(state, descriptor, offset, nfat_arch * arch_size,
-                          error_callback, data, &arch_view)) {
+  if (!backtrace_get_view(state, descriptor, offset,
+                          (uint64_t)nfat_arch * arch_size, error_callback, data,
+                          &arch_view)) {
     goto fail;
   }
   arch_view_valid = 1;

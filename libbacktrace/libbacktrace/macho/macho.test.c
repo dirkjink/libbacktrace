@@ -278,6 +278,12 @@ static void test_lines(const char *path) {
     result = object_file_pcinfo(&fat, path, ADDRESS + 4);
     check_error("fat file inside a fat file", &result, "inside a fat file");
 #endif
+    // The size of so many entries of 20 bytes is 4 in 32 bits.
+    fat = fat_file(&file, is_64, 0);
+    object_file_set(&fat, 4, 0x0ccccccd, 4);
+    result = object_file_pcinfo(&fat, path, ADDRESS + 4);
+    check_that("more architectures than the file has room for",
+               result.calls == 0 && result.errors > 0);
     fat = fat_file(&file, is_64, 0);
     object_file_set(&fat, 4, 1, 4);  // Without the one of the host.
     result = object_file_pcinfo(&fat, path, ADDRESS + 4);

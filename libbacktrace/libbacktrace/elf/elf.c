@@ -289,7 +289,7 @@ typedef struct {
 #if BACKTRACE_ELF_SIZE == 32
 
 typedef struct {
-  b_elf_word ch_type;       // Compresstion algorithm
+  b_elf_word ch_type;       // Compression algorithm
   b_elf_word ch_size;       // Uncompressed size
   b_elf_word ch_addralign;  // Alignment for uncompressed data
 } b_elf_chdr;               // Elf_Chdr
@@ -2586,7 +2586,7 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
   return 1;
 }
 
-// For working memory during zstd compression, we need
+// For working memory during zstd decompression, we need
 // - a literal length FSE table: 512 64-bit values == 4096 bytes
 // - a match length FSE table: 512 64-bit values == 4096 bytes
 // - a offset FSE table: 256 64-bit values == 2048 bytes
@@ -6294,7 +6294,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       // not handle objects with more than SHN_LORESERVE sections
       // correctly.  All large section indexes were offset by
       // 0x100.  There is more information at
-      // http://sourceware.org/bugzilla/show_bug.cgi?id-5900 .
+      // https://sourceware.org/bugzilla/show_bug.cgi?id=5900 .
       // Fortunately these object files are easy to detect, as the
       // GNU binutils always put the section header string table
       // near the end of the list of sections.  Thus if the

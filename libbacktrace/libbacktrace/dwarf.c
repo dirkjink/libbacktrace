@@ -441,9 +441,9 @@ enum attr_val_encoding {
   // An index into the .debug_addr section, whose value is relative to
   // the DW_AT_addr_base attribute of the compilation unit.
   ATTR_VAL_ADDRESS_INDEX,
-  // A unsigned integer.
+  // An unsigned integer.
   ATTR_VAL_UINT,
-  // A sigd integer.
+  // A signed integer.
   ATTR_VAL_SINT,
   // A string.
   ATTR_VAL_STRING,
@@ -1455,7 +1455,7 @@ static int function_addrs_compare(const void *v1, const void *v2) {
 }
 
 // Compare a PC against a function_addrs for bsearch.  We always
-// allocate an entra entry at the end of the vector, so that this
+// allocate an extra entry at the end of the vector, so that this
 // routine can safely look at the next entry.  Note that if there are
 // multiple ranges containing PC, which one will be returned is
 // unpredictable.  We compensate for that in dwarf_lookup_pc.
@@ -1541,7 +1541,7 @@ static int unit_addrs_compare(const void *v1, const void *v2) {
 }
 
 // Compare a PC against a unit_addrs for bsearch.  We always allocate
-// an entry entry at the end of the vector, so that this routine can
+// an extra entry at the end of the vector, so that this routine can
 // safely look at the next entry.  Note that if there are multiple
 // ranges containing PC, which one will be returned is unpredictable.
 // We compensate for that in dwarf_lookup_pc.
@@ -1831,7 +1831,9 @@ static int abbrev_compare(const void *v1, const void *v2) {
   }
   if (a1->code > a2->code) {
     return 1;
-  }  // This really shouldn't happen.  It means there are two
+  }
+
+  // This really shouldn't happen.  It means there are two
   // different abbrevs with the same code, and that means we don't
   // know which one lookup_abbrev should return.
   return 0;

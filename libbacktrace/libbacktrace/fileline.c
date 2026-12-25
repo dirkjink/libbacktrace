@@ -78,7 +78,7 @@ static char *hpux_get_executable_path(struct backtrace_state *state,
 #  define sysctl_exec_name1(state, error_callback, data) NULL
 #  define sysctl_exec_name2(state, error_callback, data) NULL
 
-#else  // defined (HAVE_KERN_PROC_ARGS) || |defined (HAVE_KERN_PROC)
+#else  // defined (HAVE_KERN_PROC_ARGS) || defined (HAVE_KERN_PROC)
 
 static char *sysctl_exec_name(struct backtrace_state *state, int mib0, int mib1,
                               int mib2, int mib3,
@@ -141,7 +141,7 @@ static char *sysctl_exec_name2(struct backtrace_state *state,
 
 #  endif
 
-#endif  // defined (HAVE_KERN_PROC_ARGS) || |defined (HAVE_KERN_PROC)
+#endif  // defined (HAVE_KERN_PROC_ARGS) || defined (HAVE_KERN_PROC)
 
 #ifdef HAVE_MACH_O_DYLD_H
 

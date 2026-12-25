@@ -909,7 +909,7 @@ static size_t macho_command_size(uint32_t cmd) {
   }
 }
 
-// Add the backtrace data for a Macho-O file.  Returns 1 on success, 0
+// Add the backtrace data for a Mach-O file.  Returns 1 on success, 0
 // on failure (in both cases descriptor is closed).
 //
 // FILENAME: the name of the executable.

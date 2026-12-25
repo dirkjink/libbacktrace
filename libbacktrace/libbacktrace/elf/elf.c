@@ -5,9 +5,13 @@
 
 // Get debug data from an ELF file for backtraces.
 
+#include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
+#include <libbacktrace/private/platform_config.h>
 
 #include <errno.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -22,10 +26,6 @@
 #    include <sys/link.h>
 #  endif
 #endif
-
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/private/platform_config.h>
 
 #ifndef S_ISLNK
 #  ifndef S_IFLNK
@@ -105,7 +105,8 @@ static int dl_iterate_phdr(int (*callback)(struct dl_phdr_info *, size_t,
 
 #endif  // ! defined (HAVE_DL_ITERATE_PHDR)
 
-// The configure script must tell us whether we are 32-bit or 64-bit
+// The configure checks (cmake/libbacktrace-configure-checks.cmake) must tell
+// us through config.h whether we are 32-bit or 64-bit
 // ELF.  We could make this code test and support either possibility,
 // but there is no point.  This code only works for the currently
 // running executable, which means that we know the ELF mode at
@@ -280,7 +281,7 @@ typedef struct {
   uint32_t namesz;
   uint32_t descsz;
   uint32_t type;
-  char name[1];
+  char name[];
 } __attribute__((packed)) b_elf_note;
 
 #define NT_GNU_BUILD_ID 3
@@ -288,7 +289,7 @@ typedef struct {
 #if BACKTRACE_ELF_SIZE == 32
 
 typedef struct {
-  b_elf_word ch_type;       // Compresstion algorithm
+  b_elf_word ch_type;       // Compression algorithm
   b_elf_word ch_size;       // Uncompressed size
   b_elf_word ch_addralign;  // Alignment for uncompressed data
 } b_elf_chdr;               // Elf_Chdr
@@ -336,6 +337,8 @@ struct elf_symbol {
   uintptr_t address;
   // The size of the symbol.
   size_t size;
+  // The highest end of this symbol and of all symbols before it.
+  uintptr_t max_end;
 };
 
 // Information to pass to elf_syminfo.
@@ -496,55 +499,19 @@ static void elf_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
   error_callback(data, "no symbol table in ELF executable", -1);
 }
 
-// Variant of backtrace_syminfo_to_full_callback that handles the exta
-// wrapping of moredata.
-
-static void backtrace_syminfo_to_full_callback_moredata(
-    void *data, uintptr_t pc, const char *symname,
-    uintptr_t symval ATTRIBUTE_UNUSED, uintptr_t symsize ATTRIBUTE_UNUSED) {
-  struct backtrace_moredata *md = (struct backtrace_moredata *)data;
-  struct backtrace_call_full *bdata;
-  struct backtrace_moredata callback_md;
-
-  bdata = (struct backtrace_call_full *)md->backtrace_data;
-  memset(&callback_md, 0, sizeof callback_md);
-  callback_md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-  callback_md.backtrace_data = bdata->full_data;
-  bdata->ret = bdata->full_callback(&callback_md, pc, NULL, 0, symname);
-}
-
 // A callback function used when we can't find any debug info.
 
 static int elf_nodebug(struct backtrace_state *state, uintptr_t pc,
                        backtrace_full_callback callback,
                        backtrace_error_callback error_callback, void *data) {
-  if (state->syminfo_fn != NULL && state->syminfo_fn != elf_nosyms) {
-    struct backtrace_call_full bdata;
-
-    // Fetch symbol information so that we can least get the
-    // function name.
-
-    bdata.full_callback = callback;
-    bdata.full_error_callback = error_callback;
-    bdata.full_data = data;
-    bdata.ret = 0;
-    if (state->moredata) {
-      state->syminfo_fn(state, pc, backtrace_syminfo_to_full_callback_moredata,
-                        backtrace_syminfo_to_full_error_callback, &bdata);
-    } else {
-      state->syminfo_fn(state, pc, backtrace_syminfo_to_full_callback,
-                        backtrace_syminfo_to_full_error_callback, &bdata);
-    }
-    return bdata.ret;
-  }
-
-  error_callback(
-      data, "no debug info in ELF executable (make sure to compile with -g)",
-      -1);
-  return 0;
+  return backtrace_symbol_fileline(
+      state, pc, elf_nosyms,
+      "no debug info in ELF executable (make sure to compile with -g)",
+      callback, error_callback, data);
 }
 
-// Compare struct elf_symbol for qsort.
+// Compare struct elf_symbol for qsort: by address, and the larger one of two
+// symbols at the same address first, as the outer one.
 
 static int elf_symbol_compare(const void *v1, const void *v2) {
   const struct elf_symbol *e1 = (const struct elf_symbol *)v1;
@@ -556,26 +523,43 @@ static int elf_symbol_compare(const void *v1, const void *v2) {
   if (e1->address > e2->address) {
     return 1;
   }
-  return 0;
-}
-
-// Compare an ADDR against an elf_symbol for bsearch.  We allocate one
-// extra entry in the array so that this can look safely at the next
-// entry.
-
-static int elf_symbol_search(const void *vkey, const void *ventry) {
-  const uintptr_t *key = (const uintptr_t *)vkey;
-  const struct elf_symbol *entry = (const struct elf_symbol *)ventry;
-  uintptr_t addr;
-
-  addr = *key;
-  if (addr < entry->address) {
+  if (e1->size > e2->size) {
     return -1;
   }
-  if (addr >= entry->address + entry->size) {
+  if (e1->size < e2->size) {
     return 1;
   }
   return 0;
+}
+
+// Return the innermost symbol in the COUNT sorted SYMBOLS that contains ADDR,
+// or NULL.  Symbols can have the same address or be inside each other, so
+// that bsearch could miss the one that contains ADDR.
+
+static const struct elf_symbol *elf_find_symbol(
+    const struct elf_symbol *symbols, size_t count, uintptr_t addr) {
+  size_t low = 0;
+  size_t high = count;
+
+  // Find the first symbol behind ADDR.
+  while (low < high) {
+    const size_t mid = low + ((high - low) / 2);
+
+    if (symbols[mid].address <= addr) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+
+  // Go back until no symbol can contain ADDR any more.
+  while (low > 0 && symbols[low - 1].max_end > addr) {
+    --low;
+    if (addr - symbols[low].address < symbols[low].size) {
+      return &symbols[low];
+    }
+  }
+  return NULL;
 }
 
 // Return non-zero if SYM should be included in the syminfo symbol
@@ -642,7 +626,10 @@ static int elf_initialize_syminfo(
     }
   }
 
-  elf_symbol_size = elf_symbol_count * sizeof(struct elf_symbol);
+  // A table without functions is no error, but an allocation of 0 bytes can
+  // be one.
+  elf_symbol_size = (elf_symbol_count == 0 ? 1 : elf_symbol_count) *
+                    sizeof(struct elf_symbol);
   elf_symbols = ((struct elf_symbol *)backtrace_alloc(state, elf_symbol_size,
                                                       error_callback, data));
   if (elf_symbols == NULL) {
@@ -690,6 +677,17 @@ static int elf_initialize_syminfo(
 
   backtrace_qsort(elf_symbols, elf_symbol_count, sizeof(struct elf_symbol),
                   elf_symbol_compare);
+  for (i = 0; i < elf_symbol_count; ++i) {
+    uintptr_t end = elf_symbols[i].address + elf_symbols[i].size;
+
+    if (end < elf_symbols[i].address) {
+      end = UINTPTR_MAX;
+    }
+    if (i > 0 && end < elf_symbols[i - 1].max_end) {
+      end = elf_symbols[i - 1].max_end;
+    }
+    elf_symbols[i].max_end = end;
+  }
 
   sdata->next = NULL;
   sdata->symbols = elf_symbols;
@@ -742,16 +740,14 @@ static void elf_syminfo(
     backtrace_syminfo_callback callback,
     backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
   struct elf_syminfo_data *edata;
-  struct elf_symbol *sym = NULL;
+  const struct elf_symbol *sym = NULL;
   void *mdata;
   struct backtrace_moredata md;
 
   if (!state->threaded) {
     for (edata = (struct elf_syminfo_data *)state->syminfo_data; edata != NULL;
          edata = edata->next) {
-      sym = ((struct elf_symbol *)bsearch(&addr, edata->symbols, edata->count,
-                                          sizeof(struct elf_symbol),
-                                          elf_symbol_search));
+      sym = elf_find_symbol(edata->symbols, edata->count, addr);
       if (sym != NULL) {
         break;
       }
@@ -766,9 +762,7 @@ static void elf_syminfo(
         break;
       }
 
-      sym = ((struct elf_symbol *)bsearch(&addr, edata->symbols, edata->count,
-                                          sizeof(struct elf_symbol),
-                                          elf_symbol_search));
+      sym = elf_find_symbol(edata->symbols, edata->count, addr);
       if (sym != NULL) {
         break;
       }
@@ -806,7 +800,7 @@ static int elf_is_symlink(const char *filename) {
 
 // Return the results of reading the symlink FILENAME in a buffer
 // allocated by backtrace_alloc.  Return the length of the buffer in
-// *LEN.
+// *PLEN.
 
 static char *elf_readlink(struct backtrace_state *state, const char *filename,
                           backtrace_error_callback error_callback, void *data,
@@ -843,15 +837,27 @@ static char *elf_readlink(struct backtrace_state *state, const char *filename,
 #  define SYSTEM_BUILD_ID_DIR "/usr/lib/debug/.build-id/"
 #endif
 
+// A separate debug file that has been found.
+
+struct elf_debugfile {
+  // Its open file descriptor.
+  int descriptor;
+  // Its name, which a reference in the file is relative to.  It is
+  // allocated by backtrace_alloc.
+  char *filename;
+  size_t filename_size;
+};
+
 // Open a separate debug info file, using the build ID to find it.
-// Returns an open file descriptor, or -1.
+// Returns 1 and sets *DEBUGFILE if there is one, or returns 0.
 //
 // The GDB manual says that the only place gdb looks for a debug file
 // when the build ID is known is in /usr/lib/debug/.build-id.
 
 static int elf_open_debugfile_by_buildid(
     struct backtrace_state *state, const char *buildid_data,
-    size_t buildid_size, backtrace_error_callback error_callback, void *data) {
+    size_t buildid_size, backtrace_error_callback error_callback, void *data,
+    struct elf_debugfile *debugfile) {
   const char *const prefix = SYSTEM_BUILD_ID_DIR;
   const size_t prefix_len = strlen(prefix);
   const char *const suffix = ".debug";
@@ -866,7 +872,7 @@ static int elf_open_debugfile_by_buildid(
   len = prefix_len + buildid_size * 2 + suffix_len + 2;
   bd_filename = backtrace_alloc(state, len, error_callback, data);
   if (bd_filename == NULL) {
-    return -1;
+    return 0;
   }
 
   t = bd_filename;
@@ -890,27 +896,34 @@ static int elf_open_debugfile_by_buildid(
 
   ret = backtrace_open(bd_filename, error_callback, data, &does_not_exist);
 
-  backtrace_free(state, bd_filename, len, error_callback, data);
+  if (ret < 0) {
+    backtrace_free(state, bd_filename, len, error_callback, data);
+    return 0;
+  }
 
   // gdb checks that the debuginfo file has the same build ID note.
   // That seems kind of pointless to me--why would it have the right
   // name but not the right build ID?--so skipping the check.
 
-  return ret;
+  debugfile->descriptor = ret;
+  debugfile->filename = bd_filename;
+  debugfile->filename_size = len;
+  return 1;
 }
 
 // Try to open a file whose name is PREFIX (length PREFIX_LEN)
 // concatenated with PREFIX2 (length PREFIX2_LEN) concatenated with
 // DEBUGLINK_NAME.  REF_FILENAME is the file that contains the
-// debuglink; it is never opened as its own debug file.  Returns an open
-// file descriptor, or -1.
+// debuglink; it is never opened as its own debug file.  If DEBUGLINK_CRC
+// is not 0, a file with another checksum does not count.  Returns 1 and
+// sets *DEBUGFILE if the file is there, or returns 0.
 
 static int elf_try_debugfile(struct backtrace_state *state, const char *prefix,
                              size_t prefix_len, const char *prefix2,
                              size_t prefix2_len, const char *debuglink_name,
-                             const char *ref_filename,
+                             uint32_t debuglink_crc, const char *ref_filename,
                              backtrace_error_callback error_callback,
-                             void *data) {
+                             void *data, struct elf_debugfile *debugfile) {
   size_t debuglink_len;
   size_t try_len;
   char *try;
@@ -921,7 +934,7 @@ static int elf_try_debugfile(struct backtrace_state *state, const char *prefix,
   try_len = prefix_len + prefix2_len + debuglink_len + 1;
   try = backtrace_alloc(state, try_len, error_callback, data);
   if (try == NULL) {
-    return -1;
+    return 0;
   }
 
   memcpy(try, prefix, prefix_len);
@@ -933,35 +946,45 @@ static int elf_try_debugfile(struct backtrace_state *state, const char *prefix,
   // don't take that file for its own debug file.
   if (ref_filename != NULL && strcmp(try, ref_filename) == 0) {
     backtrace_free(state, try, try_len, error_callback, data);
-    return -1;
+    return 0;
   }
 
   ret = backtrace_open(try, error_callback, data, &does_not_exist);
 
-  backtrace_free(state, try, try_len, error_callback, data);
+  if (ret >= 0 && debuglink_crc != 0 &&
+      elf_crc32_file(state, ret, error_callback, data) != debuglink_crc) {
+    backtrace_close(ret, error_callback, data);
+    ret = -1;
+  }
+  if (ret < 0) {
+    backtrace_free(state, try, try_len, error_callback, data);
+    return 0;
+  }
 
-  return ret;
+  debugfile->descriptor = ret;
+  debugfile->filename = try;
+  debugfile->filename_size = try_len;
+  return 1;
 }
 
-// Find a separate debug info file, using the debuglink section data
-// to find it.  Returns an open file descriptor, or -1.
+// Open a separate debug info file, using the debuglink section data
+// to find it.  Returns 1 and sets *DEBUGFILE if there is one, or returns 0.
 
-static int elf_find_debugfile_by_debuglink(
+static int elf_open_debugfile_by_debuglink(
     struct backtrace_state *state, const char *filename,
-    const char *debuglink_name, backtrace_error_callback error_callback,
-    void *data) {
-  int ret;
+    const char *debuglink_name, uint32_t debuglink_crc,
+    backtrace_error_callback error_callback, void *data,
+    struct elf_debugfile *debugfile) {
+  int ret = 0;
   char *alc;
   size_t alc_len;
   const char *slash;
-  int ddescriptor;
   const char *prefix;
   size_t prefix_len;
 
   // Resolve symlinks in FILENAME.  Since FILENAME is fairly likely to
   // be /proc/self/exe, symlinks are common.  We don't try to resolve
   // the whole path name, just the base name.
-  ret = -1;
   alc = NULL;
   alc_len = 0;
   while (elf_is_symlink(filename)) {
@@ -987,6 +1010,7 @@ static int elf_find_debugfile_by_debuglink(
         clen = (size_t)(slash - filename) + strlen(new_buf) + 1;
         c = backtrace_alloc(state, clen, error_callback, data);
         if (c == NULL) {
+          backtrace_free(state, new_buf, new_len, error_callback, data);
           goto done;
         }
 
@@ -1007,7 +1031,17 @@ static int elf_find_debugfile_by_debuglink(
     alc_len = new_len;
   }
 
-  // Look for DEBUGLINK_NAME in the same directory as FILENAME.
+  // An absolute name needs no directory.
+
+  if (debuglink_name[0] == '/' &&
+      elf_try_debugfile(state, "", 0, "", 0, debuglink_name, debuglink_crc,
+                        filename, error_callback, data, debugfile)) {
+    ret = 1;
+    goto done;
+  }
+
+  // Look for DEBUGLINK_NAME in the same directory as FILENAME, in a .debug
+  // subdirectory of it, and in /usr/lib/debug.
 
   slash = strrchr(filename, '/');
   if (slash == NULL) {
@@ -1019,32 +1053,15 @@ static int elf_find_debugfile_by_debuglink(
     prefix_len = (size_t)(slash - filename);
   }
 
-  ddescriptor =
-      elf_try_debugfile(state, prefix, prefix_len, "", 0, debuglink_name,
-                        filename, error_callback, data);
-  if (ddescriptor >= 0) {
-    ret = ddescriptor;
-    goto done;
-  }
-
-  // Look for DEBUGLINK_NAME in a .debug subdirectory of FILENAME.
-
-  ddescriptor =
-      elf_try_debugfile(state, prefix, prefix_len, ".debug/", strlen(".debug/"),
-                        debuglink_name, filename, error_callback, data);
-  if (ddescriptor >= 0) {
-    ret = ddescriptor;
-    goto done;
-  }
-
-  // Look for DEBUGLINK_NAME in /usr/lib/debug.
-
-  ddescriptor = elf_try_debugfile(
-      state, "/usr/lib/debug/", strlen("/usr/lib/debug/"), prefix, prefix_len,
-      debuglink_name, filename, error_callback, data);
-  if (ddescriptor >= 0) {
-    ret = ddescriptor;
-  }
+  ret = elf_try_debugfile(state, prefix, prefix_len, "", 0, debuglink_name,
+                          debuglink_crc, filename, error_callback, data,
+                          debugfile) ||
+        elf_try_debugfile(state, prefix, prefix_len, ".debug/",
+                          strlen(".debug/"), debuglink_name, debuglink_crc,
+                          filename, error_callback, data, debugfile) ||
+        elf_try_debugfile(state, "/usr/lib/debug/", strlen("/usr/lib/debug/"),
+                          prefix, prefix_len, debuglink_name, debuglink_crc,
+                          filename, error_callback, data, debugfile);
 
 done:
   if (alc != NULL && alc_len > 0) {
@@ -1053,38 +1070,17 @@ done:
   return ret;
 }
 
-// Open a separate debug info file, using the debuglink section data
-// to find it.  Returns an open file descriptor, or -1.
-
-static int elf_open_debugfile_by_debuglink(
-    struct backtrace_state *state, const char *filename,
-    const char *debuglink_name, uint32_t debuglink_crc,
-    backtrace_error_callback error_callback, void *data) {
-  int ddescriptor;
-
-  ddescriptor = elf_find_debugfile_by_debuglink(state, filename, debuglink_name,
-                                                error_callback, data);
-  if (ddescriptor < 0) {
-    return -1;
-  }
-
-  if (debuglink_crc != 0) {
-    uint32_t got_crc;
-
-    got_crc = elf_crc32_file(state, ddescriptor, error_callback, data);
-    if (got_crc != debuglink_crc) {
-      backtrace_close(ddescriptor, error_callback, data);
-      return -1;
-    }
-  }
-
-  return ddescriptor;
-}
-
 // A function useful for setting a breakpoint for an inflation failure
 // when this code is compiled with -g.
 
 static void elf_uncompress_failed(void) {}
+
+// Read a little-endian 32-bit value at P, which need not be aligned.
+
+static inline uint32_t elf_read_le32(const unsigned char *p) {
+  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+         ((uint32_t)p[3] << 24);
+}
 
 // *PVAL is the current value being read from the stream, and *PBITS
 // is the number of valid bits.  Ensure that *PVAL holds at least 15
@@ -1134,8 +1130,7 @@ static int elf_fetch_bits(const unsigned char **ppin,
   next = __builtin_bswap32(next);
 #  endif
 #else
-  next = ((uint32_t)pin[0] | ((uint32_t)pin[1] << 8) |
-          ((uint32_t)pin[2] << 16) | ((uint32_t)pin[3] << 24));
+  next = elf_read_le32(pin);
 #endif
 
   val |= (uint64_t)next << bits;
@@ -1148,6 +1143,25 @@ static int elf_fetch_bits(const unsigned char **ppin,
   *ppin = pin;
   *pval = val;
   *pbits = bits;
+  return 1;
+}
+
+// Like elf_fetch_bits, but it is no error if fewer bits are left.  *PVAL has
+// zeros in place of the missing bits, so that the caller can look at them, but
+// it must check *PBITS before it uses bits up.  This is for the end of the
+// input, where the next item may be short.
+
+static int elf_fetch_available_bits(const unsigned char **ppin,
+                                    const unsigned char *pinend, uint64_t *pval,
+                                    unsigned int *pbits) {
+  if (pinend - *ppin >= 4) {
+    return elf_fetch_bits(ppin, pinend, pval, pbits);
+  }
+  while (*pbits < 15 && *ppin < pinend) {
+    *pval |= (uint64_t)**ppin << *pbits;
+    *pbits += 8;
+    ++*ppin;
+  }
   return 1;
 }
 
@@ -1183,8 +1197,7 @@ static int elf_fetch_bits_backward(const unsigned char **ppin,
   next = __builtin_bswap32(next);
 #  endif
 #else
-  next = ((uint32_t)pin[0] | ((uint32_t)pin[1] << 8) |
-          ((uint32_t)pin[2] << 16) | ((uint32_t)pin[3] << 24));
+  next = elf_read_le32(pin);
 #endif
 
   val <<= 32;
@@ -1353,7 +1366,8 @@ static size_t final_next_secondary;
 static int elf_zlib_inflate_table(const unsigned char *codes, size_t codes_len,
                                   uint16_t *zdebug_table, uint16_t *table) {
   uint16_t count[16];
-  uint16_t start[16];
+  // Only read where COUNT is not 0, which the static analyzer does not see.
+  uint16_t start[16] = {0};
   uint16_t prev[16];
   uint16_t firstcode[7];
   uint16_t *next;
@@ -1635,14 +1649,17 @@ static int elf_zlib_inflate_table(const unsigned char *codes, size_t codes_len,
 
 #ifdef BACKTRACE_GENERATE_FIXED_HUFFMAN_TABLE
 
-// Used to generate the fixed Huffman table for block type 1.
+// Used to generate the fixed Huffman table for block type 1.  To print it,
+// define the macro above, _GNU_SOURCE and LIBBACKTRACE_STATIC_DEFINE for this
+// file, and link it with the library of a build. The include directories are
+// libbacktrace/ and, in the build tree, build/ci/libbacktrace/.
 
 #  include <stdio.h>
 
 static uint16_t table[ZLIB_TABLE_SIZE];
 static unsigned char codes[288];
 
-int main() {
+int main(void) {
   size_t i;
 
   for (i = 0; i <= 143; ++i) {
@@ -1777,25 +1794,157 @@ static const uint16_t elf_zlib_default_dist_table[0x100] = {
 // Inflate a zlib stream from PIN/SIN to POUT/SOUT.  Return 1 on
 // success, 0 on some error parsing the stream.
 
+// Verify the zlib checksum.  The checksum is in the 4 bytes at
+// CHECKBYTES, and the uncompressed data is at UNCOMPRESSED /
+// UNCOMPRESSED_SIZE.  Returns 1 on success, 0 on failure.
+
+static int elf_zlib_verify_checksum(const unsigned char *checkbytes,
+                                    const unsigned char *uncompressed,
+                                    size_t uncompressed_size) {
+  unsigned int i;
+  unsigned int cksum;
+  const unsigned char *p;
+  uint32_t s1;
+  uint32_t s2;
+  size_t hsz;
+
+  cksum = 0;
+  for (i = 0; i < 4; i++) {
+    cksum = (cksum << 8) | checkbytes[i];
+  }
+
+  s1 = 1;
+  s2 = 0;
+
+  // Minimize modulo operations.
+
+  p = uncompressed;
+  hsz = uncompressed_size;
+  while (hsz >= 5552) {
+    for (i = 0; i < 5552; i += 16) {
+      // Manually unroll loop 16 times.
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+    }
+    hsz -= 5552;
+    s1 %= 65521;
+    s2 %= 65521;
+  }
+
+  while (hsz >= 16) {
+    // Manually unroll loop 16 times.
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+
+    hsz -= 16;
+  }
+
+  for (i = 0; i < hsz; ++i) {
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+  }
+
+  s1 %= 65521;
+  s2 %= 65521;
+
+  if (unlikely((s2 << 16) + s1 != cksum)) {
+    elf_uncompress_failed();
+    return 0;
+  }
+
+  return 1;
+}
+
+// The order in which a block has the lengths of the codes for code lengths, RFC
+// 1951 section 3.2.7.
+
+static const unsigned char elf_zlib_codelen_order[19] = {
+    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
+
 static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
                             uint16_t *zdebug_table, unsigned char *pout,
                             size_t sout) {
-  unsigned char *porigout;
   const unsigned char *pinend;
   unsigned char *poutend;
 
   // We can apparently see multiple zlib streams concatenated
   // together, so keep going as long as there is something to read.
-  // The last 4 bytes are the checksum.
-  porigout = pout;
   pinend = pin + sin;
   poutend = pout + sout;
-  while ((pinend - pin) > 4) {
+  do {
+    // The output of this stream, which is also as far as it can refer back.
+    const unsigned char *const porigout = pout;
     uint64_t val;
     unsigned int bits;
     int last;
 
-    // Read the two byte zlib header.
+    // Read the two byte zlib header.  The last 4 bytes of a stream are the
+    // checksum.
+
+    if (unlikely(pinend - pin <= 4)) {
+      elf_uncompress_failed();
+      return 0;
+    }
 
     if (unlikely((pin[0] & 0xf) != 8))  // 8 is zlib encoding.
     {
@@ -1885,8 +2034,7 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
           elf_uncompress_failed();
           return 0;
         }
-        if (unlikely(len > (unsigned int)(pinend - pin) ||
-                     len > (unsigned int)(poutend - pout))) {
+        if (unlikely(len > pinend - pin || len > poutend - pout)) {
           // Not enough space in buffers.
           elf_uncompress_failed();
           return 0;
@@ -1943,153 +2091,17 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
 
         memset(&codebits[0], 0, 19);
 
-        // There are always at least 4 elements in the
-        // table.
+        // Only the first NCLEN code lengths are there, at least 4.
 
-        if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
-          return 0;
+        for (unsigned int i = 0; i < nclen; ++i) {
+          // One fetch gives at least 15 bits, enough for five of them.
+          if (i % 5 == 0 && !elf_fetch_bits(&pin, pinend, &val, &bits)) {
+            return 0;
+          }
+          codebits[elf_zlib_codelen_order[i]] = val & 7;
+          val >>= 3;
+          bits -= 3;
         }
-
-        codebits[16] = val & 7;
-        codebits[17] = (val >> 3) & 7;
-        codebits[18] = (val >> 6) & 7;
-        codebits[0] = (val >> 9) & 7;
-        val >>= 12;
-        bits -= 12;
-
-        if (nclen == 4) {
-          goto codebitsdone;
-        }
-
-        codebits[8] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 5) {
-          goto codebitsdone;
-        }
-
-        if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
-          return 0;
-        }
-
-        codebits[7] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 6) {
-          goto codebitsdone;
-        }
-
-        codebits[9] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 7) {
-          goto codebitsdone;
-        }
-
-        codebits[6] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 8) {
-          goto codebitsdone;
-        }
-
-        codebits[10] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 9) {
-          goto codebitsdone;
-        }
-
-        codebits[5] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 10) {
-          goto codebitsdone;
-        }
-
-        if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
-          return 0;
-        }
-
-        codebits[11] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 11) {
-          goto codebitsdone;
-        }
-
-        codebits[4] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 12) {
-          goto codebitsdone;
-        }
-
-        codebits[12] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 13) {
-          goto codebitsdone;
-        }
-
-        codebits[3] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 14) {
-          goto codebitsdone;
-        }
-
-        codebits[13] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 15) {
-          goto codebitsdone;
-        }
-
-        if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
-          return 0;
-        }
-
-        codebits[2] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 16) {
-          goto codebitsdone;
-        }
-
-        codebits[14] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 17) {
-          goto codebitsdone;
-        }
-
-        codebits[1] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 18) {
-          goto codebitsdone;
-        }
-
-        codebits[15] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-      codebitsdone:
 
         if (!elf_zlib_inflate_table(codebits, 19, zdebug_table, zdebug_table)) {
           return 0;
@@ -2366,7 +2378,7 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
               return 0;
             }
 
-            if (unlikely((unsigned int)(poutend - pout) < len)) {
+            if (unlikely(poutend - pout < (ptrdiff_t)len)) {
               elf_uncompress_failed();
               return 0;
             }
@@ -2401,12 +2413,12 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
             // Go back dist bytes, and copy len bytes from
             // there.
 
-            if (unlikely((unsigned int)(pout - porigout) < dist)) {
+            if (unlikely(pout - porigout < (ptrdiff_t)dist)) {
               elf_uncompress_failed();
               return 0;
             }
 
-            if (unlikely((unsigned int)(poutend - pout) < len)) {
+            if (unlikely(poutend - pout < (ptrdiff_t)len)) {
               elf_uncompress_failed();
               return 0;
             }
@@ -2428,7 +2440,21 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
         }
       }
     }
-  }
+
+    // If we've read ahead more than a byte, back up to the checksum.
+    while (bits >= 8) {
+      --pin;
+      bits -= 8;
+    }
+    if (unlikely(pinend - pin < 4)) {
+      elf_uncompress_failed();
+      return 0;
+    }
+    if (!elf_zlib_verify_checksum(pin, porigout, (size_t)(pout - porigout))) {
+      return 0;
+    }
+    pin += 4;
+  } while (pin < pinend);
 
   // We should have filled the output buffer.
   if (unlikely(pout != poutend)) {
@@ -2439,143 +2465,7 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
   return 1;
 }
 
-// Verify the zlib checksum.  The checksum is in the 4 bytes at
-// CHECKBYTES, and the uncompressed data is at UNCOMPRESSED /
-// UNCOMPRESSED_SIZE.  Returns 1 on success, 0 on failure.
-
-static int elf_zlib_verify_checksum(const unsigned char *checkbytes,
-                                    const unsigned char *uncompressed,
-                                    size_t uncompressed_size) {
-  unsigned int i;
-  unsigned int cksum;
-  const unsigned char *p;
-  uint32_t s1;
-  uint32_t s2;
-  size_t hsz;
-
-  cksum = 0;
-  for (i = 0; i < 4; i++) {
-    cksum = (cksum << 8) | checkbytes[i];
-  }
-
-  s1 = 1;
-  s2 = 0;
-
-  // Minimize modulo operations.
-
-  p = uncompressed;
-  hsz = uncompressed_size;
-  while (hsz >= 5552) {
-    for (i = 0; i < 5552; i += 16) {
-      // Manually unroll loop 16 times.
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-    }
-    hsz -= 5552;
-    s1 %= 65521;
-    s2 %= 65521;
-  }
-
-  while (hsz >= 16) {
-    // Manually unroll loop 16 times.
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-
-    hsz -= 16;
-  }
-
-  for (i = 0; i < hsz; ++i) {
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-  }
-
-  s1 %= 65521;
-  s2 %= 65521;
-
-  if (unlikely((s2 << 16) + s1 != cksum)) {
-    elf_uncompress_failed();
-    return 0;
-  }
-
-  return 1;
-}
-
-// Inflate a zlib stream from PIN/SIN to POUT/SOUT, and verify the
-// checksum.  Return 1 on success, 0 on error.
-
-static int elf_zlib_inflate_and_verify(const unsigned char *pin, size_t sin,
-                                       uint16_t *zdebug_table,
-                                       unsigned char *pout, size_t sout) {
-  if (!elf_zlib_inflate(pin, sin, zdebug_table, pout, sout)) {
-    return 0;
-  }
-  if (!elf_zlib_verify_checksum(pin + sin - 4, pout, sout)) {
-    return 0;
-  }
-  return 1;
-}
-
-// For working memory during zstd compression, we need
+// For working memory during zstd decompression, we need
 // - a literal length FSE table: 512 64-bit values == 4096 bytes
 // - a match length FSE table: 512 64-bit values == 4096 bytes
 // - a offset FSE table: 256 64-bit values == 2048 bytes
@@ -2650,25 +2540,24 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
   norm = (int16_t *)zdebug_table;
   next = zdebug_table + 256;
 
-  if (unlikely(pin + 3 >= pinend)) {
-    elf_uncompress_failed();
-    return 0;
-  }
-
   // Align PIN to a 32-bit boundary.
 
   val = 0;
   bits = 0;
-  while ((((uintptr_t)pin) & 3) != 0) {
+  while ((((uintptr_t)pin) & 3) != 0 && pin < pinend) {
     val |= (uint64_t)*pin << bits;
     bits += 8;
     ++pin;
   }
 
-  if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
+  if (!elf_fetch_available_bits(&pin, pinend, &val, &bits)) {
     return 0;
   }
 
+  if (unlikely(bits < 4)) {
+    elf_uncompress_failed();
+    return 0;
+  }
   accuracy_log = (int)(val & 0xf) + 5;
   if (accuracy_log > *table_bits) {
     elf_uncompress_failed();
@@ -2700,8 +2589,9 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
   while (remaining > 1 && idx <= maxidx) {
     uint32_t max;
     int32_t count;
+    unsigned int used;
 
-    if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
+    if (!elf_fetch_available_bits(&pin, pinend, &val, &bits)) {
       return 0;
     }
 
@@ -2716,7 +2606,7 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
         zidx += 3 * 6;
         val >>= 12;
         bits -= 12;
-        if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
+        if (!elf_fetch_available_bits(&pin, pinend, &val, &bits)) {
           return 0;
         }
       }
@@ -2724,11 +2614,15 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
         zidx += 3;
         val >>= 2;
         bits -= 2;
-        if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
+        if (!elf_fetch_available_bits(&pin, pinend, &val, &bits)) {
           return 0;
         }
       }
-      // We have at least 13 bits here, don't need to fetch.
+      // Only at the end of the input can fewer than 13 bits be here.
+      if (unlikely(bits < 2)) {
+        elf_uncompress_failed();
+        return 0;
+      }
       zidx += (int)(val & 3);
       val >>= 2;
       bits -= 2;
@@ -2750,17 +2644,21 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
     if ((val & (threshold - 1)) < max) {
       // A small value.
       count = (int32_t)((uint32_t)val & (threshold - 1));
-      val >>= bits_needed - 1;
-      bits -= (unsigned int)(bits_needed - 1);
+      used = (unsigned int)(bits_needed - 1);
     } else {
       // A large value.
       count = (int32_t)((uint32_t)val & (2 * threshold - 1));
       if (count >= (int32_t)threshold) {
         count -= (int32_t)max;
       }
-      val >>= bits_needed;
-      bits -= (unsigned int)bits_needed;
+      used = (unsigned int)bits_needed;
     }
+    if (unlikely(bits < used)) {
+      elf_uncompress_failed();
+      return 0;
+    }
+    val >>= used;
+    bits -= used;
 
     count--;
     if (count >= 0) {
@@ -3098,7 +2996,10 @@ static int elf_zstd_make_match_baseline_fse(
 
 #ifdef BACKTRACE_GENERATE_ZSTD_FSE_TABLES
 
-// Used to generate the predefined FSE decoding tables for zstd.
+// Used to generate the predefined FSE decoding tables for zstd.  To print them,
+// define the macro above, _GNU_SOURCE and LIBBACKTRACE_STATIC_DEFINE for this
+// file, and link it with the library of a build. The include directories are
+// libbacktrace/ and, in the build tree, build/ci/libbacktrace/.
 
 #  include <stdio.h>
 
@@ -3136,7 +3037,7 @@ static void print_table(const struct elf_zstd_fse_baseline_entry *table,
   printf("};\n");
 }
 
-int main() {
+int main(void) {
   struct elf_zstd_fse_entry lit_table[64];
   struct elf_zstd_fse_baseline_entry lit_baseline[64];
   struct elf_zstd_fse_entry match_table[64];
@@ -4797,17 +4698,14 @@ static int elf_uncompress_zdebug(struct backtrace_state *state,
     sz = (sz << 8) | compressed[i + 4];
   }
 
-  if (*uncompressed != NULL && *uncompressed_size >= sz) {
-    po = *uncompressed;
-  } else {
-    po = (unsigned char *)backtrace_alloc(state, sz, error_callback, data);
-    if (po == NULL) {
-      return 0;
-    }
+  po = (unsigned char *)backtrace_alloc(state, sz, error_callback, data);
+  if (po == NULL) {
+    return 0;
   }
 
-  if (!elf_zlib_inflate_and_verify(compressed + 12, compressed_size - 12,
-                                   zdebug_table, po, sz)) {
+  if (!elf_zlib_inflate(compressed + 12, compressed_size - 12, zdebug_table, po,
+                        sz)) {
+    backtrace_free(state, po, sz, error_callback, data);
     return 1;
   }
 
@@ -4833,8 +4731,6 @@ static int elf_uncompress_chdr(struct backtrace_state *state,
                                void *data, unsigned char **uncompressed,
                                size_t *uncompressed_size) {
   b_elf_chdr chdr;
-  char *alc;
-  size_t alc_len;
   unsigned char *po;
 
   *uncompressed = NULL;
@@ -4850,24 +4746,17 @@ static int elf_uncompress_chdr(struct backtrace_state *state,
   // https://github.com/ianlancetaylor/libbacktrace/pull/120.
   memcpy(&chdr, compressed, sizeof(b_elf_chdr));
 
-  alc = NULL;
-  alc_len = 0;
-  if (*uncompressed != NULL && *uncompressed_size >= chdr.ch_size) {
-    po = *uncompressed;
-  } else {
-    alc_len = chdr.ch_size;
-    alc = backtrace_alloc(state, alc_len, error_callback, data);
-    if (alc == NULL) {
-      return 0;
-    }
-    po = (unsigned char *)alc;
+  po = (unsigned char *)backtrace_alloc(state, chdr.ch_size, error_callback,
+                                        data);
+  if (po == NULL) {
+    return 0;
   }
 
   switch (chdr.ch_type) {
     case ELFCOMPRESS_ZLIB:
-      if (!elf_zlib_inflate_and_verify(compressed + sizeof(b_elf_chdr),
-                                       compressed_size - sizeof(b_elf_chdr),
-                                       zdebug_table, po, chdr.ch_size)) {
+      if (!elf_zlib_inflate(compressed + sizeof(b_elf_chdr),
+                            compressed_size - sizeof(b_elf_chdr), zdebug_table,
+                            po, chdr.ch_size)) {
         goto skip;
       }
       break;
@@ -4892,9 +4781,7 @@ static int elf_uncompress_chdr(struct backtrace_state *state,
   return 1;
 
 skip:
-  if (alc != NULL && alc_len > 0) {
-    backtrace_free(state, alc, alc_len, error_callback, data);
-  }
+  backtrace_free(state, po, chdr.ch_size, error_callback, data);
   return 1;
 }
 
@@ -5289,6 +5176,7 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
   unsigned int lc;
   unsigned int lp;
   unsigned int pb;
+  int have_props;
   uint32_t range;
   uint32_t code;
   uint32_t lstate;
@@ -5393,10 +5281,7 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
   // Block header CRC.
   computed_crc =
       elf_crc32(0, compressed + block_header_offset, block_header_size - 4);
-  stream_crc =
-      ((uint32_t)compressed[off] | ((uint32_t)compressed[off + 1] << 8) |
-       ((uint32_t)compressed[off + 2] << 16) |
-       ((uint32_t)compressed[off + 3] << 24));
+  stream_crc = elf_read_le32(compressed + off);
   if (unlikely(computed_crc != stream_crc)) {
     elf_uncompress_failed();
     return 0;
@@ -5410,6 +5295,7 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
   lc = 0;
   lp = 0;
   pb = 0;
+  have_props = 0;
   lstate = 0;
   while (off < compressed_size) {
     unsigned char control;
@@ -5522,7 +5408,7 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
           ++pb;
         }
         lp = 0;
-        while (props > 9) {
+        while (props >= 9) {
           props -= 9;
           ++lp;
         }
@@ -5531,6 +5417,11 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
           elf_uncompress_failed();
           return 0;
         }
+        have_props = 1;
+      } else if (unlikely(!have_props)) {
+        // The first LZMA chunk must set the properties and the state.
+        elf_uncompress_failed();
+        return 0;
       }
 
       if (control >= 0xa0) {
@@ -5663,23 +5554,23 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
             if (dist_slot < LZMA_DIST_MODEL_START) {
               dist[0] = dist_slot;
             } else {
-              uint32_t limit;
+              uint32_t direct_bits;
 
-              limit = (dist_slot >> 1) - 1;
+              direct_bits = (dist_slot >> 1) - 1;
               dist[0] = 2 + (dist_slot & 1);
               if (dist_slot < LZMA_DIST_MODEL_END) {
-                dist[0] <<= limit;
+                dist[0] <<= direct_bits;
                 probs_dist =
                     (probs + LZMA_DIST_SPECIAL(dist[0] - dist_slot - 1));
                 dist[0] += elf_lzma_reverse_integer(compressed, compressed_size,
-                                                    probs_dist, limit, poffset,
-                                                    &range, &code);
+                                                    probs_dist, direct_bits,
+                                                    poffset, &range, &code);
               } else {
                 uint32_t dist0;
                 uint32_t i;
 
                 dist0 = dist[0];
-                for (i = 0; i < limit - 4; i++) {
+                for (i = 0; i < direct_bits - 4; i++) {
                   uint32_t mask;
 
                   elf_lzma_range_normalize(compressed, compressed_size, poffset,
@@ -5701,7 +5592,8 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
             }
           }
 
-          if (unlikely(uncompressed_offset - dict_start_offset < dist[0] + 1)) {
+          // The end marker, a distance of 0xffffffff, is not valid here.
+          if (unlikely(uncompressed_offset - dict_start_offset <= dist[0])) {
             elf_uncompress_failed();
             return 0;
           }
@@ -5740,7 +5632,7 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
 
           // Literal value.
 
-          if (uncompressed_offset > 0) {
+          if (uncompressed_offset > dict_start_offset) {
             prev = uncompressed[uncompressed_offset - 1];
           } else {
             prev = 0;
@@ -5806,6 +5698,12 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
     }
   }
 
+  // The caller uses all of the announced size.
+  if (unlikely(uncompressed_offset != uncompressed_size)) {
+    elf_uncompress_failed();
+    return 0;
+  }
+
   // We have reached the end of the block.  Pad to four byte
   // boundary.
   off = (off + 3) & ~(size_t)3;
@@ -5826,10 +5724,7 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
         return 0;
       }
       computed_crc = elf_crc32(0, uncompressed, uncompressed_offset);
-      stream_crc =
-          ((uint32_t)compressed[off] | ((uint32_t)compressed[off + 1] << 8) |
-           ((uint32_t)compressed[off + 2] << 16) |
-           ((uint32_t)compressed[off + 3] << 24));
+      stream_crc = elf_read_le32(compressed + off);
       if (computed_crc != stream_crc) {
         elf_uncompress_failed();
         return 0;
@@ -5891,6 +5786,7 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
   uint64_t index_uncompressed_size;
   unsigned char *mem;
   uint16_t *probs;
+  int ok;
   size_t compressed_block_size;
 
   // The format starts with a stream header and ends with a stream
@@ -5925,9 +5821,7 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
 
   // Next comes a CRC of the stream flags.
   computed_crc = elf_crc32(0, compressed + 6, 2);
-  stream_crc =
-      ((uint32_t)compressed[8] | ((uint32_t)compressed[9] << 8) |
-       ((uint32_t)compressed[10] << 16) | ((uint32_t)compressed[11] << 24));
+  stream_crc = elf_read_le32(compressed + 8);
   if (unlikely(computed_crc != stream_crc)) {
     elf_uncompress_failed();
     return 0;
@@ -5956,19 +5850,13 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
 
   // Before that is the size of the index field, which precedes the
   // footer.
-  index_size =
-      ((size_t)compressed[offset - 4] | ((size_t)compressed[offset - 3] << 8) |
-       ((size_t)compressed[offset - 2] << 16) |
-       ((size_t)compressed[offset - 1] << 24));
+  index_size = elf_read_le32(compressed + offset - 4);
   index_size = (index_size + 1) * 4;
   offset -= 4;
 
   // Before that is a footer CRC.
   computed_crc = elf_crc32(0, compressed + offset, 6);
-  stream_crc = ((uint32_t)compressed[offset - 4] |
-                ((uint32_t)compressed[offset - 3] << 8) |
-                ((uint32_t)compressed[offset - 2] << 16) |
-                ((uint32_t)compressed[offset - 1] << 24));
+  stream_crc = elf_read_le32(compressed + offset - 4);
   if (unlikely(computed_crc != stream_crc)) {
     elf_uncompress_failed();
     return 0;
@@ -6018,20 +5906,15 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
   // Pad to a four byte boundary.
   offset = (offset + 3) & ~(size_t)3;
 
-  // Next is a CRC of the index.
-  computed_crc = elf_crc32(0, compressed + index_offset, offset - index_offset);
-  stream_crc =
-      ((uint32_t)compressed[offset] | ((uint32_t)compressed[offset + 1] << 8) |
-       ((uint32_t)compressed[offset + 2] << 16) |
-       ((uint32_t)compressed[offset + 3] << 24));
-  if (unlikely(computed_crc != stream_crc)) {
+  // Next is a CRC of the index, and then we should be back at the footer.
+  // Check that first: damaged numbers can run into the footer or behind it.
+  if (unlikely(offset + 4 != footer_offset)) {
     elf_uncompress_failed();
     return 0;
   }
-  offset += 4;
-
-  // We should now be back at the footer.
-  if (unlikely(offset != footer_offset)) {
+  computed_crc = elf_crc32(0, compressed + index_offset, offset - index_offset);
+  stream_crc = elf_read_le32(compressed + offset);
+  if (unlikely(computed_crc != stream_crc)) {
     elf_uncompress_failed();
     return 0;
   }
@@ -6056,8 +5939,11 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
 
   // Uncompress the block, which follows the header.
   offset = 12;
-  if (!elf_uncompress_lzma_block(compressed, compressed_size, check, probs, mem,
-                                 index_uncompressed_size, &offset)) {
+  ok = elf_uncompress_lzma_block(compressed, compressed_size, check, probs, mem,
+                                 index_uncompressed_size, &offset);
+  backtrace_free(state, probs, LZMA_PROB_TOTAL_COUNT * sizeof(uint16_t),
+                 error_callback, data);
+  if (!ok) {
     backtrace_free(state, mem, index_uncompressed_size, error_callback, data);
     return 0;
   }
@@ -6258,7 +6144,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       // not handle objects with more than SHN_LORESERVE sections
       // correctly.  All large section indexes were offset by
       // 0x100.  There is more information at
-      // http://sourceware.org/bugzilla/show_bug.cgi?id-5900 .
+      // https://sourceware.org/bugzilla/show_bug.cgi?id=5900 .
       // Fortunately these object files are easy to detect, as the
       // GNU binutils always put the section header string table
       // near the end of the list of sections.  Thus if the
@@ -6274,6 +6160,11 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   }
 
   if (shnum == 0 || shstrndx == 0) {
+    // Without section headers there is nothing to read.  That is the end only
+    // for the executable.
+    if (exe) {
+      error_callback(data, "no section headers in ELF executable", 0);
+    }
     goto fail;
   }
 
@@ -6557,33 +6448,20 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   elf_release_view(state, &names_view, error_callback, data);
   names_view_valid = 0;
 
-  // If the debug info is in a separate file, read that one instead.
+  // If the debug info is in a separate file, read that one instead.  If it
+  // cannot be used, go on with what this file has.
 
-  if (buildid_data != NULL) {
-    int d;
-
-    d = elf_open_debugfile_by_buildid(state, buildid_data, buildid_size,
-                                      error_callback, data);
-    if (d >= 0) {
-      int ret;
-
-      elf_release_view(state, &buildid_view, error_callback, data);
-      if (debuglink_view_valid) {
-        elf_release_view(state, &debuglink_view, error_callback, data);
-      }
-      if (debugaltlink_view_valid) {
-        elf_release_view(state, &debugaltlink_view, error_callback, data);
-      }
-      ret = elf_add(state, "", d, NULL, 0, base_address, opd, error_callback,
-                    data, fileline_fn, found_sym, found_dwarf, NULL, 0, 1, NULL,
-                    0);
-      if (ret < 0) {
-        backtrace_close(d, error_callback, data);
-      } else if (descriptor >= 0) {
-        backtrace_close(descriptor, error_callback, data);
-      }
-      return ret;
-    }
+  int has_debugfile = 0;
+  struct elf_debugfile debugfile;
+  if (buildid_data != NULL &&
+      elf_open_debugfile_by_buildid(state, buildid_data, buildid_size,
+                                    error_callback, data, &debugfile)) {
+    has_debugfile =
+        elf_add(state, debugfile.filename, debugfile.descriptor, NULL, 0,
+                base_address, opd, error_callback, data, fileline_fn, found_sym,
+                found_dwarf, NULL, 0, 1, NULL, 0);
+    backtrace_free(state, debugfile.filename, debugfile.filename_size,
+                   error_callback, data);
   }
 
   if (buildid_view_valid) {
@@ -6591,28 +6469,16 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     buildid_view_valid = 0;
   }
 
-  if (debuglink_name != NULL) {
-    int d;
-
-    d = elf_open_debugfile_by_debuglink(state, filename, debuglink_name,
-                                        debuglink_crc, error_callback, data);
-    if (d >= 0) {
-      int ret;
-
-      elf_release_view(state, &debuglink_view, error_callback, data);
-      if (debugaltlink_view_valid) {
-        elf_release_view(state, &debugaltlink_view, error_callback, data);
-      }
-      ret = elf_add(state, "", d, NULL, 0, base_address, opd, error_callback,
-                    data, fileline_fn, found_sym, found_dwarf, NULL, 0, 1, NULL,
-                    0);
-      if (ret < 0) {
-        backtrace_close(d, error_callback, data);
-      } else if (descriptor >= 0) {
-        backtrace_close(descriptor, error_callback, data);
-      }
-      return ret;
-    }
+  if (!has_debugfile && debuglink_name != NULL &&
+      elf_open_debugfile_by_debuglink(state, filename, debuglink_name,
+                                      debuglink_crc, error_callback, data,
+                                      &debugfile)) {
+    has_debugfile =
+        elf_add(state, debugfile.filename, debugfile.descriptor, NULL, 0,
+                base_address, opd, error_callback, data, fileline_fn, found_sym,
+                found_dwarf, NULL, 0, 1, NULL, 0);
+    backtrace_free(state, debugfile.filename, debugfile.filename_size,
+                   error_callback, data);
   }
 
   if (debuglink_view_valid) {
@@ -6620,26 +6486,35 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     debuglink_view_valid = 0;
   }
 
-  struct dwarf_data *fileline_altlink = NULL;
-  if (debugaltlink_name != NULL) {
-    int d;
-
-    d = elf_open_debugfile_by_debuglink(state, filename, debugaltlink_name, 0,
-                                        error_callback, data);
-    if (d >= 0) {
-      int ret;
-
-      ret = elf_add(state, filename, d, NULL, 0, base_address, opd,
-                    error_callback, data, fileline_fn, found_sym, found_dwarf,
-                    &fileline_altlink, 0, 1, debugaltlink_buildid_data,
-                    debugaltlink_buildid_size);
+  if (has_debugfile) {
+    if (debugaltlink_view_valid) {
       elf_release_view(state, &debugaltlink_view, error_callback, data);
-      debugaltlink_view_valid = 0;
-      if (ret < 0) {
-        backtrace_close(d, error_callback, data);
-        return ret;
-      }
     }
+    if (gnu_debugdata_view_valid) {
+      elf_release_view(state, &gnu_debugdata_view, error_callback, data);
+    }
+    if (opd_view_valid) {
+      elf_release_view(state, &opd->view, error_callback, data);
+    }
+    if (descriptor >= 0) {
+      backtrace_close(descriptor, error_callback, data);
+    }
+    return 1;
+  }
+
+  struct dwarf_data *fileline_altlink = NULL;
+  // Only the reader of such a file asks for FILELINE_ENTRY.  It must not have
+  // a common file itself: a file that refers to itself would never end.
+  if (fileline_entry == NULL && debugaltlink_name != NULL &&
+      elf_open_debugfile_by_debuglink(state, filename, debugaltlink_name, 0,
+                                      error_callback, data, &debugfile)) {
+    // Without this file the names in it are missing, but the rest is not.
+    (void)elf_add(state, debugfile.filename, debugfile.descriptor, NULL, 0,
+                  base_address, opd, error_callback, data, fileline_fn,
+                  found_sym, found_dwarf, &fileline_altlink, 0, 1,
+                  debugaltlink_buildid_data, debugaltlink_buildid_size);
+    backtrace_free(state, debugfile.filename, debugfile.filename_size,
+                   error_callback, data);
   }
 
   if (debugaltlink_view_valid) {
@@ -6658,15 +6533,23 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     elf_release_view(state, &gnu_debugdata_view, error_callback, data);
     gnu_debugdata_view_valid = 0;
 
-    if (ret) {
-      ret = elf_add(state, filename, -1, gnu_debugdata_uncompressed,
+    // The symbols in there are in addition to those of this file, whose own
+    // debug sections still count.  There may also be nothing in there.
+    if (ret && gnu_debugdata_uncompressed != NULL) {
+      int mini_found_sym;
+      int mini_found_dwarf;
+
+      (void)elf_add(state, filename, -1, gnu_debugdata_uncompressed,
                     gnu_debugdata_uncompressed_size, base_address, opd,
-                    error_callback, data, fileline_fn, found_sym, found_dwarf,
-                    NULL, 0, 0, NULL, 0);
-      if (ret >= 0 && descriptor >= 0) {
-        backtrace_close(descriptor, error_callback, data);
+                    error_callback, data, fileline_fn, &mini_found_sym,
+                    &mini_found_dwarf, NULL, 0, 0, NULL, 0);
+      *found_sym |= mini_found_sym;
+      *found_dwarf |= mini_found_dwarf;
+      if (!mini_found_sym && !mini_found_dwarf) {
+        // Nothing refers to the data.
+        backtrace_free(state, gnu_debugdata_uncompressed,
+                       gnu_debugdata_uncompressed_size, error_callback, data);
       }
-      return ret;
     }
   }
 
@@ -6709,9 +6592,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   }
   if (min_offset == 0 || max_offset == 0) {
     if (descriptor >= 0) {
-      if (!backtrace_close(descriptor, error_callback, data)) {
-        goto fail;
-      }
+      backtrace_close(descriptor, error_callback, data);
     }
     return 1;
   }
@@ -6757,11 +6638,10 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     }
   }
 
-  // We've read all we need from the executable.
+  // We've read all we need from the executable.  An error is reported, but
+  // it doesn't concern the data, and the descriptor is closed anyway.
   if (descriptor >= 0) {
-    if (!backtrace_close(descriptor, error_callback, data)) {
-      goto fail;
-    }
+    backtrace_close(descriptor, error_callback, data);
     descriptor = -1;
   }
 
@@ -6957,6 +6837,7 @@ static int
   int does_not_exist;
   struct libbacktrace_base_address base_address;
   fileline elf_fileline_fn;
+  int found_sym;
   int found_dwarf;
 
   // There is not much we can do if we don't have the module name,
@@ -6985,12 +6866,16 @@ static int
 
   base_address.m = info->dlpi_addr;
   if (elf_add(pd->state, filename, descriptor, NULL, 0, base_address, NULL,
-              pd->error_callback, pd->data, &elf_fileline_fn, pd->found_sym,
+              pd->error_callback, pd->data, &elf_fileline_fn, &found_sym,
               &found_dwarf, NULL, 0, 0, NULL, 0)) {
     if (found_dwarf) {
       *pd->found_dwarf = 1;
       *pd->fileline_fn = elf_fileline_fn;
     }
+  }
+  // The symbols are in the list even if a later step failed.
+  if (found_sym) {
+    *pd->found_sym = 1;
   }
 
   return 0;
@@ -7004,9 +6889,11 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
                          int descriptor,
                          backtrace_error_callback error_callback, void *data,
                          fileline *fileline_fn) {
-  int ret;
-  int found_sym;
-  int found_dwarf;
+  // -1: the address of the executable is not known yet.  With fdpic it never
+  // is before dl_iterate_phdr.
+  int ret = -1;
+  int found_sym = 0;
+  int found_dwarf = 0;
   fileline elf_fileline_fn = elf_nodebug;
   struct phdr_data pd;
 
@@ -7036,29 +6923,8 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
 
   dl_iterate_phdr(phdr_callback, (void *)&pd);
 
-  if (!state->threaded) {
-    if (found_sym) {
-      state->syminfo_fn = elf_syminfo;
-    } else if (state->syminfo_fn == NULL) {
-      state->syminfo_fn = elf_nosyms;
-    }
-  } else {
-    if (found_sym) {
-      backtrace_atomic_store_pointer(&state->syminfo_fn, elf_syminfo);
-    } else {
-      (void)__sync_bool_compare_and_swap(&state->syminfo_fn, NULL, elf_nosyms);
-    }
-  }
-
-  if (!state->threaded) {
-    *fileline_fn = state->fileline_fn;
-  } else {
-    *fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
-  }
-
-  if (*fileline_fn == NULL || *fileline_fn == elf_nodebug) {
-    *fileline_fn = elf_fileline_fn;
-  }
+  *fileline_fn = backtrace_publish(state, found_sym, elf_syminfo, elf_nosyms,
+                                   elf_fileline_fn, elf_nodebug);
 
   return 1;
 }

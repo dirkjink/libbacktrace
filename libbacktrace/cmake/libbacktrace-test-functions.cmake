@@ -18,8 +18,10 @@ set(libbacktrace_test_build_id_dir ${PROJECT_BINARY_DIR}/debug/$<CONFIG>/.build-
 
 # AddressSanitizer without its search for leaks: a state is never released,
 # by design of the API, and the tests keep what they collect until they end. A
-# damaged file can ask for more memory than there is: malloc() then returns NULL.
-set(libbacktrace_test_environment ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1")
+# damaged file can ask for more memory than there is: malloc() then returns NULL,
+# also with ThreadSanitizer.
+set(libbacktrace_test_environment ENVIRONMENT
+  "ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1\;TSAN_OPTIONS=allocator_may_return_null=1")
 
 # libbacktrace_test_name(<variable> <source>): the name of a test, its path
 # in the package with "." for "/" (CMK-7), also for a source that a platform
@@ -104,12 +106,9 @@ function(libbacktrace_add_processed_test target kind)
     COMMENT "Processing ${name}"
     VERBATIM)
   add_custom_target(${name} ALL DEPENDS ${output})
-  # In the directory of the files: the library looks for the common debug file
-  # of a separate debug file relative to the working directory.
   # Rationale: in the source of ${target}
-  add_test(NAME ${name} COMMAND ${output}
-    WORKING_DIRECTORY ${PROJECT_BINARY_DIR}/processed/$<CONFIG>)
-  set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment})
+  add_test(NAME ${name} COMMAND ${output})
+  set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment} SKIP_RETURN_CODE 77)
 endfunction()
 
 # --- Fuzz targets -------------------------------------------------------------------

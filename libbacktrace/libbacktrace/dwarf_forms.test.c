@@ -7,6 +7,7 @@
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
 #include <libbacktrace/testing/dwarf_unit.h>
+#include <libbacktrace/testing/instrumented_alloc.h>
 #include <libbacktrace/testing/object_file.h>
 #include <libbacktrace/testing/testlib.h>
 
@@ -17,9 +18,6 @@
 #include <string.h>
 
 enum { START = 0x1000, INLINED = START + 0x24 };
-
-// The flags of backtrace_create_state().
-enum { FLAG_THREADED = 1, FLAG_MOREDATA = 2 };
 
 // A state with the units of SECTIONS, which stay in use. The other file of
 // the debug information, ALTERNATE, may be null.
@@ -147,6 +145,13 @@ static void test_forms(void) {
   options = plain_unit(4, START);
   options.ranges = RANGES_V4;
   check_unit("range list of version 4", &options, 0);
+  options.ranges = RANGES_UNIT_BASE;
+  check_unit("range list of version 4 without a base", &options, 0);
+  options = plain_unit(5, START);
+  options.ranges = RANGES_UNIT_BASE;
+  check_unit("range list without a base", &options, 0);
+  options.address_form = FORM_ADDRX;
+  check_unit("range list without a base, by index", &options, 0);
 }
 
 static void test_alternate_file(void) {
@@ -207,9 +212,78 @@ static void test_nested_units(void) {
               "/build/late_lines.c", 0, "");
 }
 
+static void test_type_unit(void) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options = plain_unit(5, START);
+  struct lookup result;
+
+  memset(&sections, 0, sizeof sections);
+  add_type_unit(&sections);
+  options.reference_form = FORM_REF_ADDR;
+  (void)add_unit(&sections, &options);
+  result = look_up(&sections, NULL, 0, INLINED);
+  check_inlined_line("reference behind a type unit", &result);
+}
+
+static void test_discarded_function(void) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options = plain_unit(4, START);
+  struct lookup result;
+
+  memset(&sections, 0, sizeof sections);
+  options.discarded_size = START + 2;
+  (void)add_unit(&sections, &options);
+  result = look_up(&sections, NULL, 0, START + 4);
+  check_plain_line("lines of a discarded function", &result);
+}
+
+// The line of the declaration in the first frame with BACKTRACE_FLAG_MOREDATA.
+static int first_decl_line;
+
+static void test_missing_lines(void) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options = plain_unit(4, START);
+  struct lookup result;
+
+  memset(&sections, 0, sizeof sections);
+  (void)add_unit(&sections, &options);
+  options.start = START + 0x1000;
+  options.without_lines = 1;
+  (void)add_unit(&sections, &options);
+  result = look_up(&sections, NULL, 0, START + 0x1004);
+  check_frame("unit without a line table", &result, 0, 1, "", 0, "");
+
+  // The same inside a unit that has lines.
+  options = plain_unit(4, START + 0x800);
+  options.name = "large.c";
+  options.size = 0x1000;
+  (void)add_unit(&sections, &options);
+  result = look_up(&sections, NULL, 0, START + 0x1004);
+  check_frame("first lookup in a better unit", &result, 0, 1, "/build/large.c",
+              13, "outer");
+}
+
+static void test_defined_file(void) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options = plain_unit(4, START);
+  struct lookup result;
+
+  memset(&sections, 0, sizeof sections);
+  options.with_defined_file = 1;
+  (void)add_unit(&sections, &options);
+  result = look_up(&sections, NULL, 0, START + 4);
+  check_plain_line("before a defined file", &result);
+  result = look_up(&sections, NULL, 0, START + 0x34);
+  check_frame("defined file", &result, 0, 1, "/build/include/defined.c", 13,
+              "outer");
+}
+
 static int on_moredata_frame(void *data, uintptr_t pc, const char *filename,
                              int line, const char *function) {
   const struct backtrace_moredata *more = data;
+  if (((const struct lookup *)more->backtrace_data)->calls == 0) {
+    first_decl_line = more->backtrace_decl_lineno;
+  }
   return lookup_on_frame(more->backtrace_data, pc, filename, line, function);
 }
 
@@ -232,12 +306,14 @@ static void test_flags(void) {
   (void)add_unit(&sections, &options);
   options.start += 0x1000;
   (void)add_unit(&more_sections, &options);
-  for (int flags = 0; flags <= (FLAG_THREADED | FLAG_MOREDATA); ++flags) {
+  for (int flags = 0;
+       flags <= (BACKTRACE_FLAG_THREADED | BACKTRACE_FLAG_MOREDATA); ++flags) {
     const backtrace_full_callback callback =
-        (flags & FLAG_MOREDATA) != 0 ? on_moredata_frame : lookup_on_frame;
+        (flags & BACKTRACE_FLAG_MOREDATA) != 0 ? on_moredata_frame
+                                               : lookup_on_frame;
     struct backtrace_state *dwarf_state;
 
-    if ((flags & FLAG_THREADED) != 0 && !BACKTRACE_SUPPORTS_THREADS) {
+    if ((flags & BACKTRACE_FLAG_THREADED) != 0 && !BACKTRACE_SUPPORTS_THREADS) {
       continue;
     }
     // Two files, as a program and a shared library; the lines of the second
@@ -258,6 +334,31 @@ static void test_flags(void) {
     check_that("the value of the callback comes back",
                backtrace_pcinfo(dwarf_state, INLINED, stop_with_7,
                                 lookup_on_error, &result) == 7);
+  }
+}
+
+static void test_decl_line(void) {
+  static struct dwarf_unit_sections sections;
+
+  for (int with_linkage_name = 0; with_linkage_name <= 1; ++with_linkage_name) {
+    struct unit_options options = plain_unit(4, START);
+    struct backtrace_state *dwarf_state;
+    struct lookup result;
+
+    memset(&sections, 0, sizeof sections);
+    memset(&result, 0, sizeof result);
+    options.with_linkage_name = with_linkage_name;
+    (void)add_unit(&sections, &options);
+    dwarf_state =
+        read_units(&sections, NULL, 0, BACKTRACE_FLAG_MOREDATA, &result);
+    assert(dwarf_state != NULL);
+    first_decl_line = 0;
+    (void)backtrace_pcinfo(dwarf_state, INLINED, on_moredata_frame,
+                           lookup_on_error, &result);
+    check_frame("name of an inlined function", &result, 0, 2,
+                "/build/include/inline.h", 5,
+                with_linkage_name ? "inner_linkage" : "inner");
+    check_that("line of its declaration", first_decl_line == 4);
   }
 }
 
@@ -332,9 +433,6 @@ static void test_damage(void) {
 
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
 
-extern uint64_t get_nr_allocs(void);
-extern void set_fail_at_alloc(uint64_t nr);
-
 static void test_failing_allocations(void) {
   static struct dwarf_unit_sections sections;
   int all_reported = 1;
@@ -342,28 +440,32 @@ static void test_failing_allocations(void) {
   for (int version = 4; version <= 5; ++version) {
     struct unit_options options = plain_unit(version, START);
     struct lookup result;
+    struct lookup full;
     uint64_t first;
     uint64_t count;
 
     memset(&sections, 0, sizeof sections);
+    // The table of the lines is full before the line of the lookup.
+    options.first_rows = 32;
     options.size = 0x1000;
     (void)add_unit(&sections, &options);
     options.start = START + 0x400;
     options.size = 0x100;
     (void)add_unit(&sections, &options);
     first = get_nr_allocs();
-    result = look_up(&sections, NULL, 0, INLINED);
-    check_inlined_line("no failing allocation", &result);
+    full = look_up(&sections, NULL, 0, INLINED);
+    check_inlined_line("no failing allocation", &full);
     count = get_nr_allocs() - first;
     for (uint64_t i = 1; i <= count; ++i) {
       set_fail_at_alloc(get_nr_allocs() + i);
       result = look_up(&sections, NULL, 0, INLINED);
       set_fail_at_alloc(0);
-      if (result.errors == 0) {
-        fprintf(stderr, "allocation %llu fails without an error\n",
-                (unsigned long long)i);
-        all_reported = 0;
-      }
+      all_reported &= fails_well(&result, &full, i);
+
+      set_fail_only_at_alloc(get_nr_allocs() + i);
+      result = look_up(&sections, NULL, 0, INLINED);
+      set_fail_at_alloc(0);
+      all_reported &= fails_well(&result, &full, i);
     }
   }
   check_that("failing allocations are reported", all_reported);
@@ -390,7 +492,12 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   test_forms();
   test_alternate_file();
   test_nested_units();
+  test_type_unit();
+  test_discarded_function();
+  test_missing_lines();
+  test_defined_file();
   test_flags();
+  test_decl_line();
   test_damage();
 
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;

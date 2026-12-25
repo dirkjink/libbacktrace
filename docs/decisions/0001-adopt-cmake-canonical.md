@@ -32,6 +32,7 @@ their content, the build system, formatting (listed in
 | Rule | Difference | Reason |
 | --- | --- | --- |
 | CODE-1 | C17 instead of C23 | The library is used where compilers are older; the code needs nothing newer. |
+| CODE-8 | No tool checks that a file includes what it uses; reviews do | misc-include-cleaner is off (see QA-6): which header is needed depends on the platform, and the check sees one of them. The rule itself applies. |
 | CODE-20 | Public names start with `backtrace_`, not `libbacktrace_`; internal names have no common prefix | They are the API and the vocabulary of the upstream code. |
 | PLAT-1 | Only the object file format has platform directories (`elf/`, `macho/`, `pecoff/`, `xcoff/`, `unknown/`, chosen by `LIBBACKTRACE_PLATFORM`). `libbacktrace/cmake/libbacktrace-configure-checks.cmake` chooses the sources for the unwinder, for reading files and for allocating memory | These vary independently of the format and of each other: Cygwin, for example, has PE/COFF and `mmap`. A directory per combination would repeat them. |
 | PLAT-3 | With a directory of another format than the target's, the tests that read their own program do not run, and `BACKTRACE_SUPPORTED` is 0 | The library then cannot read the program it is part of. The unit test of each directory builds small files of its format instead, so it runs on Linux. |
@@ -39,7 +40,7 @@ their content, the build system, formatting (listed in
 | TEST-8 | The fuzz targets call internal functions, and have an allocator of their own (`testing/fuzz_alloc.c`) | The public API takes files, not buffers, and never releases memory. Mach-O, PE/COFF and XCOFF have no target yet: they read from a file descriptor only. |
 | QA-6 | More clang-tidy checks are off, with the reasons in `libbacktrace/.clang-tidy` | They ask for C++, or do not fit code that reads file formats. |
 | REPO-4 | The main branch is `master`, not `main` | It is the name of the upstream branch and of the existing one. |
-| TOOL-2 | CI also builds for Windows, macOS, i386 and arm64 | The library supports these platforms, and the upstream branches of this fork are tested there. |
+| TOOL-2 | CI also builds for Windows, macOS, i386 and arm64, and runs the test with threads with ThreadSanitizer | The library supports these platforms, and the upstream branches of this fork are tested there. Its threads share a state without a lock. |
 
 The rules themselves are not repeated here: `docs/spec/` and `docs/guide/`
 in comments and documents mean the pages of the template. Its check of

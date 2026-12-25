@@ -7,6 +7,7 @@
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
 #include <libbacktrace/private/filenames.h>
+#include <libbacktrace/testing/instrumented_alloc.h>
 #include <libbacktrace/testing/testlib.h>
 
 #include <assert.h>
@@ -14,10 +15,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
-extern uint64_t get_nr_allocs(void);
-extern void set_fail_at_alloc(uint64_t);
-extern int at_fail_alloc_p(void);
 
 static int test1(void) __attribute__((noinline, unused));
 static int f2(int f1line) __attribute__((noinline));
@@ -73,7 +70,10 @@ int main(int argc, char **argv) {
   //   allocation fail, n being the argument.
   // Success criteria: the program ends without a crash; without an
   //   argument it reports the number of allocations, which
-  //   tools/run_alloc_test.sh reads to make each of them fail.
+  //   tools/run_alloc_test.sh reads to make a sample of them fail: each
+  //   one up to ten passes in a row, and then in growing steps, because
+  //   all of them would take too long. The tests of the readers do so for
+  //   every allocation, on small files.
   // Why it matters: backtraces are made when something is wrong
   //   already; out of memory must not turn into a crash or an endless
   //   loop.

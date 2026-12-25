@@ -163,6 +163,15 @@ static const struct zlib_test tests[] = {
          "\xbf\xfa\x2a\x28\xbd\x0d\x4a\xcf\x67\x84\xd0\xcb\x19\xf1\xab\x5f"
          "\x49\xa4\x7a\x00\x48\x97\x29\xd4"),
         152,
+    },
+    {
+        "two streams",
+        "hello, hello\ngoodbye, goodbye\n",
+        0,
+        ("\x78\x9c\xcb\x48\xcd\xc9\xc9\xd7\x51\xc8\x00\x51\x5c\x00\x21\x59"
+         "\x04\x7f\x78\x01\x4b\xcf\xcf\x4f\x49\xaa\x4c\xd5\x51\x48\x87\x30"
+         "\xb8\x00\x3a\x3c\x06\x29"),
+        38,
     }};
 
 static void ignore_error(void *data ATTRIBUTE_UNUSED,
@@ -293,43 +302,6 @@ static void test_samples(struct backtrace_state *state) {
 }
 
 #ifdef HAVE_ZLIB
-
-// Given a set of TRIALS timings, discard the lowest and highest
-// values and return the mean average of the rest.
-
-// TRIALS must be greater than 2.
-static size_t average_time(const size_t *times, size_t trials) {
-  size_t imax;
-  size_t max;
-  size_t imin;
-  size_t min;
-  size_t i;
-  size_t sum;
-
-  imin = 0;
-  imax = 0;
-  min = times[0];
-  max = times[0];
-  for (i = 1; i < trials; ++i) {
-    if (times[i] < min) {
-      imin = i;
-      min = times[i];
-    }
-    if (times[i] > max) {
-      imax = i;
-      max = times[i];
-    }
-  }
-
-  sum = 0;
-  for (i = 0; i < trials; ++i) {
-    if (i != imax && i != imin) {
-      sum += times[i];
-    }
-  }
-  assert(trials > 2);
-  return sum / (trials - 2);
-}
 
 #endif
 

@@ -134,6 +134,77 @@ static const struct lzma_test tests[] = {
          "\x18\x9b\x4b\x9a\x01\x00\x00\x00\x00\x0a\x59\x5a"),
         108,
     },
+    {
+        "lc=0, lp=2",
+        "hello, checksum\nhello, checksum\nzebra, zebra, zebra, zebra\n",
+        0,
+        ("\xfd\x37\x7a\x58\x5a\x00\x00\x01\x69\x22\xde\x36\x02\x00\x21\x01"
+         "\x16\x00\x00\x00\x74\x2f\xe5\xa3\xe0\x00\x3a\x00\x1f\x6c\x00\x34"
+         "\x19\x49\x98\x6f\x16\x02\x88\x06\xff\xaa\x1a\xd2\xb8\xb0\xe3\xb1"
+         "\x08\x17\x44\xa1\xa6\x6c\xda\x48\x90\x9d\x95\xb2\x08\x00\x00\x00"
+         "\x79\x4f\x30\x85\x00\x01\x37\x3b\x3b\xfc\x8a\x01\x90\x42\x99\x0d"
+         "\x01\x00\x00\x00\x00\x01\x59\x5a"),
+        88,
+    },
+    {
+        "dictionary reset",
+        "hello, checksum\nhello, checksum\n~~~~zebra, zebra, zebra, zebra\n",
+        0,
+        ("\xfd\x37\x7a\x58\x5a\x00\x00\x01\x69\x22\xde\x36\x02\x00\x21\x01"
+         "\x16\x00\x00\x00\x74\x2f\xe5\xa3\xe0\x00\x23\x00\x18\x5d\x00\x34"
+         "\x19\x49\xee\x8d\xef\x8c\x69\x2f\xbd\xd1\x7f\x92\x37\x12\xc5\xc0"
+         "\xda\x29\x1b\xb7\x8f\x80\x00\xe0\x00\x1a\x00\x0f\x5d\x00\x3d\x19"
+         "\x48\x6d\xc7\x0c\x3c\x97\xd7\x68\xc7\x58\x88\x00\x00\x00\x00\x00"
+         "\xcb\xae\x1a\x04\x00\x01\x46\x3f\x95\x70\xc3\x30\x90\x42\x99\x0d"
+         "\x01\x00\x00\x00\x00\x01\x59\x5a"),
+        104,
+    },
+};
+
+// Files with valid checksums that the decoder has to reject.
+
+static const struct lzma_test invalid_tests[] = {
+    {
+        "end marker in a chunk",
+        NULL,
+        0,
+        ("\xfd\x37\x7a\x58\x5a\x00\x00\x01\x69\x22\xde\x36\x02\x00\x21\x01"
+         "\x16\x00\x00\x00\x74\x2f\xe5\xa3\xe0\x00\x07\x00\x0a\x5d\x00\x30"
+         "\xc1\xfb\xff\xff\xff\xe0\x00\x00\x00\x00\x00\x00\x46\x80\x84\xbf"
+         "\x00\x01\x22\x08\x39\x7b\xef\x89\x90\x42\x99\x0d\x01\x00\x00\x00"
+         "\x00\x01\x59\x5a"),
+        68,
+    },
+    {
+        "less data than announced",
+        NULL,
+        0,
+        ("\xfd\x37\x7a\x58\x5a\x00\x00\x01\x69\x22\xde\x36\x02\x00\x21\x01"
+         "\x16\x00\x00\x00\x74\x2f\xe5\xa3\xe0\x00\x1f\x00\x16\x5d\x00\x34"
+         "\x19\x49\xee\x8d\xef\x8c\x69\x2f\xbd\xd1\x7f\x92\x37\x12\xc5\xc0"
+         "\xda\x22\xaa\x00\x00\x00\x00\x00\x39\x33\x18\x99\x00\x01\x2e\x24"
+         "\xd6\x58\x82\x17\x90\x42\x99\x0d\x01\x00\x00\x00\x00\x01\x59\x5a"),
+        80,
+    },
+    {
+        "first chunk without a reset",
+        NULL,
+        0,
+        ("\xfd\x37\x7a\x58\x5a\x00\x00\x00\xff\x12\xd9\x41\x02\x00\x21\x01"
+         "\x16\x00\x00\x00\x74\x2f\xe5\xa3\x80\x00\x1f\x00\x16\x00\x34\x19"
+         "\x49\xee\x8d\xef\x8c\x69\x2f\xbd\xd1\x7f\x92\x37\x12\xc5\xc0\xda"
+         "\x22\xaa\x00\x00\x00\x00\x00\x00\x00\x01\x29\x20\x08\x0a\xae\x5f"
+         "\x06\x72\x9e\x7a\x01\x00\x00\x00\x00\x00\x59\x5a"),
+        76,
+    },
+    {
+        "index runs into the footer",
+        NULL,
+        0,
+        ("\xfd\x37\x7a\x58\x5a\x00\x00\x00\xff\x12\xd9\x41\x00\x00\x00\x00"
+         "\x01\x80\x80\xa3\xa1\xc2\xb1\x00\x00\x00\x00\x00\x00\x59\x5a"),
+        31,
+    },
 };
 
 static void ignore_error(void *data ATTRIBUTE_UNUSED,
@@ -205,6 +276,31 @@ static void test_damaged_samples(struct backtrace_state *state) {
   printf("%s: damaged samples\n", passed ? "PASS" : "FAIL");
 }
 
+// Test that the decoder rejects each of INVALID_TESTS.
+
+static void test_invalid_samples(struct backtrace_state *state) {
+  for (size_t i = 0; i < sizeof invalid_tests / sizeof invalid_tests[0]; ++i) {
+    const struct lzma_test *test = &invalid_tests[i];
+    // The exact size, so that the address sanitizer notices a read beyond it.
+    unsigned char *copy = malloc(test->compressed_len);
+    unsigned char *uncompressed = NULL;
+    size_t uncompressed_len = 0;
+
+    assert(copy != NULL);
+    memcpy(copy, test->compressed, test->compressed_len);
+    if (backtrace_uncompress_lzma(state, copy, test->compressed_len,
+                                  ignore_error, NULL, &uncompressed,
+                                  &uncompressed_len)) {
+      fprintf(stderr, "test %s: not rejected\n", test->name);
+      ++failures;
+      backtrace_free(state, uncompressed, uncompressed_len, ignore_error, NULL);
+    } else {
+      printf("PASS: lzma %s\n", test->name);
+    }
+    free(copy);
+  }
+}
+
 // Test the hand coded samples.
 
 static void test_samples(struct backtrace_state *state) {
@@ -255,43 +351,6 @@ static void test_samples(struct backtrace_state *state) {
 }
 
 #if HAVE_LIBLZMA
-
-// Given a set of TRIALS timings, discard the lowest and highest
-// values and return the mean average of the rest.
-
-// TRIALS must be greater than 2.
-static size_t average_time(const size_t *times, size_t trials) {
-  size_t imax;
-  size_t max;
-  size_t imin;
-  size_t min;
-  size_t i;
-  size_t sum;
-
-  imin = 0;
-  imax = 0;
-  min = times[0];
-  max = times[0];
-  for (i = 1; i < trials; ++i) {
-    if (times[i] < min) {
-      imin = i;
-      min = times[i];
-    }
-    if (times[i] > max) {
-      imax = i;
-      max = times[i];
-    }
-  }
-
-  sum = 0;
-  for (i = 0; i < trials; ++i) {
-    if (i != imax && i != imin) {
-      sum += times[i];
-    }
-  }
-  assert(trials > 2);
-  return sum / (trials - 2);
-}
 
 #endif
 
@@ -543,6 +602,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 
   test_samples(state);
   test_damaged_samples(state);
+  test_invalid_samples(state);
   test_large(state);
 
   exit(failures != 0 ? EXIT_FAILURE : EXIT_SUCCESS);

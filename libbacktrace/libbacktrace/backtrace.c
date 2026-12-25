@@ -36,6 +36,8 @@ struct backtrace_data {
   int ret;
   // Whether there is any memory available.
   int can_alloc;
+  // Whether a frame or an error was left after skipping.
+  int found;
 };
 
 // Callbacks used while there are frames to skip.
@@ -50,6 +52,7 @@ static int skip_callback_plain(struct backtrace_data *bdata,
     --bdata->skip_reported;
     return 0;
   }
+  bdata->found = 1;
   if (pmd == NULL) {
     return bdata->callback(bdata->data, pc, filename, lineno, function);
   }
@@ -82,6 +85,7 @@ static void skip_error_callback(void *vdata, const char *msg, int errnum) {
     --bdata->skip_reported;
     return;
   }
+  bdata->found = 1;
   bdata->error_callback(bdata->data, msg, errnum);
 }
 
@@ -119,9 +123,11 @@ static _Unwind_Reason_Code unwind(struct _Unwind_Context *context,
       --bdata->skip_reported;
     }
   } else if (bdata->can_alloc) {
+    bdata->found = 1;
     bdata->ret = backtrace_pcinfo(bdata->state, pc, bdata->callback,
                                   bdata->error_callback, bdata->data);
   } else {
+    bdata->found = 1;
     if (!bdata->state->moredata) {
       bdata->ret = bdata->callback(bdata->data, pc, NULL, 0, NULL);
     } else {
@@ -173,6 +179,10 @@ int __attribute__((noinline)) backtrace_full(
     bdata.can_alloc = 1;
   }
 
+  bdata.found = 0;
   _Unwind_Backtrace(unwind, &bdata);
+  if (!bdata.found) {
+    error_callback(data, "no frame left in the backtrace", 0);
+  }
   return bdata.ret;
 }

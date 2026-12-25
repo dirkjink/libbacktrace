@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
 #include <libbacktrace/private/platform_config.h>
 #include <libbacktrace/testing/dwarf_unit.h>
 #include <libbacktrace/testing/object_file.h>
@@ -14,6 +15,14 @@
 #include <string.h>
 #ifdef HAVE_READLINK
 #  include <unistd.h>
+#endif
+#ifdef HAVE_DL_ITERATE_PHDR
+#  ifdef HAVE_LINK_H
+#    include <link.h>
+#  endif
+#  ifdef HAVE_SYS_LINK_H
+#    include <sys/link.h>
+#  endif
 #endif
 
 #if BACKTRACE_ELF_SIZE == 64
@@ -56,17 +65,30 @@ struct elf_file {
   size_t count;
 };
 
+#ifdef HAVE_DL_ITERATE_PHDR
+
+// The file that is loaded in addition to the program, or NULL.
+static const char *module_path;
+
 // The library is built with this name instead of dl_iterate_phdr(), so that
 // it reads the files of the test and not the test program and its libraries.
-struct dl_phdr_info;
-extern int libbacktrace_test_no_modules(int (*callback)(struct dl_phdr_info *,
-                                                        size_t, void *),
-                                        void *data);
-int libbacktrace_test_no_modules(int (*callback)(struct dl_phdr_info *, size_t,
-                                                 void *) ATTRIBUTE_UNUSED,
-                                 void *data ATTRIBUTE_UNUSED) {
-  return 0;
+extern int libbacktrace_test_modules(int (*callback)(struct dl_phdr_info *,
+                                                     size_t, void *),
+                                     void *data);
+int libbacktrace_test_modules(int (*callback)(struct dl_phdr_info *, size_t,
+                                              void *),
+                              void *data) {
+  struct dl_phdr_info info;
+
+  if (module_path == NULL) {
+    return 0;
+  }
+  memset(&info, 0, sizeof info);
+  info.dlpi_name = module_path;
+  return callback(&info, sizeof info, data);
 }
+
+#endif  // defined(HAVE_DL_ITERATE_PHDR)
 
 static void add_section(struct elf_file *elf, const char *name, uint32_t type,
                         uint64_t flags, uint64_t address, uint32_t link,
@@ -232,6 +254,13 @@ static void test_symbols(const char *path) {
   check_frame("neither symbol nor debug information", &result, 0, 1, "", 0, "");
 
   begin_file(&elf, 0);
+  add_section(&elf, ".symtab", SYMTAB, 0, 0, 3, "", 0);
+  add_section(&elf, ".strtab", STRTAB, 0, 0, 0, "", 1);
+  file = end_file(&elf);
+  result = object_file_syminfo(&file, path, TEXT + 0x18);
+  check_symbol("empty symbol table", &result, NULL, 0);
+
+  begin_file(&elf, 0);
   add_symbols(&elf, DYNSYM, TEXT);
   file = end_file(&elf);
   check_second("dynamic symbols", &file, path);
@@ -248,6 +277,67 @@ static void test_lines(const char *path) {
   result = object_file_syminfo(&file, path, TEXT);
   check_error("no symbol table", &result, "no symbol table in ELF");
 }
+
+// Let the reader add FILE to THREAD_STATE and return its lookup function.
+static fileline initialize(struct backtrace_state *thread_state,
+                           const struct object_file *file, const char *path,
+                           struct lookup *result) {
+  fileline fileline_fn = NULL;
+  int descriptor;
+
+  object_file_write(file, path);
+  descriptor = backtrace_open(path, lookup_on_error, result, NULL);
+  check_that("initialize a state",
+             descriptor >= 0 &&
+                 backtrace_initialize(thread_state, path, descriptor,
+                                      lookup_on_error, result, &fileline_fn));
+  object_file_remove(path);
+  return fileline_fn;
+}
+
+// Two threads initialize a state at once. The one that found no line numbers
+// is the last to store its function.
+static void test_late_thread(const char *path) {
+  const struct object_file symbols = symbols_file();
+  const struct object_file debug = debug_file();
+  struct backtrace_state *thread_state;
+  struct lookup result;
+  fileline late;
+
+  memset(&result, 0, sizeof result);
+  thread_state = backtrace_create_state(path, 0, lookup_on_error, &result);
+  if (thread_state == NULL) {
+    check_that("create a state", 0);
+    return;
+  }
+  late = initialize(thread_state, &symbols, path, &result);
+  thread_state->fileline_fn = initialize(thread_state, &debug, path, &result);
+  thread_state->fileline_fn = late;
+  (void)backtrace_pcinfo(thread_state, TEXT + 4, lookup_on_frame,
+                         lookup_on_error, &result);
+  check_plain_line("line numbers that another thread found", &result);
+}
+
+#ifdef HAVE_DL_ITERATE_PHDR
+
+// A program with symbols and a loaded module that has only DWARF.
+static void test_module(const char *path) {
+  const struct object_file module = debug_file();
+  const struct object_file program = symbols_file();
+  struct lookup result;
+  char name[4200];
+
+  (void)snprintf(name, sizeof name, "%s.module", path);
+  object_file_write(&module, name);
+  module_path = name;
+  check_second("symbols of the program with a module", &program, path);
+  result = object_file_pcinfo(&program, path, TEXT + 4);
+  check_plain_line("lines of the module", &result);
+  module_path = NULL;
+  object_file_remove(name);
+}
+
+#endif  // defined(HAVE_DL_ITERATE_PHDR)
 
 static void check_changed(const char *message, const struct object_file *file,
                           const char *path, size_t offset, uint64_t value,
@@ -287,6 +377,15 @@ static void test_errors(const char *path) {
                 strtab + SECTION_LENGTH, 3, WORD);
   check_changed("file too short", &file, path, symtab + SECTION_OFFSET, 0x10000,
                 WORD);
+
+  {
+    struct object_file changed = file;
+
+    object_file_set(&changed, HEADER_COUNT, 0, 2);
+    object_file_set(&changed, HEADER_SECTIONS, 0, WORD);
+    result = object_file_syminfo(&changed, path, TEXT + 0x18);
+    check_error("no section headers", &result, "no section headers");
+  }
 
   // The first section with debug information, behind .text.
   object_file_set(
@@ -356,6 +455,35 @@ static const char *base_name(const char *path) {
   return slash == NULL ? path : slash + 1;
 }
 
+// A debug file with the right name that cannot be read does not hide what the
+// program itself has.
+static void test_damaged_debug_file(const char *path) {
+  struct object_file debug = symbols_file();
+  struct object_file link = {.size = 0};
+  struct object_file program;
+  struct elf_file elf;
+  struct lookup result;
+  char debug_path[4200];
+
+  object_file_set(&debug, HEADER_NAMES, 9, 2);
+  (void)snprintf(debug_path, sizeof debug_path, "%s.debug", path);
+  (void)object_file_put_string(&link, base_name(debug_path));
+  object_file_pad(&link, (link.size + 3) & ~(size_t)3);
+  object_file_put(&link, crc32_of(&debug), 4);
+  begin_file(&elf, 0);
+  add_section(&elf, ".gnu_debuglink", PROGBITS, 0, 0, 0, link.data, link.size);
+  add_symbols(&elf, SYMTAB, TEXT);
+  program = end_file(&elf);
+
+  object_file_write(&debug, debug_path);
+  result = object_file_syminfo(&program, path, TEXT + 0x48);
+  check_that("damaged debug file is reported and the program is used",
+             result.errors == 1 &&
+                 strstr(result.message, "string table index") != NULL &&
+                 result.calls == 1 && strcmp(result.name, "second") == 0);
+  object_file_remove(debug_path);
+}
+
 // PATH<suffix>, and its last component in a .gnu_debuglink section.
 static void test_debuglink(const char *path) {
   const struct object_file debug = debug_file();
@@ -415,6 +543,16 @@ static void test_debuglink(const char *path) {
   object_file_write(&debug, debug_path);
   result = object_file_pcinfo(&program, path, TEXT + 4);
   check_plain_line("debug file in .debug", &result);
+  {
+    const struct object_file old = symbols_file();
+    char old_path[4200];
+
+    (void)snprintf(old_path, sizeof old_path, "%s.debug", path);
+    object_file_write(&old, old_path);
+    result = object_file_pcinfo(&program, path, TEXT + 4);
+    check_plain_line("debug file in .debug behind an old one", &result);
+    object_file_remove(old_path);
+  }
   object_file_remove(debug_path);
 }
 
@@ -505,12 +643,156 @@ static void test_debugaltlink(const char *path) {
   result = object_file_pcinfo(&file, path, TEXT + 0x24);
   check_that("other file with another build ID",
              strcmp(result.frames[0].function, "inner") != 0);
+  // A file that is its own common debug file, by a name that gets longer.
+  {
+    char self_name[4300];
+    struct object_file self = {.size = 0};
+
+    (void)snprintf(self_name, sizeof self_name, "./%s",
+                   base_name(alternate_path));
+    (void)object_file_put_string(&self, self_name);
+    object_file_put_text(&self, "elftest", 7);
+    object_file_put(&self, 1, 1);
+    begin_file(&elf, 0);
+    add_section(&elf, ".gnu_debugaltlink", PROGBITS, 0, 0, 0, self.data,
+                self.size);
+    add_section(&elf, ".note.gnu.build-id", NOTE, 0, 0, 0, note.data,
+                note.size);
+    add_dwarf(&elf, &alternate);
+    file = end_file(&elf);
+    object_file_write(&file, alternate_path);
+    result = object_file_pcinfo(&file, path, TEXT + 0x1004);
+    check_plain_line("common debug file that refers to itself", &result);
+  }
   object_file_remove(alternate_path);
 
   link.size = 3;  // A name without its end.
   file = link_file(".gnu_debugaltlink", PROGBITS, &link);
   result = object_file_pcinfo(&file, path, TEXT + 4);
   check_error("name of the other file is cut off", &result, "no debug info");
+}
+
+// Symbols at the same address and inside each other.
+static void test_nested_symbols(const char *path) {
+  static const struct {
+    const char *name;
+    uint32_t offset;
+    uint32_t size;
+  } functions[] = {
+      {"alias1", 0, 0},    {"outer", 0, 0x80},  {"alias2", 0, 0},
+      {"alias3", 0, 0},    {"inner1", 0x10, 8}, {"inner2", 0x20, 8},
+      {"inner3", 0x30, 8}, {"label", 0x30, 0},  {"other", 0x90, 0x10}};
+  static const struct {
+    const char *name;
+    uint32_t offset;
+    uint32_t start;
+  } lookups[] = {{"outer", 0, 0},        {"outer", 8, 0},
+                 {"inner1", 0x14, 0x10}, {"outer", 0x18, 0},
+                 {"inner3", 0x30, 0x30}, {"outer", 0x7f, 0},
+                 {NULL, 0x80, 0},        {"other", 0x90, 0x90}};
+  struct object_file symbols = {.size = 0};
+  struct object_file names = {.size = 0};
+  struct object_file file;
+  struct elf_file elf;
+
+  (void)object_file_put_string(&names, "");
+  for (size_t i = 0; i < sizeof functions / sizeof functions[0]; ++i) {
+    put_symbol(&symbols, object_file_put_string(&names, functions[i].name),
+               TEXT + functions[i].offset, functions[i].size, 2, 1);
+  }
+  begin_file(&elf, 0);
+  add_section(&elf, ".symtab", SYMTAB, 0, 0, (uint32_t)elf.count + 1,
+              symbols.data, symbols.size);
+  add_section(&elf, ".strtab", STRTAB, 0, 0, 0, names.data, names.size);
+  file = end_file(&elf);
+  for (size_t i = 0; i < sizeof lookups / sizeof lookups[0]; ++i) {
+    const struct lookup result =
+        object_file_syminfo(&file, path, TEXT + lookups[i].offset);
+    check_symbol("nested symbols", &result, lookups[i].name,
+                 lookups[i].name == NULL ? 0 : TEXT + lookups[i].start);
+  }
+}
+
+// Add .gnu_debugdata with SYMBOLS as an xz file with one stored chunk, or
+// with nothing in it.
+static void add_minidebug(struct elf_file *elf,
+                          const struct object_file *symbols) {
+  struct object_file xz = {.swap = LIBBACKTRACE_IS(ORDER_BIG)};
+  struct object_file index = {.swap = LIBBACKTRACE_IS(ORDER_BIG)};
+  struct object_file part = {.swap = LIBBACKTRACE_IS(ORDER_BIG)};
+  // Of the block without its padding: header, chunk, end marker.
+  const size_t unpadded = symbols == NULL ? 0 : 12 + 3 + symbols->size + 1;
+
+  object_file_put_text(&xz,
+                       "\375"
+                       "7zXZ",
+                       6);
+  object_file_put(&part, 0, 2);  // No checksum of the data.
+  object_file_put_bytes(&xz, part.data, part.size);
+  object_file_put(&xz, crc32_of(&part), 4);
+  if (symbols == NULL) {
+    object_file_pad(&index, 4);
+  } else {
+    // The block header: LZMA2 with a dictionary of 4 KiB.
+    static const unsigned char header[] = {2, 0, 0x21, 1, 0, 0, 0, 0};
+
+    memcpy(part.data, header, sizeof header);
+    part.size = sizeof header;
+    object_file_put_bytes(&xz, part.data, part.size);
+    object_file_put(&xz, crc32_of(&part), 4);
+    object_file_put(&xz, 1, 1);
+    object_file_put(&xz, (symbols->size - 1) >> 8, 1);
+    object_file_put(&xz, (symbols->size - 1) & 0xff, 1);
+    object_file_put_bytes(&xz, symbols->data, symbols->size);
+    object_file_put(&xz, 0, 1);
+    object_file_pad(&xz, (xz.size + 3) & ~(size_t)3);
+    object_file_put(&index, 0, 1);
+    object_file_put(&index, 1, 1);
+    object_file_put(&index, 0x80 | (unpadded & 0x7f), 1);
+    object_file_put(&index, unpadded >> 7, 1);
+    object_file_put(&index, 0x80 | (symbols->size & 0x7f), 1);
+    object_file_put(&index, symbols->size >> 7, 1);
+    object_file_pad(&index, 8);
+  }
+  object_file_put_bytes(&xz, index.data, index.size);
+  object_file_put(&xz, crc32_of(&index), 4);
+  part.size = 0;
+  object_file_put(&part, index.size / 4, 4);
+  object_file_put(&part, 0, 2);
+  object_file_put(&xz, crc32_of(&part), 4);
+  object_file_put_bytes(&xz, part.data, part.size);
+  object_file_put_text(&xz, "YZ", 2);
+  add_section(elf, ".gnu_debugdata", PROGBITS, 0, 0, 0, xz.data, xz.size);
+}
+
+// The symbols in .gnu_debugdata are in addition to what the file has.
+static void test_minidebug(const char *path) {
+  const struct object_file symbols = symbols_file();
+  struct object_file program;
+  struct elf_file elf;
+  struct lookup result;
+
+  begin_file(&elf, 0);
+  add_minidebug(&elf, &symbols);
+  program = end_file(&elf);
+  check_second("symbols in .gnu_debugdata", &program, path);
+
+  begin_file(&elf, 0);
+  add_minidebug(&elf, &symbols);
+  add_plain_unit(&elf);
+  program = end_file(&elf);
+  check_second("symbols in .gnu_debugdata, with DWARF", &program, path);
+  result = object_file_pcinfo(&program, path, TEXT + 4);
+  check_plain_line("DWARF next to .gnu_debugdata", &result);
+
+  begin_file(&elf, 0);
+  add_minidebug(&elf, NULL);
+  add_symbols(&elf, SYMTAB, TEXT);
+  add_plain_unit(&elf);
+  program = end_file(&elf);
+  check_second("symbols next to an empty .gnu_debugdata", &program, path);
+  result = object_file_pcinfo(&program, path, TEXT + 4);
+  check_plain_line("DWARF next to an empty .gnu_debugdata", &result);
 }
 
 #ifdef LIBBACKTRACE_TEST_BUILD_ID_DIR
@@ -571,13 +853,16 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the reader of ELF files on small executables that the
   //   test writes: symbols, DWARF sections, extended section numbers,
   //   function descriptors, debug files found by .gnu_debuglink,
-  //   .gnu_debugaltlink and build ID, and files with one wrong field. The
-  //   variants "alloc" cut the files off or change them at each byte, and
-  //   make each allocation fail in turn.
+  //   .gnu_debugaltlink and build ID, .gnu_debugdata, a program with a loaded
+  //   module, and files with one wrong field. The variants "alloc" cut the
+  //   files off or change them at each byte, and make each allocation fail in
+  //   turn.
   // Success criteria: an address inside a function gives its name, start and
-  //   size, or its file and line; a debug file with another checksum or
-  //   build ID does not count; each wrong field gives one error that names
-  //   it; a damaged file ends without a crash.
+  //   size, also if other symbols are at the same address or inside it, or its
+  //   file and line; a debug file with another checksum or build ID does not
+  //   count; each wrong field gives one error that names it; a damaged debug
+  //   file does not hide the symbols of the program; a damaged file ends
+  //   without a crash.
   // Why it matters: linkers do not produce these files on request, and a
   //   program with a damaged file must not crash when it reports an error.
   char path[1024];
@@ -587,14 +872,21 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     object_file_set_flags(flags);
     test_symbols(path);
     test_lines(path);
+#ifdef HAVE_DL_ITERATE_PHDR
+    test_module(path);
+#endif
   }
   object_file_set_flags(0);
+  test_late_thread(path);
+  test_nested_symbols(path);
   test_errors(path);
   test_extended_numbers(path);
   test_function_descriptors(path);
   test_debuglink(path);
   test_debuglink_padding(path);
+  test_damaged_debug_file(path);
   test_debugaltlink(path);
+  test_minidebug(path);
 #ifdef LIBBACKTRACE_TEST_BUILD_ID_DIR
   test_build_id(path);
 #endif

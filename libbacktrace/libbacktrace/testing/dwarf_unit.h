@@ -76,6 +76,8 @@ enum {
   RANGE_START_LENGTH = 0x07,
   RANGE_BASE_ADDRESSX = 0x01,
   RANGES_V4 = 0x100,
+  RANGES_UNIT_BASE =
+      0x101,  // Offsets from the start of the unit, also for the unit.
 };
 
 struct unit_options {
@@ -98,6 +100,17 @@ struct unit_options {
   // another file: FORM_GNU_STRP_ALT, FORM_STRP_SUP, FORM_GNU_REF_ALT.
   struct dwarf_unit_sections *alternate;
   uint64_t alternate_inner;
+  // The line table begins with the lines of a function of this size that the
+  // linker discarded, at address 0.
+  unsigned discarded_size;
+  // "inner" has a linkage name of its own in front of its line.
+  int with_linkage_name;
+  int without_lines;  // The unit does not refer to its line table.
+  // Line 13 is in "/build/include/defined.c", which the line program defines.
+  // From version 5 on, the opcode does not exist any more.
+  int with_defined_file;
+  // This many rows of the line table are at the start; line 10 is the last.
+  int first_rows;
 };
 
 struct dwarf_unit_sections {
@@ -113,6 +126,9 @@ extern struct unit_options plain_unit(int version, uint64_t start);
 // at line 12. Returns the offset of the entry of "inner".
 extern uint64_t add_unit(struct dwarf_unit_sections *sections,
                          const struct unit_options *options);
+
+// Append a type unit of version 5 without content; the reader skips it.
+extern void add_type_unit(struct dwarf_unit_sections *sections);
 
 // Set the byte order of all sections, before the first unit.
 extern void set_big_endian(struct dwarf_unit_sections *sections, int is_big);

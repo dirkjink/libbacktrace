@@ -34,9 +34,9 @@ struct backtrace_state *backtrace_create_state(
     error_callback = backtrace_ignore_error;
   }
 
-  threaded = (flags & 1) != 0;
-  moredata = (flags & 2) != 0;
-  if ((flags & ~3) != 0) {
+  threaded = (flags & BACKTRACE_FLAG_THREADED) != 0;
+  moredata = (flags & BACKTRACE_FLAG_MOREDATA) != 0;
+  if ((flags & ~(BACKTRACE_FLAG_THREADED | BACKTRACE_FLAG_MOREDATA)) != 0) {
     error_callback(data, "backtrace_create_state: unsupported flag", 0);
     return NULL;
   }

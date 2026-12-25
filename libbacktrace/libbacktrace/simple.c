@@ -9,6 +9,7 @@
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
 
+#include <limits.h>
 #include <unwind.h>
 
 // The simple_backtrace routine.
@@ -28,6 +29,8 @@ struct backtrace_simple_data {
   void *data;
   // Value to return from backtrace.
   int ret;
+  // Whether a frame was left after skipping.
+  int found;
 };
 
 // Unwind library callback routine.  This is passed to
@@ -54,6 +57,7 @@ static _Unwind_Reason_Code simple_unwind(struct _Unwind_Context *context,
     --pc;
   }
 
+  bdata->found = 1;
   bdata->ret = bdata->callback(bdata->data, pc);
 
   if (bdata->ret != 0) {
@@ -74,12 +78,17 @@ int __attribute__((noinline)) backtrace_simple(
     error_callback = backtrace_ignore_error;
   }
 
-  bdata.skip = skip + 1;
+  // Skip the frame of this function too.
+  bdata.skip = skip < INT_MAX ? skip + 1 : skip;
   bdata.state = state;
   bdata.callback = callback;
   bdata.error_callback = error_callback;
   bdata.data = data;
   bdata.ret = 0;
+  bdata.found = 0;
   _Unwind_Backtrace(simple_unwind, &bdata);
+  if (!bdata.found) {
+    error_callback(data, "no frame left in the backtrace", 0);
+  }
   return bdata.ret;
 }

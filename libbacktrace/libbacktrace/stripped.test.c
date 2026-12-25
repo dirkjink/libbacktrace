@@ -98,8 +98,8 @@ static int f2(int mdtest, int f1line) {
 
 static int f3(int mdtest, int f1line ATTRIBUTE_UNUSED,
               int f2line ATTRIBUTE_UNUSED) {
-  struct info all[20];
-  struct mdinfo mdall[20];
+  struct info all[20] = {0};
+  struct mdinfo mdall[20] = {0};
   struct bdata bdata;
   struct mddata mddata;
   void *data;
@@ -166,8 +166,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   test1(0);
 #endif
 
-  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS | 2,
-                                 error_callback_create, NULL);
+  state = backtrace_create_state(
+      argv[0], BACKTRACE_SUPPORTS_THREADS | BACKTRACE_FLAG_MOREDATA,
+      error_callback_create, NULL);
 
 #if BACKTRACE_SUPPORTED
   test1(1);

@@ -38,7 +38,7 @@ static int test1(void) {
 static int f2(int f1line) { return f3(f1line, __LINE__) + 2; }
 
 static int f3(int f1line, int f2line) {
-  struct info all[20];
+  struct info all[20] = {0};
   struct bdata data;
   int f3line;
   int i;
@@ -86,7 +86,7 @@ static inline int test2(void) { return f12(__LINE__) + 1; }
 static inline int f12(int f1line) { return f13(f1line, __LINE__) + 2; }
 
 static inline int f13(int f1line, int f2line) {
-  struct info all[20];
+  struct info all[20] = {0};
   struct bdata data;
   int f3line;
   int i;
@@ -130,7 +130,7 @@ static int test3(void) { return f22(__LINE__) + 1; }
 static int f22(int f1line) { return f23(f1line, __LINE__) + 2; }
 
 static int f23(int f1line, int f2line) {
-  uintptr_t addrs[20];
+  uintptr_t addrs[20] = {0};
   struct sdata data;
   int f3line;
   int i;
@@ -149,7 +149,7 @@ static int f23(int f1line, int f2line) {
   }
 
   if (!data.failed) {
-    struct info all[20];
+    struct info all[20] = {0};
     struct bdata bdata;
     int j;
 
@@ -261,7 +261,7 @@ static inline int test4(void) { return f32(__LINE__) + 1; }
 static inline int f32(int f1line) { return f33(f1line, __LINE__) + 2; }
 
 static inline int f33(int f1line, int f2line) {
-  uintptr_t addrs[20];
+  uintptr_t addrs[20] = {0};
   struct sdata data;
   int f3line;
   int i;
@@ -280,7 +280,7 @@ static inline int f33(int f1line, int f2line) {
   }
 
   if (!data.failed) {
-    struct info all[20];
+    struct info all[20] = {0};
     struct bdata bdata;
 
     bdata.all = &all[0];
@@ -417,7 +417,7 @@ static inline int f42(int skip, int moredata, int f1line) {
 }
 
 static inline int f43(int skip, int moredata, int f1line, int f2line) {
-  struct info all[20];
+  struct info all[20] = {0};
   struct bdata data;
   int i;
 
@@ -486,7 +486,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   test3();
   test4();
   moredata_state = backtrace_create_state(
-      argv[0], BACKTRACE_SUPPORTS_THREADS | 2, error_callback_create, NULL);
+      argv[0], BACKTRACE_SUPPORTS_THREADS | BACKTRACE_FLAG_MOREDATA,
+      error_callback_create, NULL);
   test6(1, 0);
   test6(2, 0);
   test6(1, 1);

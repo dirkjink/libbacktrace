@@ -203,7 +203,8 @@ static void test_symbols(const char *path) {
     result = object_file_syminfo(&file, path, ADDRESS - 1);
     check_symbol("before the first function", &result, NULL, 0);
     result = object_file_pcinfo(&file, path, ADDRESS);
-    check_error("no debug information", &result, "no debug info in Mach-O");
+    check_frame("only the symbol without debug information", &result, 0, 1, "",
+                0, "first");
   }
 
   file.size = 0;
@@ -236,6 +237,18 @@ static void test_lines(const char *path) {
       result = object_file_pcinfo(&fat, path, ADDRESS + 4);
       check_plain_line("file with two architectures", &result);
     }
+#  endif
+#  if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
+      LIBBACKTRACE_IS(CPU_ARM64)
+    // A file that contains itself.
+    fat = fat_file(&file, is_64, 0);
+    object_file_set(&fat, 8 + (is_64 ? 32 : 20) + 8, 0, is_64 ? 8 : 4);
+    result = object_file_pcinfo(&fat, path, ADDRESS + 4);
+    check_error("fat file with an offset of 0", &result, "out of range");
+    fat = fat_file(&file, is_64, 0);
+    fat = fat_file(&fat, is_64, 0);
+    result = object_file_pcinfo(&fat, path, ADDRESS + 4);
+    check_error("fat file inside a fat file", &result, "inside a fat file");
 #  endif
     fat = fat_file(&file, is_64, 0);
     object_file_set(&fat, 4, 1, 4);  // Without the one of the host.
@@ -271,6 +284,26 @@ static void test_dsym(const char *path) {
   object_file_write(&debug, debug_path);
   result = object_file_pcinfo(&program, path, ADDRESS + 4);
   check_error("dSYM file of another program", &result, "no debug info");
+
+  // A damaged dSYM file, and a program with symbols: macho_file() with the
+  // load command for the UUID in front of the one for the symbols.
+  {
+    const struct object_file symbols = macho_file(1);
+    struct object_file with_uuid = program;
+
+    object_file_set(&with_uuid, 16, 2, 4);   // ncmds
+    object_file_set(&with_uuid, 20, 48, 4);  // sizeofcmds
+    object_file_put_bytes(&with_uuid, symbols.data + 32, symbols.size - 32);
+    object_file_set(&with_uuid, 56 + 8, 56 + 24, 4);  // symoff
+    object_file_set(&with_uuid, 56 + 16, 56 + 24 + (4 * 16), 4);
+    debug.data[0] ^= 0x80;
+    object_file_write(&debug, debug_path);
+    result = object_file_syminfo(&with_uuid, path, ADDRESS + 0x18);
+    check_that("damaged dSYM file is reported and the program is used",
+               result.errors == 1 &&
+                   strstr(result.message, "not in Mach-O format") != NULL &&
+                   result.calls == 1 && strcmp(result.name, "first") == 0);
+  }
   object_file_remove(debug_path);
   for (size_t i = 4; i > 0; --i) {
     (void)snprintf(directory, sizeof directory, "%s%s", path,
@@ -287,8 +320,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   allocation fail in turn.
   // Success criteria: an address inside a function gives its name without
   //   the underscore and its start, or its file and line; an undefined
-  //   symbol and a dSYM file with another UUID do not count; what is missing
-  //   gives one error that says so; a damaged file ends without a crash.
+  //   symbol and a dSYM file with another UUID do not count; a damaged dSYM
+  //   file does not hide the symbols of the program; what is missing gives
+  //   one error that says so; a damaged file ends without a crash.
   // Why it matters: it shows on every system that the directory macho/ works;
   //   the other tests of the reader need macOS.
   char path[1024];

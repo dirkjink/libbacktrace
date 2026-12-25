@@ -4,21 +4,22 @@
 
 // Get debug data from an XCOFF file for backtraces. Adapted from elf.c.
 
+#include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
 
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #ifdef HAVE_LOADQUERY
 #  include <sys/ldr.h>
 #endif
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/internal.h>
-
-// The configure script must tell us whether we are 32-bit or 64-bit
+// The configure checks (cmake/libbacktrace-configure-checks.cmake) must tell
+// us through config.h whether we are 32-bit or 64-bit
 // XCOFF.  We could make this code test and support either possibility,
 // but there is no point.  This code only works for the currently
 // running executable, which means that we know the XCOFF mode at
@@ -84,7 +85,7 @@ typedef struct {
 #else  // BACKTRACE_XCOFF_SIZE != 32
 
 typedef struct {
-  char name[8];
+  char s_name[8];
   uint64_t s_paddr;
   uint64_t s_vaddr;
   uint64_t s_size;
@@ -309,7 +310,7 @@ struct xcoff_incl_vector {
   size_t count;
 };
 
-// A growable vector of functions information.
+// Information about one function.
 
 struct xcoff_func {
   // PC.
@@ -366,16 +367,6 @@ struct dwsect_info {
   const unsigned char *data;
 };
 
-// A dummy callback function used when we can't find any debug info.
-
-static int xcoff_nodebug(struct backtrace_state *state ATTRIBUTE_UNUSED,
-                         uintptr_t pc ATTRIBUTE_UNUSED,
-                         backtrace_full_callback callback ATTRIBUTE_UNUSED,
-                         backtrace_error_callback error_callback, void *data) {
-  error_callback(data, "no debug info in XCOFF executable", -1);
-  return 0;
-}
-
 // A dummy callback function used when we can't find a symbol
 // table.
 
@@ -384,6 +375,32 @@ static void xcoff_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
                          backtrace_syminfo_callback callback ATTRIBUTE_UNUSED,
                          backtrace_error_callback error_callback, void *data) {
   error_callback(data, "no symbol table in XCOFF executable", -1);
+}
+
+static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
+                          backtrace_full_callback callback,
+                          backtrace_error_callback error_callback, void *data);
+
+// A callback function used when we can't find any debug info.
+
+static int xcoff_nodebug(struct backtrace_state *state, uintptr_t pc,
+                         backtrace_full_callback callback,
+                         backtrace_error_callback error_callback, void *data) {
+  void *lines;
+
+  // Another thread may have found line numbers, see backtrace_symbol_fileline.
+  if (!state->threaded) {
+    lines = state->xcoff_fileline_data;
+  } else {
+    lines = backtrace_atomic_load_pointer(&state->xcoff_fileline_data);
+  }
+  if (lines != NULL) {
+    return xcoff_fileline(state, pc, callback, error_callback, data);
+  }
+
+  return backtrace_symbol_fileline(state, pc, xcoff_nosyms,
+                                   "no debug info in XCOFF executable",
+                                   callback, error_callback, data);
 }
 
 // Compare struct xcoff_symbol for qsort.
@@ -459,7 +476,7 @@ static void xcoff_add_syminfo_data(struct backtrace_state *state,
 // Return the symbol name and value for an ADDR.
 
 static void xcoff_syminfo(
-    struct backtrace_state *state ATTRIBUTE_UNUSED, uintptr_t addr,
+    struct backtrace_state *state, uintptr_t addr,
     backtrace_syminfo_callback callback,
     backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
   struct xcoff_syminfo_data *edata;
@@ -520,18 +537,24 @@ static void xcoff_syminfo(
   }
 }
 
-// Return the name of an XCOFF symbol.
+// The size of a buffer for a name that is stored in the symbol table: up to
+// SYMNMLEN bytes in a symbol and up to FILNMLEN bytes in the entry of a file.
+
+#define NAME_BUF_SIZE (FILNMLEN + 1)
+
+// Return the name of an XCOFF symbol.  This is a pointer into STRTAB, or BUF
+// with a copy of a name from the symbol table, whose view is released later.
+// Use xcoff_keep_name for a name that has to stay.
 
 static const char *xcoff_symname(const b_xcoff_syment *asym,
                                  const unsigned char *strtab,
-                                 size_t strtab_size) {
+                                 size_t strtab_size,
+                                 char buf[NAME_BUF_SIZE] ATTRIBUTE_UNUSED) {
 #if BACKTRACE_XCOFF_SIZE == 32
   if (asym->n_zeroes != 0) {
-    // Make a copy as we will release the symtab view.
-    char name[SYMNMLEN + 1];
-    strncpy(name, asym->n_name, SYMNMLEN);
-    name[SYMNMLEN] = '\0';
-    return strdup(name);
+    memcpy(buf, asym->n_name, SYMNMLEN);
+    buf[SYMNMLEN] = '\0';
+    return buf;
   }
 #endif
   if (asym->n_sclass & 0x80) {
@@ -541,6 +564,28 @@ static const char *xcoff_symname(const b_xcoff_syment *asym,
     return NULL;
   }
   return (const char *)strtab + asym->n_offset;
+}
+
+// Return NAME for data that lives as long as STATE.  A name in the string
+// table stays as it is; one in BUF is copied to memory of STATE, which is
+// never released.  Returns NULL without a name or after an error.
+
+static const char *xcoff_keep_name(struct backtrace_state *state,
+                                   const char *name, const char *buf,
+                                   backtrace_error_callback error_callback,
+                                   void *data) {
+  size_t size;
+  char *copy;
+
+  if (name != buf) {
+    return name;
+  }
+  size = strlen(name) + 1;
+  copy = (char *)backtrace_alloc(state, size, error_callback, data);
+  if (copy != NULL) {
+    memcpy(copy, name, size);
+  }
+  return copy;
 }
 
 // Return whether symbol I of NSYMS is a function that is defined in one of
@@ -568,6 +613,7 @@ static int xcoff_initialize_syminfo(
   size_t xcoff_symbol_count;
   size_t xcoff_symbol_size;
   struct xcoff_symbol *xcoff_symbols;
+  char buf[NAME_BUF_SIZE];
   size_t i;
   unsigned int j;
 
@@ -582,7 +628,10 @@ static int xcoff_initialize_syminfo(
     i += asym->n_numaux;
   }
 
-  xcoff_symbol_size = xcoff_symbol_count * sizeof(struct xcoff_symbol);
+  // A table without functions is no error, but an allocation of 0 bytes can
+  // be one.
+  xcoff_symbol_size = (xcoff_symbol_count == 0 ? 1 : xcoff_symbol_count) *
+                      sizeof(struct xcoff_symbol);
   xcoff_symbols = ((struct xcoff_symbol *)backtrace_alloc(
       state, xcoff_symbol_size, error_callback, data));
   if (xcoff_symbols == NULL) {
@@ -594,7 +643,9 @@ static int xcoff_initialize_syminfo(
     const b_xcoff_syment *asym = &syms[i];
     if (xcoff_is_function(syms, i, nsyms, nscns)) {
       const b_xcoff_auxent *aux = (const b_xcoff_auxent *)(asym + 1);
-      xcoff_symbols[j].name = xcoff_symname(asym, strtab, strtab_size);
+      xcoff_symbols[j].name =
+          xcoff_keep_name(state, xcoff_symname(asym, strtab, strtab_size, buf),
+                          buf, error_callback, data);
       xcoff_symbols[j].address =
           libbacktrace_add_base(asym->n_value, base_address);
       // x_fsize will be 0 if there is no debug information.
@@ -703,10 +754,6 @@ static int xcoff_lookup_pc(
 
   *found = 1;
 
-  if ((pc & 3) != 0) {
-    ++pc;
-  }
-
   // Find the function first.
   if (fdata->func_vec.count == 0) {
     *found = 0;
@@ -734,8 +781,10 @@ static int xcoff_lookup_pc(
     if (lineno->l_lnno == 0) {
       break;
     }
-    if (pc <= (uintptr_t)libbacktrace_add_base(lineno->l_addr.l_paddr,
-                                               fdata->base_address)) {
+    // PC is exact: the functions that walk the stack subtract 1 from a return
+    // address, so that it is inside the call.
+    if (pc < (uintptr_t)libbacktrace_add_base(lineno->l_addr.l_paddr,
+                                              fdata->base_address)) {
       break;
     }
     match = lnnoptr;
@@ -785,19 +834,17 @@ static int xcoff_lookup_pc(
 }
 
 // Return the file/line information for a PC using the XCOFF lineno
-// mapping we built earlier.
+// mapping we built earlier, or the DWARF of another module.
 
 static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
                           backtrace_full_callback callback,
-                          backtrace_error_callback error_callback, void *data)
-
-{
+                          backtrace_error_callback error_callback, void *data) {
   struct xcoff_fileline_data *fdata;
   int found;
   int ret;
 
   if (!state->threaded) {
-    for (fdata = (struct xcoff_fileline_data *)state->fileline_data;
+    for (fdata = (struct xcoff_fileline_data *)state->xcoff_fileline_data;
          fdata != NULL; fdata = fdata->next) {
       ret = xcoff_lookup_pc(state, fdata, pc, callback, error_callback, data,
                             &found);
@@ -808,7 +855,7 @@ static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
   } else {
     struct xcoff_fileline_data **pp;
 
-    pp = (struct xcoff_fileline_data **)(void *)&state->fileline_data;
+    pp = (struct xcoff_fileline_data **)(void *)&state->xcoff_fileline_data;
     while (1) {
       fdata = backtrace_atomic_load_pointer(pp);
       if (fdata == NULL) {
@@ -827,15 +874,9 @@ static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
 
   // Libraries that were opened with dlopen since the start are not seen.
 
-  if (!state->moredata) {
-    return callback(data, pc, NULL, 0, NULL);
-  }
-  struct backtrace_moredata md;
-
-  memset(&md, 0, sizeof md);
-  md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-  md.backtrace_data = data;
-  return callback((void *)&md, pc, NULL, 0, NULL);
+  // The other modules may have DWARF.  This also reports a PC that is in
+  // none of them.
+  return backtrace_dwarf_fileline(state, pc, callback, error_callback, data);
 }
 
 // Initialize the function vector info for xcoff_fileline.
@@ -853,6 +894,7 @@ static int xcoff_initialize_fileline(
   const b_xcoff_auxent *aux;
   const char *filename;
   const char *name;
+  char buf[NAME_BUF_SIZE];
   struct xcoff_incl *incl;
   uintptr_t begin;
   uintptr_t end;
@@ -891,10 +933,12 @@ static int xcoff_initialize_fileline(
         }
         end = asym->n_value;
         incl = ((struct xcoff_incl *)backtrace_vector_grow(
-            state, sizeof(struct xcoff_incl), error_callback, data,
-            &fdata->incl_vec.vec));
+            state, &fdata->incl_vec.vec, sizeof(struct xcoff_incl),
+            error_callback, data));
         if (incl != NULL) {
-          incl->filename = xcoff_symname(asym, strtab, strtab_size);
+          incl->filename = xcoff_keep_name(
+              state, xcoff_symname(asym, strtab, strtab_size, buf), buf,
+              error_callback, data);
           incl->begin = begin;
           incl->end = end;
           ++fdata->incl_vec.count;
@@ -903,7 +947,7 @@ static int xcoff_initialize_fileline(
         break;
 
       case C_FILE:
-        filename = xcoff_symname(asym, strtab, strtab_size);
+        filename = xcoff_symname(asym, strtab, strtab_size, buf);
         if (filename == NULL) {
           break;
         }
@@ -918,17 +962,16 @@ static int xcoff_initialize_fileline(
             strcmp(filename, ".file") == 0) {
           aux = (const b_xcoff_auxent *)(asym + 1);
           if (aux->x_file.x_name.x_zeroes != 0) {
-            // Make a copy as we will release the symtab view.
-            char name[FILNMLEN + 1];
-            strncpy(name, aux->x_file.x_fname, FILNMLEN);
-            name[FILNMLEN] = '\0';
-            filename = strdup(name);
+            memcpy(buf, aux->x_file.x_fname, FILNMLEN);
+            buf[FILNMLEN] = '\0';
+            filename = buf;
           } else if (aux->x_file.x_name.x_offset < strtab_size) {
             filename = (const char *)strtab + aux->x_file.x_name.x_offset;
           } else {
             filename = NULL;
           }
         }
+        filename = xcoff_keep_name(state, filename, buf, error_callback, data);
         break;
 
       case C_EXT:
@@ -961,7 +1004,7 @@ static int xcoff_initialize_fileline(
         if (fsym == NULL) {
           break;
         }
-        name = xcoff_symname(asym, strtab, strtab_size);
+        name = xcoff_symname(asym, strtab, strtab_size, buf);
         if (name == NULL || strcmp(name, ".bf") != 0) {
           fsym = NULL;
           break;
@@ -973,12 +1016,14 @@ static int xcoff_initialize_fileline(
         lnno = aux->x_block.x_lnno;
 #endif
         fn = ((struct xcoff_func *)backtrace_vector_grow(
-            state, sizeof(struct xcoff_func), error_callback, data,
-            &fdata->func_vec.vec));
+            state, &fdata->func_vec.vec, sizeof(struct xcoff_func),
+            error_callback, data));
         if (fn == NULL) {
           break;
         }
-        fn->name = xcoff_symname(fsym, strtab, strtab_size);
+        fn->name = xcoff_keep_name(
+            state, xcoff_symname(fsym, strtab, strtab_size, buf), buf,
+            error_callback, data);
         fn->filename = filename;
         fn->sect_base = sects[fsym->n_scnum - 1].s_paddr;
         fn->pc = libbacktrace_add_base(fsym->n_value, base_address);
@@ -1012,7 +1057,8 @@ static int xcoff_initialize_fileline(
   if (!state->threaded) {
     struct xcoff_fileline_data **pp;
 
-    for (pp = (struct xcoff_fileline_data **)(void *)&state->fileline_data;
+    for (pp =
+             (struct xcoff_fileline_data **)(void *)&state->xcoff_fileline_data;
          *pp != NULL; pp = &(*pp)->next) {
       ;
     }
@@ -1021,7 +1067,7 @@ static int xcoff_initialize_fileline(
     while (1) {
       struct xcoff_fileline_data **pp;
 
-      pp = (struct xcoff_fileline_data **)(void *)&state->fileline_data;
+      pp = (struct xcoff_fileline_data **)(void *)&state->xcoff_fileline_data;
 
       while (1) {
         struct xcoff_fileline_data *p;
@@ -1044,6 +1090,9 @@ static int xcoff_initialize_fileline(
   return 1;
 
 fail:
+  backtrace_vector_free(state, &fdata->func_vec.vec, error_callback, data);
+  backtrace_vector_free(state, &fdata->incl_vec.vec, error_callback, data);
+  backtrace_free(state, fdata, sizeof *fdata, error_callback, data);
   return 0;
 }
 
@@ -1074,10 +1123,10 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   uint64_t syms_size;
   int32_t str_size;
   int sects_view_valid;
-  int linenos_view_valid;
   int syms_view_valid;
   int str_view_valid;
   int dwarf_view_valid;
+  int has_dwarf;
   int magic_ok;
   int i;
   struct dwarf_sections dwarf_sections;
@@ -1085,11 +1134,11 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   *found_sym = 0;
 
   sects_view_valid = 0;
-  linenos_view_valid = 0;
   syms_view_valid = 0;
   memset(&str_view, 0, sizeof str_view);
   str_view_valid = 0;
   dwarf_view_valid = 0;
+  has_dwarf = 0;
 
   str_size = 0;
 
@@ -1114,6 +1163,9 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   // Verify object is of expected type.
   if ((exe && (fhdr.f_flags & F_SHROBJ)) ||
       (!exe && !(fhdr.f_flags & F_SHROBJ))) {
+    if (exe) {
+      error_callback(data, "executable file is a shared object", 0);
+    }
     goto fail;
   }
 
@@ -1137,6 +1189,9 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     }
   }
   if (i == fhdr.f_nscns) {
+    if (exe) {
+      error_callback(data, "no text section in XCOFF executable", 0);
+    }
     goto fail;
   }
 
@@ -1223,6 +1278,10 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     *found_sym = 1;
 
     xcoff_add_syminfo_data(state, sdata);
+
+    // The names in the list point into the string table, so it has to stay,
+    // even if a later step fails.
+    str_view_valid = 0;
   }
 
   // Read all the DWARF sections in a single view, since they are
@@ -1289,6 +1348,8 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
       }
     }
 
+    fileline dwarf_fileline_fn;
+
     memset(&dwarf_sections, 0, sizeof dwarf_sections);
 
     dwarf_sections.data[DEBUG_INFO] = dwsect[DEBUG_INFO].data;
@@ -1305,15 +1366,21 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     if (!backtrace_dwarf_add(state, base_address, &dwarf_sections,
                              1,     // big endian
                              NULL,  // altlink
-                             error_callback, data, fileline_fn,
-                             NULL /* returned fileline_entry */)) {
+                             error_callback, data, &dwarf_fileline_fn,
+                             NULL)) {  // returned fileline_entry
       goto fail;
     }
+    // The state refers to the view now.
+    dwarf_view_valid = 0;
+    has_dwarf = 1;
+    // It asks the DWARF reader too, so that one function does for all modules
+    // and all threads.
+    *fileline_fn = xcoff_fileline;
   }
 
   // Read the XCOFF line number entries if DWARF sections not found.
 
-  if (!dwarf_view_valid && fhdr.f_symptr != 0 && lnnoptr != 0) {
+  if (!has_dwarf && fhdr.f_symptr != 0 && lnnoptr != 0) {
     uint64_t linenos_size = (uint64_t)nlnno * LINESZ;
 
     // We never release this view.
@@ -1322,27 +1389,26 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
                             error_callback, data, &linenos_view)) {
       goto fail;
     }
-    linenos_view_valid = 1;
 
     if (xcoff_initialize_fileline(
             state, base_address, sects, fhdr.f_nscns, syms_view.data,
             fhdr.f_nsyms, str_view.data, (size_t)str_size, linenos_view.data,
             (size_t)linenos_size, lnnoptr, error_callback, data)) {
+      // The state refers to the view now.
       *fileline_fn = xcoff_fileline;
+    } else {
+      backtrace_release_view(state, &linenos_view, error_callback, data);
     }
   }
 
   backtrace_release_view(state, &sects_view, error_callback, data);
-  sects_view_valid = 0;
   if (syms_view_valid) {
     backtrace_release_view(state, &syms_view, error_callback, data);
   }
-  syms_view_valid = 0;
 
-  // We've read all we need from the executable.
-  if (!backtrace_close(descriptor, error_callback, data)) {
-    goto fail;
-  }
+  // We've read all we need from the executable.  An error is reported, but
+  // it doesn't concern the data, and the descriptor is closed anyway.
+  backtrace_close(descriptor, error_callback, data);
 
   return 1;
 
@@ -1355,9 +1421,6 @@ fail:
   }
   if (syms_view_valid) {
     backtrace_release_view(state, &syms_view, error_callback, data);
-  }
-  if (linenos_view_valid) {
-    backtrace_release_view(state, &linenos_view, error_callback, data);
   }
   if (dwarf_view_valid) {
     backtrace_release_view(state, &dwarf_view, error_callback, data);
@@ -1403,7 +1466,9 @@ static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
   const b_ar_hdr *ar_hdr;
   off_t off;
   off_t len;
-  int memlen;
+  size_t memlen;
+  struct stat st;
+  off_t members;
 
   *found_sym = 0;
 
@@ -1424,11 +1489,19 @@ static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
 
   memlen = strlen(member);
 
+  // The headers of the members do not overlap, which limits their number.  A
+  // damaged archive could lead back to a member that we have seen.
+  if (fstat(descriptor, &st) < 0) {
+    error_callback(data, "fstat", errno);
+    goto fail;
+  }
+  members = st.st_size / (off_t)sizeof(b_ar_hdr);
+
   // Read offset of first archive member.
   if (!xcoff_parse_decimal(fl_hdr.fl_fstmoff, sizeof fl_hdr.fl_fstmoff, &off)) {
     goto fail;
   }
-  while (off != 0) {
+  while (off != 0 && members-- > 0) {
     // Map archive member header and member name.
 
     if (!backtrace_get_view(state, descriptor, off, sizeof(b_ar_hdr) + memlen,
@@ -1444,8 +1517,8 @@ static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
       backtrace_release_view(state, &view, error_callback, data);
       break;
     }
-    if (len == memlen && !memcmp(ar_hdr->ar_name, member, memlen)) {
-      off = (off + sizeof(b_ar_hdr) + memlen + 1) & ~1;
+    if ((size_t)len == memlen && !memcmp(ar_hdr->ar_name, member, memlen)) {
+      off = (off_t)(((size_t)off + sizeof(b_ar_hdr) + memlen + 1) & ~(size_t)1);
 
       // The archive can contain several members with the same name
       // (e.g. 32-bit and 64-bit), so continue if not ok.
@@ -1492,11 +1565,13 @@ static void xcoff_add_shared_libs(struct backtrace_state *state,
   buf = NULL;
   buflen = 512;
   do {
-    buf = realloc(buf, buflen);
-    if (buf == NULL) {
+    void *new_buf = realloc(buf, buflen);
+
+    if (new_buf == NULL) {
       ret = -1;
       break;
     }
+    buf = new_buf;
     ret = loadquery(L_GETINFO, buf, buflen);
     if (ret == 0) {
       break;
@@ -1574,32 +1649,9 @@ int backtrace_initialize(struct backtrace_state *state,
                         &found_sym);
 #endif
 
-  if (!state->threaded) {
-    if (found_sym) {
-      state->syminfo_fn = xcoff_syminfo;
-    } else if (state->syminfo_fn == NULL) {
-      state->syminfo_fn = xcoff_nosyms;
-    }
-  } else {
-    if (found_sym) {
-      backtrace_atomic_store_pointer(&state->syminfo_fn, xcoff_syminfo);
-    } else {
-      (void)__sync_bool_compare_and_swap(&state->syminfo_fn, NULL,
-                                         xcoff_nosyms);
-    }
-  }
-
-  // If another thread has already initialized the information, return
-  // its function.  The caller stores what we return.
-  if (!state->threaded) {
-    *fileline_fn = state->fileline_fn;
-  } else {
-    *fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
-  }
-
-  if (*fileline_fn == NULL || *fileline_fn == xcoff_nodebug) {
-    *fileline_fn = xcoff_fileline_fn;
-  }
+  *fileline_fn =
+      backtrace_publish(state, found_sym, xcoff_syminfo, xcoff_nosyms,
+                        xcoff_fileline_fn, xcoff_nodebug);
 
   return 1;
 }

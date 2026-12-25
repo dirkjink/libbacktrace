@@ -8,9 +8,11 @@
 #pragma once
 
 #include <libbacktrace/backtrace.h>
+#include <libbacktrace/private/platform_config.h>
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <sys/types.h>
 
 #define ATTRIBUTE_UNUSED __attribute__((__unused__))
@@ -91,14 +93,21 @@ struct backtrace_state {
   int threaded;
   // Non-zero if passing additional data.
   int moredata;
-  // The master lock for fileline_fn, fileline_data, syminfo_fn,
-  // syminfo_data, fileline_initialization_failed and everything the
-  // data pointers point to.
-  void *lock;
+  // There is no lock for the members from here to
+  // fileline_initialization_failed.  If threaded, they are only accessed
+  // with backtrace_atomic_* and __sync_bool_compare_and_swap: a thread
+  // fills in what it adds completely, and then stores the pointer to it, or
+  // appends it to the end of a list.  An entry stays in its list; what is
+  // added to it later, such as the lines of a unit, is stored the same way.
+  // Threads that initialize at the same time each add their own data.
+  //
   // The function that returns file/line information.
   fileline fileline_fn;
-  // The data to pass to FILELINE_FN.
+  // The data to pass to FILELINE_FN: the modules with DWARF.
   void *fileline_data;
+  // The modules with only the line numbers of XCOFF.  They are in a list of
+  // their own because their data has another type.
+  void *xcoff_fileline_data;
   // The function that returns symbol information.
   syminfo syminfo_fn;
   // The data to pass to SYMINFO_FN.
@@ -190,9 +199,10 @@ struct backtrace_vector {
 // bytes.  Note that this may move the entire vector to a new memory
 // location.  Returns NULL on failure.
 
-extern void *backtrace_vector_grow(struct backtrace_state *state, size_t size,
+extern void *backtrace_vector_grow(struct backtrace_state *state,
+                                   struct backtrace_vector *vec, size_t size,
                                    backtrace_error_callback error_callback,
-                                   void *data, struct backtrace_vector *vec);
+                                   void *data);
 
 // Finish the current allocation on VEC.  Prepare to start a new
 // allocation.  The finished allocation will never be freed.  Returns
@@ -224,7 +234,7 @@ static inline void backtrace_vector_free(
 
 // Read initial debug data from a descriptor, and set the
 // fileline_data, syminfo_fn, and syminfo_data fields of STATE.
-// Return the fileln_fn field in *FILELN_FN--this is done this way so
+// Return the fileline_fn field in *FILELINE_FN--this is done this way so
 // that the synchronization code is only implemented once.  This is
 // called after the descriptor has first been opened.  It will close
 // the descriptor if it is no longer needed.  Returns 1 on success, 0
@@ -236,6 +246,16 @@ extern int backtrace_initialize(struct backtrace_state *state,
                                 const char *filename, int descriptor,
                                 backtrace_error_callback error_callback,
                                 void *data, fileline *fileline_fn);
+
+// The last step of backtrace_initialize: store the function that returns
+// symbols in STATE, SYMS if FOUND_SYM and else NOSYMS, unless another thread
+// has stored one already that has symbols.  Return the function for lines that
+// the caller of backtrace_initialize stores: the one that is in STATE already,
+// or OWN if there is none or only NODEBUG.
+
+extern fileline backtrace_publish(struct backtrace_state *state, int found_sym,
+                                  syminfo syms, syminfo nosyms, fileline own,
+                                  fileline nodebug);
 
 // An enum for the DWARF sections we care about.
 
@@ -266,7 +286,7 @@ struct dwarf_data;
 
 // The load address mapping.
 
-#if defined(__FDPIC__) && defined(HAVE_DL_ITERATE_PHDR) && \
+#if LIBBACKTRACE_IS(ABI_FDPIC) && defined(HAVE_DL_ITERATE_PHDR) && \
     (defined(HAVE_LINK_H) || defined(HAVE_SYS_LINK_H))
 
 #  ifdef HAVE_LINK_H
@@ -285,7 +305,7 @@ struct libbacktrace_base_address {
 #  define libbacktrace_add_base(pc, base) \
     ((uintptr_t)(__RELOC_POINTER((pc), (base).m)))
 
-#else  // not _FDPIC__
+#else  // not LIBBACKTRACE_IS(ABI_FDPIC)
 
 #  define libbacktrace_using_fdpic() (0)
 
@@ -295,7 +315,7 @@ struct libbacktrace_base_address {
 
 #  define libbacktrace_add_base(pc, base) ((pc) + (base).m)
 
-#endif  // not _FDPIC__
+#endif  // not LIBBACKTRACE_IS(ABI_FDPIC)
 
 // Return whether a section with SIZE bytes at OFFSET can be in a file: not
 // at its start, where the header is, and with an end that off_t can hold.
@@ -318,36 +338,32 @@ extern int backtrace_dwarf_add(struct backtrace_state *state,
                                void *data, fileline *fileline_fn,
                                struct dwarf_data **fileline_entry);
 
-// A data structure to pass to backtrace_syminfo_to_full.
+// Return file/line information from the DWARF modules in STATE, or the
+// name from the symbol table for a PC in none of them.  This is the
+// function that backtrace_dwarf_add returns.
 
-struct backtrace_call_full {
-  backtrace_full_callback full_callback;
-  backtrace_error_callback full_error_callback;
-  void *full_data;
-  int ret;
-};
+extern int backtrace_dwarf_fileline(struct backtrace_state *state, uintptr_t pc,
+                                    backtrace_full_callback callback,
+                                    backtrace_error_callback error_callback,
+                                    void *data);
 
-// A backtrace_syminfo_callback that can call into a
-// backtrace_full_callback, used when we have a symbol table but no
-// debug info.
+// Return the name in the symbol table for PC, without a file and a line, for
+// a program without debug info.  NOSYMS is the syminfo function of the reader
+// for a state without symbols; in this case report the error MESSAGE.  If
+// STATE has DWARF after all, use that.
 
-extern void backtrace_syminfo_to_full_callback(void *data, uintptr_t pc,
-                                               const char *symname,
-                                               uintptr_t symval,
-                                               uintptr_t symsize);
+extern int backtrace_symbol_fileline(struct backtrace_state *state,
+                                     uintptr_t pc, syminfo nosyms,
+                                     const char *message,
+                                     backtrace_full_callback callback,
+                                     backtrace_error_callback error_callback,
+                                     void *data);
 
 // An error callback that does nothing.  The public functions use it when
 // the caller passes NULL, so that the code behind them can call the
 // error callback without a check.
 
 extern void backtrace_ignore_error(void *data, const char *msg, int errnum);
-
-// An error callback that corresponds to
-// backtrace_syminfo_to_full_callback.
-
-extern void backtrace_syminfo_to_full_error_callback(void *data,
-                                                     const char *msg,
-                                                     int errnum);
 
 // A test-only hook for elf_uncompress_zdebug.
 

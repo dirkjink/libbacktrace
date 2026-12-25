@@ -25,8 +25,8 @@ static void test_flags(void) {
   check_error("unknown flag", &result, "unsupported flag");
 }
 
-// The first lookup reports ERROR; later ones do nothing, because the state
-// remembers that it could not read the file.
+// The first lookup reports ERROR; later ones report only that there was one,
+// because the state remembers that it could not read the file.
 static void check_unreadable(const char *test, const char *path,
                              const char *error) {
   for (int flags = 0; flags <= FLAGS_MAX; ++flags) {
@@ -42,9 +42,10 @@ static void check_unreadable(const char *test, const char *path,
     (void)backtrace_pcinfo(file_state, 1, lookup_on_frame, lookup_on_error,
                            &result);
     check_error(test, &result, error);
+    memset(&result, 0, sizeof result);
     (void)backtrace_syminfo(file_state, 1, lookup_on_symbol, lookup_on_error,
                             &result);
-    check_that("no symbol in it either", result.calls == 0);
+    check_error("second lookup", &result, "failed to read executable");
   }
 }
 
@@ -57,7 +58,14 @@ static void test_files(const char *path) {
   result = path_pcinfo(path, 1);
   check_that("missing file", result.calls + result.errors > 0);
   object_file_write(&empty, path);
+#ifdef HAVE_MACH_O_DYLD_H
+  // macOS names the files of the program and its libraries; the library reads
+  // them, and not the file of the state.
+  result = path_pcinfo(path, 1);
+  check_that("empty file", result.calls + result.errors > 0);
+#else
   check_unreadable("empty file", path, "file too short");
+#endif
   if (!LIBBACKTRACE_IS(DOS_PATHS)) {
     // Windows reports a path below a file as a missing one.
     (void)snprintf(below, sizeof below, "%s/file", path);
@@ -71,8 +79,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   be read: a missing one, an empty one and one below a file, with and
   //   without support for threads.
   // Success criteria: each mistake is reported once, with its reason, and no
-  //   callback for a frame or a symbol is called; for a missing file, the
-  //   library may read the program that runs instead.
+  //   callback for a frame or a symbol is called; for a missing file, and on
+  //   macOS for an empty one, the library may read the program that runs
+  //   instead.
   // Why it matters: the name of the program that a caller passes may be
   //   wrong; an error report must then be possible all the same.
   char path[1024];

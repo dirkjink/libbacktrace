@@ -10,7 +10,6 @@
 #include <libbacktrace/private/internal.h>
 
 #include <errno.h>
-#include <stdlib.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -44,10 +43,13 @@ int backtrace_get_view(struct backtrace_state *state, int descriptor,
 
   got = 0;
   while (got < size) {
-    r = read(descriptor, view->base, size - got);
+    r = read(descriptor, (char *)view->base + got, size - got);
     if (r < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
       error_callback(data, "read", errno);
-      free(view->base);
+      backtrace_free(state, view->base, size, error_callback, data);
       return 0;
     }
     if (r == 0) {
@@ -58,7 +60,7 @@ int backtrace_get_view(struct backtrace_state *state, int descriptor,
 
   if (got < size) {
     error_callback(data, "file too short", 0);
-    free(view->base);
+    backtrace_free(state, view->base, size, error_callback, data);
     return 0;
   }
 

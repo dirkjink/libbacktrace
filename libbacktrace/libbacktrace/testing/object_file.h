@@ -92,8 +92,14 @@ extern struct lookup object_file_pcinfo(const struct object_file *file,
 // wrong; the lookup must end, and what it reports must be readable.
 extern void object_file_damage(const struct object_file *file, const char *path,
                                uintptr_t address);
-// Make each allocation of the lookups fail in turn, in a library with
-// testing/instrumented_alloc.c. Every failure must be reported.
+// Whether RESULT, the lookup with allocation NUMBER failing, has an error and
+// nothing that the undisturbed lookup FULL has not: names, lines and frames may
+// be missing, but not wrong. Prints what is not so.
+extern int fails_well(const struct lookup *result, const struct lookup *full,
+                      uint64_t number);
+// Make each allocation of the lookups fail in turn, alone and with all behind
+// it, in a library with testing/instrumented_alloc.c. Every failure must be
+// reported and give no wrong result.
 extern void object_file_fail_allocations(const struct object_file *file,
                                          const char *path, uintptr_t address);
 

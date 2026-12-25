@@ -55,7 +55,8 @@ static void on_error(void *data, const char *msg, int errnum) {
 static void work(void) { backtrace_print(state, 0, stderr); }
 
 int main(void) {
-  state = backtrace_create_state(NULL, 1, on_error, NULL);
+  state = backtrace_create_state(NULL, BACKTRACE_FLAG_THREADED, on_error,
+                                 NULL);
   if (state == NULL) {
     return 1;
   }
@@ -82,8 +83,8 @@ The rules for the state:
   freed, so a new state for every backtrace leaks memory.
 - **Pass `NULL` as the file name.** The library then finds the running
   executable itself. A name of your own must stay valid as long as the state.
-- **Pass 1 (THREADED) as the flags** if more than one thread may use the
-  state. This requires `BACKTRACE_SUPPORTS_THREADS` to be 1.
+- **Pass `BACKTRACE_FLAG_THREADED` (1) as the flags** if more than one thread
+  may use the state. This requires `BACKTRACE_SUPPORTS_THREADS` to be 1.
 - **Pass an error callback** if you want to know why something failed. With
   `NULL`, the library ignores errors.
 
@@ -363,7 +364,7 @@ throw exceptions: they would pass through C code.
 
 ## Get more data per frame
 
-With flag 2 (MOREDATA), the `data` argument of the callbacks of
+With the flag `BACKTRACE_FLAG_MOREDATA` (2), the `data` argument of the callbacks of
 `backtrace_full()`, `backtrace_pcinfo()` and `backtrace_syminfo()` points to a
 `struct backtrace_moredata`. Your own pointer is in its `backtrace_data`:
 
@@ -381,8 +382,8 @@ static int on_frame_more(void *data, uintptr_t pc, const char *filename,
 }
 ```
 
-Create the state with `1 | 2` to combine it with THREADED. The flag belongs to
-the state, so all callbacks used with that state must expect the struct.
+Create the state with `BACKTRACE_FLAG_THREADED | BACKTRACE_FLAG_MOREDATA` to
+combine them. The flag belongs to the state, so all callbacks used with that state must expect the struct.
 Error callbacks and `backtrace_simple()` still get your pointer directly. Copy
 what you need: the struct is valid only during the callback.
 
@@ -426,7 +427,7 @@ beside the program, which `dsymutil app` creates.
 | Function names, but `???:0` or `:0` for the position | The code was compiled without `-g`. |
 | Only `???` for your own functions | The program was stripped completely. Use `strip -g`, or keep a [debug file](#ship-without-debug-information). |
 | File and line, but `???` for the function | The program was compiled with `-gsplit-dwarf`. The library does not read `.dwo` files; compile without that option. |
-| `???` for a library opened with `dlopen()` | On ELF systems and macOS, the library sees only the modules that were loaded when it first read debug information. Open plugins before the first backtrace if you can. |
+| `???` for a library opened with `dlopen()` | On ELF systems and macOS, the library sees only the modules that were loaded when it first read debug information; on Windows, a state sees later ones only with the flag THREADED. Open plugins before the first backtrace if you can. |
 | Error callback with `errnum` -1 | There is no usable debug information or symbol table. If `errnum` is greater than 0, it is an `errno` value. |
 | Every call reports "failed to read executable information" | The first attempt failed, and the state remembers that. The error of the first call names the cause. |
 | A function is missing | The compiler turned its last call into a jump. Compile with `-fno-optimize-sibling-calls` to see it. |

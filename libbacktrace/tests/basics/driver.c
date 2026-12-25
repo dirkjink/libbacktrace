@@ -39,14 +39,60 @@ static int on_frame(void *data, uintptr_t pc, const char *file, int line,
   return 7;
 }
 
+static int on_address(void *data, uintptr_t pc) {
+  *(uintptr_t *)data = pc;
+  return 7;
+}
+
+static void on_symbol(void *data, uintptr_t pc, const char *name,
+                      uintptr_t value, uintptr_t size) {
+  struct frame *frame = data;
+  (void)pc;
+  (void)value;
+  (void)size;
+  ++frame->count;
+  (void)snprintf(frame->function, sizeof frame->function, "%s",
+                 name == NULL ? "" : name);
+}
+
+// The functions besides backtrace_full(): the address of a frame, its line and
+// its symbol, and a printed backtrace. Returns whether they work.
+static int check_other_functions(struct backtrace_state *state) {
+  struct frame frame = {0};
+  uintptr_t pc = 0;
+  char text[64] = "";
+
+  if (backtrace_simple(state, 0, on_address, on_error, &pc) != 7 || pc == 0) {
+    return 0;
+  }
+  if (backtrace_pcinfo(state, pc, on_frame, on_error, &frame) != 7 ||
+      frame.line == 0 || strstr(frame.file, "driver.c") == NULL) {
+    return 0;
+  }
+  frame.count = 0;
+  if (backtrace_syminfo(state, pc, on_symbol, on_error, &frame) != 1 ||
+      frame.count != 1 || frame.errors != 0) {
+    return 0;
+  }
+  FILE *file = tmpfile();
+  if (file == NULL) {
+    return 0;
+  }
+  backtrace_print(state, 0, file);
+  const int printed =
+      fseek(file, 0, SEEK_SET) == 0 && fgets(text, sizeof text, file) != NULL;
+  (void)fclose(file);
+  return printed && strncmp(text, "0x", 2) == 0;
+}
+
 int main(int argc, char **argv) {
   // What is tested: the public API as a consumer sees it: a state for the
-  //   running program, backtrace_full(), and the generated headers, linked
-  //   as backtrace::backtrace.
+  //   running program, all functions that use it, and the generated headers,
+  //   linked as backtrace::backtrace.
   // Success criteria: the innermost frame is main() in driver.c at the line
   //   of the call, the value the callback returns comes back, no error is
-  //   reported, and LIBBACKTRACE_VERSION_STR consists of the three version
-  //   macros.
+  //   reported, the other functions give an address, its line and symbol, and
+  //   text, and LIBBACKTRACE_VERSION_STR consists of the three version macros.
   // Why it matters: it runs against the build tree and against the
   //   installation, static and shared, so it catches what the package
   //   forgets to install or export.
@@ -76,10 +122,14 @@ int main(int argc, char **argv) {
                   frame.errors);
     return 3;
   }
+  if (!check_other_functions(state)) {
+    return 4;
+  }
 #else
   (void)argv;
   (void)on_error;
   (void)on_frame;
+  (void)check_other_functions;
 #endif
   return 0;
 }

@@ -19,10 +19,12 @@ enum {
   AT_HIGH_PC = 0x12,
   AT_COMP_DIR = 0x1b,
   AT_INLINE = 0x20,
+  AT_DECL_LINE = 0x3b,
   AT_ABSTRACT_ORIGIN = 0x31,
   AT_RANGES = 0x55,
   AT_CALL_FILE = 0x58,
   AT_CALL_LINE = 0x59,
+  AT_LINKAGE_NAME = 0x6e,
   AT_STR_OFFSETS_BASE = 0x72,
   AT_ADDR_BASE = 0x73,
   AT_RNGLISTS_BASE = 0x74,
@@ -231,8 +233,10 @@ static void put_ranges_v4(struct builder *b, uint64_t low, uint64_t size) {
   const size_t width = b->options->address_size;
 
   put_attribute(b, AT_RANGES, FORM_SEC_OFFSET, ranges->size);
-  object_file_put(ranges, UINT64_MAX, width);  // A base address follows.
-  object_file_put(ranges, low, width);
+  if (b->options->ranges != RANGES_UNIT_BASE) {
+    object_file_put(ranges, UINT64_MAX, width);  // A base address follows.
+    object_file_put(ranges, low, width);
+  }
   object_file_put(ranges, 0, width);
   object_file_put(ranges, size, width);
   object_file_put(ranges, 0, width);
@@ -269,6 +273,11 @@ static void put_ranges_v5(struct builder *b, uint64_t low, uint64_t size) {
       put_uleb(ranges, 0);
       put_uleb(ranges, size);
       break;
+    case RANGES_UNIT_BASE:
+      object_file_put(ranges, RANGE_OFFSET_PAIR, 1);
+      put_uleb(ranges, 0);
+      put_uleb(ranges, size);
+      break;
     case RANGE_START_END:
       object_file_put(ranges, RANGE_START_END, 1);
       object_file_put(ranges, low, width);
@@ -286,7 +295,7 @@ static void put_ranges_v5(struct builder *b, uint64_t low, uint64_t size) {
 static void put_range(struct builder *b, uint64_t low, uint64_t size) {
   if (b->options->ranges == RANGE_NONE) {
     put_low_high(b, low, size);
-  } else if (b->options->ranges == RANGES_V4) {
+  } else if (b->options->version < 5) {
     put_ranges_v4(b, low, size);
   } else {
     put_ranges_v5(b, low, size);
@@ -430,6 +439,21 @@ static void put_row(struct object_file *line, unsigned file, unsigned advance,
   object_file_put(line, 1, 1);  // DW_LNS_copy
 }
 
+static void put_set_address(struct builder *b, uint64_t address) {
+  struct object_file *line = section(b, DEBUG_LINE);
+
+  object_file_put(line, 0, 1);
+  put_uleb(line, b->options->address_size + 1);
+  object_file_put(line, 2, 1);  // DW_LNE_set_address
+  object_file_put(line, address, b->options->address_size);
+}
+
+static void put_end_sequence(struct object_file *line) {
+  object_file_put(line, 0, 1);
+  object_file_put(line, 1, 1);
+  object_file_put(line, 1, 1);  // DW_LNE_end_sequence
+}
+
 static void put_line_table(struct builder *b) {
   static const unsigned char lengths[] = {0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1};
   const struct unit_options *options = b->options;
@@ -459,22 +483,35 @@ static void put_line_table(struct builder *b) {
   put_line_paths(b);
   end_length(b, line, header);
 
-  object_file_put(line, 0, 1);
-  put_uleb(line, options->address_size + 1);
-  object_file_put(line, 2, 1);  // DW_LNE_set_address
-  object_file_put(line, options->start + options->first_line,
-                  options->address_size);
+  if (options->discarded_size != 0) {
+    put_set_address(b, 0);
+    put_row(line, 2, 0, 1);
+    put_row(line, 2, options->discarded_size, 1);
+    put_end_sequence(line);
+  }
+  put_set_address(b, options->start + options->first_line);
   if (options->with_unused) {
     put_unused_opcodes(line);
   }
-  put_row(line, 1, 0, 9);      // line 10
+  put_row(line, 1, 0, 9);  // line 10
+  for (int i = 1; i < options->first_rows; ++i) {
+    put_row(line, 1, 0, i == 1 ? 2 - options->first_rows : 1);
+  }
   put_row(line, 2, 0x20, -5);  // line 5
-  put_row(line, 1, 0x10, 8);   // line 13
+  if (options->with_defined_file) {
+    static const char define[] =
+        "\x03"
+        "defined.c\0"
+        "\x01\0";  // and a zero
+
+    object_file_put(line, 0, 1);
+    put_uleb(line, sizeof define);
+    object_file_put_bytes(line, define, sizeof define);
+  }
+  put_row(line, options->with_defined_file ? 3 : 1, 0x10, 8);  // line 13
   object_file_put(line, 2, 1);
   put_uleb(line, options->size - 0x30 - options->first_line);
-  object_file_put(line, 0, 1);
-  object_file_put(line, 1, 1);
-  object_file_put(line, 1, 1);  // DW_LNE_end_sequence
+  put_end_sequence(line);
   end_length(b, line, start);
 }
 
@@ -501,18 +538,29 @@ uint64_t add_unit(struct dwarf_unit_sections *sections,
   }
   put_string_attribute(&b, AT_NAME, options->name);
   put_string_attribute(&b, AT_COMP_DIR, "/build");
-  put_low_high(&b, options->start, options->size);
-  put_attribute(&b, AT_STMT_LIST,
-                options->is_dwarf64 && offset_form == FORM_DATA4
-                    ? (unsigned)FORM_DATA8
-                    : offset_form,
-                section(&b, DEBUG_LINE)->size);
+  if (options->ranges == RANGES_UNIT_BASE) {
+    put_address_attribute(&b, AT_LOW_PC, options->start);
+    put_range(&b, options->start, options->size);
+  } else {
+    put_low_high(&b, options->start, options->size);
+  }
+  if (!options->without_lines) {
+    put_attribute(&b, AT_STMT_LIST,
+                  options->is_dwarf64 && offset_form == FORM_DATA4
+                      ? (unsigned)FORM_DATA8
+                      : offset_form,
+                  section(&b, DEBUG_LINE)->size);
+  }
   end_attributes(&b);
 
   inner = info->size;
   begin_entry(&b, TAG_SUBPROGRAM, 0);
   put_string_attribute(&b, AT_NAME, "inner");
   put_attribute(&b, AT_INLINE, FORM_DATA1, 1);
+  if (options->with_linkage_name) {
+    put_string_attribute(&b, AT_LINKAGE_NAME, "inner_linkage");
+  }
+  put_attribute(&b, AT_DECL_LINE, FORM_DATA1, 4);
   end_attributes(&b);
 
   begin_entry(&b, TAG_SUBPROGRAM, 1);
@@ -540,6 +588,19 @@ uint64_t add_unit(struct dwarf_unit_sections *sections,
   end_length(&b, info, start);
   put_line_table(&b);
   return inner;
+}
+
+void add_type_unit(struct dwarf_unit_sections *sections) {
+  struct object_file *info = &sections->data[DEBUG_INFO];
+
+  object_file_put(info, 21, 4);  // length
+  object_file_put(info, 5, 2);
+  object_file_put(info, 2, 1);  // DW_UT_type
+  object_file_put(info, sizeof(void *), 1);
+  object_file_put(info, 0, 4);   // abbreviations
+  object_file_put(info, 1, 8);   // signature
+  object_file_put(info, 24, 4);  // offset of the type
+  object_file_put(info, 0, 1);
 }
 
 struct unit_options plain_unit(int version, uint64_t start) {

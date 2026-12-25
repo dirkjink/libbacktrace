@@ -5,11 +5,14 @@
 
 // Get file and line number information in a backtrace.
 
+#include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
 #include <libbacktrace/private/platform_config.h>
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -39,9 +42,6 @@
 
 #  include <windows.h>
 #endif
-
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/internal.h>
 
 #ifndef HAVE_GETEXECNAME
 #  define getexecname() NULL
@@ -78,7 +78,7 @@ static char *hpux_get_executable_path(struct backtrace_state *state,
 #  define sysctl_exec_name1(state, error_callback, data) NULL
 #  define sysctl_exec_name2(state, error_callback, data) NULL
 
-#else  // defined (HAVE_KERN_PROC_ARGS) || |defined (HAVE_KERN_PROC)
+#else  // defined (HAVE_KERN_PROC_ARGS) || defined (HAVE_KERN_PROC)
 
 static char *sysctl_exec_name(struct backtrace_state *state, int mib0, int mib1,
                               int mib2, int mib3,
@@ -141,7 +141,7 @@ static char *sysctl_exec_name2(struct backtrace_state *state,
 
 #  endif
 
-#endif  // defined (HAVE_KERN_PROC_ARGS) || |defined (HAVE_KERN_PROC)
+#endif  // defined (HAVE_KERN_PROC_ARGS) || defined (HAVE_KERN_PROC)
 
 #ifdef HAVE_MACH_O_DYLD_H
 
@@ -189,14 +189,20 @@ static char *macho_get_executable_path(struct backtrace_state *state,
 static char *windows_get_executable_path(
     char *buf, backtrace_error_callback error_callback, void *data) {
   size_t got;
-  int error;
+  DWORD error;
 
   got = GetModuleFileNameA(NULL, buf, FILENAME_BUF_SIZE - 1);
   error = GetLastError();
   if (got == 0 ||
       (got == FILENAME_BUF_SIZE - 1 && error == ERROR_INSUFFICIENT_BUFFER)) {
-    error_callback(data, "could not get the filename of the current executable",
-                   error);
+    char message[100];
+
+    // The code is not an errno value, so it cannot be the last argument.
+    snprintf(message, sizeof message,
+             "could not get the filename of the current executable: "
+             "Windows error %lu",
+             error);
+    error_callback(data, message, 0);
     return NULL;
   }
   return buf;
@@ -208,6 +214,30 @@ static char *windows_get_executable_path(
 #  define FILENAME_BUF_SIZE 64
 
 #endif  // !defined (HAVE_WINDOWS_H)
+
+fileline backtrace_publish(struct backtrace_state *state, int found_sym,
+                           syminfo syms, syminfo nosyms, fileline own,
+                           fileline nodebug) {
+  fileline present;
+
+  if (!state->threaded) {
+    if (found_sym) {
+      state->syminfo_fn = syms;
+    } else if (state->syminfo_fn == NULL) {
+      state->syminfo_fn = nosyms;
+    }
+    present = state->fileline_fn;
+  } else {
+    if (found_sym) {
+      backtrace_atomic_store_pointer(&state->syminfo_fn, syms);
+    } else {
+      (void)__sync_bool_compare_and_swap(&state->syminfo_fn, NULL, nosyms);
+    }
+    present = backtrace_atomic_load_pointer(&state->fileline_fn);
+  }
+
+  return present == NULL || present == nodebug ? own : present;
+}
 
 // Initialize the fileline information from the executable.  Returns 1
 // on success, 0 on failure.
@@ -223,6 +253,17 @@ static int fileline_initialize(struct backtrace_state *state,
   const char *filename;
   char buf[FILENAME_BUF_SIZE];
 
+  // Look at the function first.  If several threads initialize the state at
+  // once and one of them fails, the result of the others still counts.
+  if (!state->threaded) {
+    fileline_fn = state->fileline_fn;
+  } else {
+    fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
+  }
+  if (fileline_fn != NULL) {
+    return 1;
+  }
+
   if (!state->threaded) {
     failed = state->fileline_initialization_failed;
   } else {
@@ -232,15 +273,6 @@ static int fileline_initialize(struct backtrace_state *state,
   if (failed) {
     error_callback(data, "failed to read executable information", -1);
     return 0;
-  }
-
-  if (!state->threaded) {
-    fileline_fn = state->fileline_fn;
-  } else {
-    fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
-  }
-  if (fileline_fn != NULL) {
-    return 1;
   }
 
   // We have not initialized the information.  Do it now.
@@ -351,6 +383,8 @@ static int fileline_initialize(struct backtrace_state *state,
 int backtrace_pcinfo(struct backtrace_state *state, uintptr_t pc,
                      backtrace_full_callback callback,
                      backtrace_error_callback error_callback, void *data) {
+  fileline fileline_fn;
+
   if (error_callback == NULL) {
     error_callback = backtrace_ignore_error;
   }
@@ -359,11 +393,13 @@ int backtrace_pcinfo(struct backtrace_state *state, uintptr_t pc,
     return 0;
   }
 
-  if (state->fileline_initialization_failed) {
-    return 0;
+  if (!state->threaded) {
+    fileline_fn = state->fileline_fn;
+  } else {
+    fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
   }
 
-  return state->fileline_fn(state, pc, callback, error_callback, data);
+  return fileline_fn(state, pc, callback, error_callback, data);
 }
 
 // Given a PC, find the symbol for it, and its value.
@@ -371,6 +407,8 @@ int backtrace_pcinfo(struct backtrace_state *state, uintptr_t pc,
 int backtrace_syminfo(struct backtrace_state *state, uintptr_t addr,
                       backtrace_syminfo_callback callback,
                       backtrace_error_callback error_callback, void *data) {
+  syminfo syminfo_fn;
+
   if (error_callback == NULL) {
     error_callback = backtrace_ignore_error;
   }
@@ -379,33 +417,95 @@ int backtrace_syminfo(struct backtrace_state *state, uintptr_t addr,
     return 0;
   }
 
-  if (state->fileline_initialization_failed) {
-    return 0;
+  if (!state->threaded) {
+    syminfo_fn = state->syminfo_fn;
+  } else {
+    syminfo_fn = backtrace_atomic_load_pointer(&state->syminfo_fn);
   }
 
-  state->syminfo_fn(state, addr, callback, error_callback, data);
+  syminfo_fn(state, addr, callback, error_callback, data);
   return 1;
 }
 
-// A backtrace_syminfo_callback that can call into a
-// backtrace_full_callback, used when we have a symbol table but no
-// debug info.
+// What backtrace_symbol_fileline passes through the symbol lookup.
 
-void backtrace_syminfo_to_full_callback(void *data, uintptr_t pc,
-                                        const char *symname,
-                                        uintptr_t symval ATTRIBUTE_UNUSED,
-                                        uintptr_t symsize ATTRIBUTE_UNUSED) {
-  struct backtrace_call_full *bdata = (struct backtrace_call_full *)data;
+struct symbol_fileline_data {
+  backtrace_full_callback callback;
+  backtrace_error_callback error_callback;
+  void *data;
+  int ret;
+};
 
-  bdata->ret = bdata->full_callback(bdata->full_data, pc, NULL, 0, symname);
+// Report a symbol as a frame without a file and a line.
+
+static void symbol_fileline_callback(void *data, uintptr_t pc,
+                                     const char *symname,
+                                     uintptr_t symval ATTRIBUTE_UNUSED,
+                                     uintptr_t symsize ATTRIBUTE_UNUSED) {
+  struct symbol_fileline_data *sdata = (struct symbol_fileline_data *)data;
+
+  sdata->ret = sdata->callback(sdata->data, pc, NULL, 0, symname);
 }
 
-// An error callback that corresponds to
-// backtrace_syminfo_to_full_callback.
+// The same for a state that passes a struct backtrace_moredata.
 
-void backtrace_syminfo_to_full_error_callback(void *data, const char *msg,
-                                              int errnum) {
-  struct backtrace_call_full *bdata = (struct backtrace_call_full *)data;
+static void symbol_fileline_callback_moredata(
+    void *data, uintptr_t pc, const char *symname,
+    uintptr_t symval ATTRIBUTE_UNUSED, uintptr_t symsize ATTRIBUTE_UNUSED) {
+  struct backtrace_moredata *md = (struct backtrace_moredata *)data;
+  struct symbol_fileline_data *sdata;
+  struct backtrace_moredata callback_md;
 
-  bdata->full_error_callback(bdata->full_data, msg, errnum);
+  sdata = (struct symbol_fileline_data *)md->backtrace_data;
+  memset(&callback_md, 0, sizeof callback_md);
+  callback_md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
+  callback_md.backtrace_data = sdata->data;
+  sdata->ret = sdata->callback(&callback_md, pc, NULL, 0, symname);
+}
+
+static void symbol_fileline_error(void *data, const char *msg, int errnum) {
+  struct symbol_fileline_data *sdata = (struct symbol_fileline_data *)data;
+
+  sdata->error_callback(sdata->data, msg, errnum);
+}
+
+// Return the name in the symbol table for PC.
+
+int backtrace_symbol_fileline(struct backtrace_state *state, uintptr_t pc,
+                              syminfo nosyms, const char *message,
+                              backtrace_full_callback callback,
+                              backtrace_error_callback error_callback,
+                              void *data) {
+  struct symbol_fileline_data sdata;
+  void *fileline_data;
+  syminfo syminfo_fn;
+
+  if (!state->threaded) {
+    fileline_data = state->fileline_data;
+    syminfo_fn = state->syminfo_fn;
+  } else {
+    fileline_data = backtrace_atomic_load_pointer(&state->fileline_data);
+    syminfo_fn = backtrace_atomic_load_pointer(&state->syminfo_fn);
+  }
+
+  // If two threads initialize at once, the one that found no debug info may
+  // have been the last to store its function.
+  if (fileline_data != NULL) {
+    return backtrace_dwarf_fileline(state, pc, callback, error_callback, data);
+  }
+
+  if (syminfo_fn == NULL || syminfo_fn == nosyms) {
+    error_callback(data, message, -1);
+    return 0;
+  }
+
+  sdata.callback = callback;
+  sdata.error_callback = error_callback;
+  sdata.data = data;
+  sdata.ret = 0;
+  syminfo_fn(state, pc,
+             state->moredata ? symbol_fileline_callback_moredata
+                             : symbol_fileline_callback,
+             symbol_fileline_error, &sdata);
+  return sdata.ret;
 }

@@ -15,6 +15,7 @@
 // NOLINTNEXTLINE(readability-identifier-naming)
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
+// The name is fixed by libFuzzer.
 // NOLINTNEXTLINE(readability-identifier-naming)
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   // What is tested: the zstd decompressor of elf.c with arbitrary bytes. The
@@ -27,7 +28,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     return 0;
   }
   const size_t output_size = (size_t)data[0] | ((size_t)data[1] << 8);
-  unsigned char *output = malloc(output_size + 1);
+  // The exact size, so that the sanitizer notices a write behind it; malloc(0)
+  // may return NULL.
+  unsigned char *output = malloc(output_size == 0 ? 1 : output_size);
   if (output == NULL) {
     return 0;
   }

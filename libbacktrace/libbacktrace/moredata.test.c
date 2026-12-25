@@ -97,8 +97,8 @@ static int test1(void) { return f2(__LINE__) + 1; }
 static int f2(int f1line) { return f3(f1line, __LINE__) + 2; }
 
 static int f3(int f1line, int f2line) {
-  struct info all[20];
-  struct mdinfo mdall[20];
+  struct info all[20] = {0};
+  struct mdinfo mdall[20] = {0};
   struct mddata data;
   int f3line;
   int i;
@@ -163,8 +163,9 @@ static inline int test2(void) { return f12(__LINE__) + 1; }
 static inline int f12(int f1line) { return f13(f1line, __LINE__) + 2; }
 
 static inline int f13(int f1line, int f2line) {
-  struct info all[20];
-  struct mdinfo mdall[20];
+  const int f3decl = __LINE__ - 1;
+  struct info all[20] = {0};
+  struct mdinfo mdall[20] = {0};
   struct mddata data;
   int f3line;
   int i;
@@ -187,6 +188,20 @@ static inline int f13(int f1line, int f2line) {
   check("test2", 1, all, f2line, "f12", "moredata.test.c", &data.bdata.failed);
   check("test2", 2, all, f1line, "test2", "moredata.test.c",
         &data.bdata.failed);
+
+  if (!data.bdata.failed) {
+    // The definition of test2 and of f12 is one line each.
+    const int want[] = {f3decl, f2line, f1line};
+
+    for (int j = 0; j < 3; ++j) {
+      if (mdall[j].decl_lineno != want[j]) {
+        fprintf(stderr,
+                "test2: [%d]: incorrect decl_lineno; got %d, expected %d\n", j,
+                mdall[j].decl_lineno, want[j]);
+        data.bdata.failed = 1;
+      }
+    }
+  }
 
   printf("%s: backtrace_full inline\n", data.bdata.failed ? "FAIL" : "PASS");
 
@@ -262,8 +277,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // Why it matters: the flag changes what the first argument of a
   //   callback points to; a callback that relies on it would read other
   //   data.
-  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS | 2,
-                                 error_callback_create, NULL);
+  state = backtrace_create_state(
+      argv[0], BACKTRACE_SUPPORTS_THREADS | BACKTRACE_FLAG_MOREDATA,
+      error_callback_create, NULL);
 
 #if BACKTRACE_SUPPORTED
   test1();

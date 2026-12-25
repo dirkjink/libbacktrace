@@ -42,14 +42,22 @@ struct backtrace_state;
 typedef void (*backtrace_error_callback)(void *data, const char *msg,
                                          int errnum);
 
+/// \brief The flags of backtrace_create_state(), which are combined with `|`.
+enum backtrace_flags {
+  /// The state may be accessed by multiple threads simultaneously.
+  BACKTRACE_FLAG_THREADED = 1,
+  /// The callbacks get a struct backtrace_moredata.
+  BACKTRACE_FLAG_MOREDATA = 2
+};
+
 /// \brief Creates state information for the backtrace routines.
 ///
 /// This must be called before any of the other routines, and its return value
 /// must be passed to all of the other routines.
 ///
 /// \p flags passes flags as bits in an int value:
-/// - 1: THREADED
-/// - 2: MOREDATA
+/// - 1: THREADED (::BACKTRACE_FLAG_THREADED)
+/// - 2: MOREDATA (::BACKTRACE_FLAG_MOREDATA)
 ///
 /// If the THREADED flag is set, the state may be accessed by multiple threads
 /// simultaneously, and the library will use appropriate atomic operations. If
@@ -114,7 +122,7 @@ typedef int (*backtrace_full_callback)(void *data, uintptr_t pc,
 /// \p error_callback. It requires debug info for the executable.
 /// \param state The state from backtrace_create_state().
 /// \param skip The number of frames to skip; passing 0 will start the trace
-/// with the function calling backtrace_full().
+/// with the function calling backtrace_full(). Skipping all frames is an error.
 /// \param callback Called for each frame.
 /// \param error_callback Called if an error occurs.
 /// \param data Passed to the callback routines.
@@ -189,7 +197,9 @@ typedef void (*backtrace_syminfo_callback)(void *data, uintptr_t pc,
 /// \brief Finds the symbol of a function or variable by an address or program
 /// counter in the current program.
 ///
-/// This will call either \p callback or \p error_callback exactly once. It
+/// This will call either \p callback or \p error_callback exactly once, except
+/// that the first use of a state also reads the loaded modules: it calls \p
+/// error_callback for each one that cannot be read, and goes on without it. It
 /// requires the symbol table but does not require the debug info. Note that if
 /// the symbol table is present but \p addr could not be found in the table,
 /// \p callback will be called with a NULL symname argument.

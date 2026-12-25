@@ -12,7 +12,8 @@
 #
 # The environment names the tools (OBJCOPY, READELF, NM, XZ, DWZ) and the
 # directory of the debug files found by build ID (BUILD_ID_DIR). A kind
-# "dwz-<kind>" is <kind> on a program that dwz has processed.
+# "dwz-<kind>" is <kind> on a program that dwz has processed; if dwz cannot do
+# it, the output only ends with status 77, which CTest shows as skipped.
 
 set -eu
 
@@ -31,17 +32,25 @@ mkdir "$work"
 trap 'rm -rf "$work"' EXIT
 
 # Moves the common part of the debug information of two copies to a file of
-# its own, which the program refers to with .gnu_debugaltlink: by a name in
-# the same directory (-M), as the library looks for it there.
+# its own, which the program refers to with .gnu_debugaltlink (-M): by a name
+# in the same directory, or by an absolute one for a debug file that moves to
+# another directory.
 run_dwz() {
+  case $kind in
+    dwz-buildid*) common=$output.common.debug ;;
+    *) common=$(basename "$output").common.debug ;;
+  esac
   cp "$input" "$work/one"
   cp "$input" "$work/two"
-  if "$DWZ" -m "$output.common.debug" -M "$(basename "$output").common.debug" \
+  if "$DWZ" -m "$output.common.debug" -M "$common" \
     "$work/one" "$work/two"; then
     mv "$work/one" "$work/input"
   else
-    echo "Ignoring the error of dwz: testing the program as it is" >&2
-    cp "$input" "$work/input"
+    echo "Skipping the test: dwz failed" >&2
+    printf '#!/bin/sh\necho "skipped: dwz failed"\nexit 77\n' >"$work/output"
+    chmod +x "$work/output"
+    mv "$work/output" "$output"
+    exit 0
   fi
   input=$work/input
 }

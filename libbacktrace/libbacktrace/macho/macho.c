@@ -5,9 +5,11 @@
 
 // Get debug data from a Mach-O file for backtraces.
 
+#include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
+#include <libbacktrace/private/platform_config.h>
 
-#include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
@@ -16,14 +18,10 @@
 #  include <mach-o/dyld.h>
 #endif
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/private/platform_config.h>
-
 // Mach-O file header for a 32-bit executable.
 
 struct macho_header_32 {
-  uint32_t magic;       // Magic number (MACH_O_MAGIC_32)
+  uint32_t magic;       // Magic number (MACH_O_MH_MAGIC_32)
   uint32_t cputype;     // CPU type
   uint32_t cpusubtype;  // CPU subtype
   uint32_t filetype;    // Type of file (object, executable)
@@ -35,7 +33,7 @@ struct macho_header_32 {
 // Mach-O file header for a 64-bit executable.
 
 struct macho_header_64 {
-  uint32_t magic;       // Magic number (MACH_O_MAGIC_64)
+  uint32_t magic;       // Magic number (MACH_O_MH_MAGIC_64)
   uint32_t cputype;     // CPU type
   uint32_t cpusubtype;  // CPU subtype
   uint32_t filetype;    // Type of file (object, executable)
@@ -142,7 +140,7 @@ struct macho_segment_command {
 // LC_SEGMENT_64 load command.
 
 struct macho_segment_64_command {
-  uint32_t cmd;                  // The type of load command (LC_SEGMENT)
+  uint32_t cmd;                  // The type of load command (LC_SEGMENT_64)
   uint32_t cmdsize;              // Size in bytes of the entire command
   char segname[MACH_O_NAMELEN];  // Segment name
   uint64_t vmaddr;               // Virtual memory address
@@ -158,7 +156,7 @@ struct macho_segment_64_command {
 // LC_SYMTAB load command.
 
 struct macho_symtab_command {
-  uint32_t cmd;      // The type of load command (LC_SEGMENT)
+  uint32_t cmd;      // The type of load command (LC_SYMTAB)
   uint32_t cmdsize;  // Size in bytes of the entire command
   uint32_t symoff;   // File offset of symbol table
   uint32_t nsyms;    // Number of symbols
@@ -272,19 +270,6 @@ static int macho_add(struct backtrace_state *state, const char *filename,
                      int skip_symtab, backtrace_error_callback error_callback,
                      void *data, fileline *fileline_fn, int *found_sym);
 
-// A dummy callback function used when we can't find any debug info.
-
-static int macho_nodebug(struct backtrace_state *state ATTRIBUTE_UNUSED,
-                         uintptr_t pc ATTRIBUTE_UNUSED,
-                         backtrace_full_callback callback ATTRIBUTE_UNUSED,
-                         backtrace_error_callback error_callback, void *data) {
-  error_callback(data,
-                 "no debug info in Mach-O executable (make sure to compile "
-                 "with -g; may need to run dsymutil)",
-                 -1);
-  return 0;
-}
-
 // A dummy callback function used when we can't find a symbol
 // table.
 
@@ -295,12 +280,24 @@ static void macho_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
   error_callback(data, "no symbol table in Mach-O executable", -1);
 }
 
+// A callback function used when we can't find any debug info.
+
+static int macho_nodebug(struct backtrace_state *state, uintptr_t pc,
+                         backtrace_full_callback callback,
+                         backtrace_error_callback error_callback, void *data) {
+  return backtrace_symbol_fileline(
+      state, pc, macho_nosyms,
+      "no debug info in Mach-O executable (make sure to compile "
+      "with -g; may need to run dsymutil)",
+      callback, error_callback, data);
+}
+
 // Add a single DWARF section to DWARF_SECTIONS, if we need the
 // section.  Returns 1 on success, 0 on failure.
 
 static int macho_add_dwarf_section(struct backtrace_state *state,
                                    int descriptor, const char *sectname,
-                                   uint32_t offset, uint64_t size,
+                                   off_t offset, uint64_t size,
                                    backtrace_error_callback error_callback,
                                    void *data,
                                    struct dwarf_sections *dwarf_sections) {
@@ -363,9 +360,8 @@ static int macho_add_dwarf_segment(struct backtrace_state *state,
 
         memcpy(&section, psecs + secoffset, sizeof section);
         macho_add_dwarf_section(state, descriptor, section.sectname,
-                                (uint32_t)(offset + section.offset),
-                                section.size, error_callback, data,
-                                dwarf_sections);
+                                offset + (off_t)section.offset, section.size,
+                                error_callback, data, dwarf_sections);
       } break;
 
       case MACH_O_LC_SEGMENT_64: {
@@ -373,9 +369,8 @@ static int macho_add_dwarf_segment(struct backtrace_state *state,
 
         memcpy(&section, psecs + secoffset, sizeof section);
         macho_add_dwarf_section(state, descriptor, section.sectname,
-                                (uint32_t)(offset + section.offset),
-                                section.size, error_callback, data,
-                                dwarf_sections);
+                                offset + (off_t)section.offset, section.size,
+                                error_callback, data, dwarf_sections);
       } break;
 
       default:
@@ -416,10 +411,10 @@ static int macho_symbol_search(const void *vkey, const void *ventry) {
   if (addr < entry->address) {
     return -1;
   }
-  if (entry->name[0] == '\0' && entry->address == ~(uintptr_t)0) {
+  if (entry->name[0] == '\0' && entry->address == UINTPTR_MAX) {
     return -1;
   }
-  if ((entry + 1)->name[0] == '\0' && (entry + 1)->address == ~(uintptr_t)0) {
+  if ((entry + 1)->name[0] == '\0' && (entry + 1)->address == UINTPTR_MAX) {
     return -1;
   }
   if (addr >= (entry + 1)->address) {
@@ -487,7 +482,7 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
 
   if (!backtrace_get_view(state, descriptor, stroff, strsize, error_callback,
                           data, &str_view)) {
-    return 0;
+    goto fail;
   }
   str_view_valid = 1;
   if (strsize > 0 && ((const char *)str_view.data)[strsize - 1] != '\0') {
@@ -579,7 +574,7 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
 
   // Add a trailing sentinel symbol.
   macho_symbols[j].name = "";
-  macho_symbols[j].address = ~(uintptr_t)0;
+  macho_symbols[j].address = UINTPTR_MAX;
 
   backtrace_qsort(macho_symbols, ndefs + 1, sizeof(struct macho_symbol),
                   macho_symbol_compare);
@@ -739,6 +734,7 @@ static int macho_add_fat(struct backtrace_state *state, const char *filename,
                           error_callback, data, &arch_view)) {
     goto fail;
   }
+  arch_view_valid = 1;
 
   for (i = 0; i < nfat_arch; ++i) {
     uint32_t fcputype;
@@ -769,6 +765,11 @@ static int macho_add_fat(struct backtrace_state *state, const char *filename,
     }
 
     if (fcputype == cputype) {
+      // Offset 0 is the fat header itself.
+      if (foffset == 0) {
+        error_callback(data, "Mach-O offset out of range in fat file", 0);
+        goto fail;
+      }
       // The first match counts; cpusubtype is not compared.
       backtrace_release_view(state, &arch_view, error_callback, data);
       return macho_add(state, filename, descriptor, (off_t)foffset, match_uuid,
@@ -885,7 +886,7 @@ fail:
     backtrace_free(state, dsym, dsymlen, error_callback, data);
   }
   if (diralc != NULL) {
-    backtrace_free(state, diralc, dirnamelen, error_callback, data);
+    backtrace_free(state, diralc, dirnamelen + 1, error_callback, data);
   }
   return 0;
 }
@@ -908,7 +909,7 @@ static size_t macho_command_size(uint32_t cmd) {
   }
 }
 
-// Add the backtrace data for a Macho-O file.  Returns 1 on success, 0
+// Add the backtrace data for a Mach-O file.  Returns 1 on success, 0
 // on failure (in both cases descriptor is closed).
 //
 // FILENAME: the name of the executable.
@@ -970,6 +971,12 @@ static int macho_add(struct backtrace_state *state, const char *filename,
     case MACH_O_MH_MAGIC_FAT_64: {
       struct macho_header_fat fat_header;
 
+      // A fat file inside a fat file could contain itself.
+      if (offset != 0) {
+        error_callback(data, "fat Mach-O file inside a fat file", 0);
+        goto fail;
+      }
+
       hdroffset = (off_t)((size_t)offset + sizeof(struct macho_header_fat));
       memcpy(&fat_header, &header, sizeof fat_header);
       return macho_add_fat(state, filename, descriptor, 0, hdroffset,
@@ -982,6 +989,11 @@ static int macho_add(struct backtrace_state *state, const char *filename,
     case MACH_O_MH_CIGAM_FAT_64: {
       struct macho_header_fat fat_header;
       uint32_t nfat_arch;
+
+      if (offset != 0) {
+        error_callback(data, "fat Mach-O file inside a fat file", 0);
+        goto fail;
+      }
 
       hdroffset = (off_t)((size_t)offset + sizeof(struct macho_header_fat));
       memcpy(&fat_header, &header, sizeof fat_header);
@@ -1098,9 +1110,9 @@ static int macho_add(struct backtrace_state *state, const char *filename,
     cmdoffset += load_command.cmdsize;
   }
 
-  if (!backtrace_close(descriptor, error_callback, data)) {
-    goto fail;
-  }
+  // We've read all we need from the executable.  An error is reported, but
+  // it doesn't concern the data, and the descriptor is closed anyway.
+  backtrace_close(descriptor, error_callback, data);
   descriptor = -1;
 
   backtrace_release_view(state, &cmds_view, error_callback, data);
@@ -1129,11 +1141,10 @@ static int macho_add(struct backtrace_state *state, const char *filename,
     }
   }
 
+  // A damaged dSYM file is reported, but this file is still of use.
   if (!have_dwarf && have_uuid) {
-    if (!macho_add_dsym(state, filename, base_address, &uuid[0], error_callback,
-                        data, fileline_fn)) {
-      goto fail;
-    }
+    (void)macho_add_dsym(state, filename, base_address, &uuid[0],
+                         error_callback, data, fileline_fn);
   }
 
   return 1;
@@ -1194,12 +1205,10 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
 
     base_address.m = _dyld_get_image_vmaddr_slide(i);
 
+    // The symbols are in the list even if a later step fails.
     mff = macho_nodebug;
-    if (!macho_add(state, name, d, 0, NULL, base_address, 0, error_callback,
-                   data, &mff, &mfs)) {
-      continue;
-    }
-
+    (void)macho_add(state, name, d, 0, NULL, base_address, 0, error_callback,
+                    data, &mff, &mfs);
     if (mff != macho_nodebug) {
       macho_fileline_fn = mff;
     }
@@ -1212,30 +1221,9 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
     backtrace_close(descriptor, error_callback, data);
   }
 
-  if (!state->threaded) {
-    if (found_sym) {
-      state->syminfo_fn = macho_syminfo;
-    } else if (state->syminfo_fn == NULL) {
-      state->syminfo_fn = macho_nosyms;
-    }
-  } else {
-    if (found_sym) {
-      backtrace_atomic_store_pointer(&state->syminfo_fn, macho_syminfo);
-    } else {
-      (void)__sync_bool_compare_and_swap(&state->syminfo_fn, NULL,
-                                         macho_nosyms);
-    }
-  }
-
-  if (!state->threaded) {
-    *fileline_fn = state->fileline_fn;
-  } else {
-    *fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
-  }
-
-  if (*fileline_fn == NULL || *fileline_fn == macho_nodebug) {
-    *fileline_fn = macho_fileline_fn;
-  }
+  *fileline_fn =
+      backtrace_publish(state, found_sym, macho_syminfo, macho_nosyms,
+                        macho_fileline_fn, macho_nodebug);
 
   return 1;
 }
@@ -1261,30 +1249,9 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
     return 0;
   }
 
-  if (!state->threaded) {
-    if (found_sym) {
-      state->syminfo_fn = macho_syminfo;
-    } else if (state->syminfo_fn == NULL) {
-      state->syminfo_fn = macho_nosyms;
-    }
-  } else {
-    if (found_sym) {
-      backtrace_atomic_store_pointer(&state->syminfo_fn, macho_syminfo);
-    } else {
-      (void)__sync_bool_compare_and_swap(&state->syminfo_fn, NULL,
-                                         macho_nosyms);
-    }
-  }
-
-  if (!state->threaded) {
-    *fileline_fn = state->fileline_fn;
-  } else {
-    *fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
-  }
-
-  if (*fileline_fn == NULL || *fileline_fn == macho_nodebug) {
-    *fileline_fn = macho_fileline_fn;
-  }
+  *fileline_fn =
+      backtrace_publish(state, found_sym, macho_syminfo, macho_nosyms,
+                        macho_fileline_fn, macho_nodebug);
 
   return 1;
 }

@@ -195,18 +195,6 @@ struct coff_syminfo_data {
   size_t count;
 };
 
-// A dummy callback function used when we can't find any debug info.
-
-static int coff_nodebug(struct backtrace_state *state ATTRIBUTE_UNUSED,
-                        uintptr_t pc ATTRIBUTE_UNUSED,
-                        backtrace_full_callback callback ATTRIBUTE_UNUSED,
-                        backtrace_error_callback error_callback, void *data) {
-  error_callback(
-      data,
-      "no debug info in PE/COFF executable (make sure to compile with -g)", -1);
-  return 0;
-}
-
 // A dummy callback function used when we can't find a symbol
 // table.
 
@@ -215,6 +203,17 @@ static void coff_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
                         backtrace_syminfo_callback callback ATTRIBUTE_UNUSED,
                         backtrace_error_callback error_callback, void *data) {
   error_callback(data, "no symbol table in PE/COFF executable", -1);
+}
+
+// A callback function used when we can't find any debug info.
+
+static int coff_nodebug(struct backtrace_state *state, uintptr_t pc,
+                        backtrace_full_callback callback,
+                        backtrace_error_callback error_callback, void *data) {
+  return backtrace_symbol_fileline(
+      state, pc, coff_nosyms,
+      "no debug info in PE/COFF executable (make sure to compile with -g)",
+      callback, error_callback, data);
 }
 
 // Read a potentially unaligned 4 byte word at P, using native endianness.
@@ -347,6 +346,7 @@ static int coff_initialize_syminfo(
   struct coff_symbol *coff_symbols;
   struct coff_symbol *coff_sym;
   char *coff_str;
+  uint32_t image_end;
   size_t i;
 
   syms_count = syms_size / SYM_SZ;
@@ -445,9 +445,21 @@ static int coff_initialize_syminfo(
     i += asym->number_of_aux_symbols;
   }
 
-  // End of symbols marker.
+  // End of symbols marker.  COFF symbols have no size, so the last one goes
+  // up to the end of the image: what is behind it belongs to another module.
+  image_end = 0;
+  for (i = 0; i < sects_num; ++i) {
+    const uint32_t size = sects[i].virtual_size != 0
+                              ? sects[i].virtual_size
+                              : sects[i].size_of_raw_data;
+    const uint32_t end = sects[i].virtual_address + size;
+
+    if (end > image_end) {
+      image_end = end;
+    }
+  }
   coff_sym->name = NULL;
-  coff_sym->address = (uintptr_t)-1;
+  coff_sym->address = libbacktrace_add_base(image_end, base_address);
 
   backtrace_qsort(coff_symbols, coff_symbol_count, sizeof(struct coff_symbol),
                   coff_symbol_compare);
@@ -459,7 +471,7 @@ static int coff_initialize_syminfo(
   return 1;
 }
 
-// Add EDATA to the list in STATE.
+// Add SDATA to the list in STATE.
 
 static void coff_add_syminfo_data(struct backtrace_state *state,
                                   struct coff_syminfo_data *sdata) {
@@ -496,7 +508,7 @@ static void coff_add_syminfo_data(struct backtrace_state *state,
   }
 }
 
-// Compare an ADDR against an elf_symbol for bsearch.  We allocate one
+// Compare an ADDR against a coff_symbol for bsearch.  We allocate one
 // extra entry in the array so that this can look safely at the next
 // entry.
 
@@ -654,7 +666,8 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     memcpy(&fhdr, (const unsigned char *)fhdr_view.data + 4, sizeof fhdr);
   } else {
     memcpy(&fhdr, fhdr_view.data, sizeof fhdr);
-    // TODO: test fhdr.machine for coff but non-PE platforms.
+    // A COFF file without the header of PE starts with the machine, and no
+    // machine is known here: such files are not supported.
     magic_ok = 0;
   }
   backtrace_release_view(state, &fhdr_view, error_callback, data);
@@ -744,7 +757,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   // Look for the symbol table.
   for (i = 0; i < sects_num; ++i) {
     const b_coff_section_header *s = sects + i;
-    unsigned int str_off;
+    unsigned int name_off;
     int j;
 
     if (s->name[0] == '/') {
@@ -752,17 +765,17 @@ static int coff_add(struct backtrace_state *state, int descriptor,
       char digits[sizeof s->name];
       memcpy(digits, s->name + 1, sizeof digits - 1);
       digits[sizeof digits - 1] = '\0';
-      str_off = (unsigned int)atoi(digits);
+      name_off = (unsigned int)atoi(digits);
     } else {
-      str_off = 0;
+      name_off = 0;
     }
 
     for (j = 0; j < (int)DEBUG_MAX; ++j) {
       const char *dbg_name = debug_section_names[j];
       int match;
 
-      if (str_off != 0) {
-        match = coff_long_name_eq(dbg_name, str_off, &str_view);
+      if (name_off != 0) {
+        match = coff_long_name_eq(dbg_name, name_off, &str_view);
       } else {
         match = coff_short_name_eq(dbg_name, s->name);
       }
@@ -810,6 +823,10 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     *found_sym = 1;
 
     coff_add_syminfo_data(state, sdata);
+
+    // The names in the list point into the string table, so it has to stay,
+    // even if a later step fails.
+    str_view_valid = 0;
   }
 
   backtrace_release_view(state, &sects_view, error_callback, data);
@@ -839,9 +856,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     }
   }
   if (min_offset == 0 || max_offset == 0) {
-    if (!backtrace_close(descriptor, error_callback, data)) {
-      goto fail;
-    }
+    backtrace_close(descriptor, error_callback, data);
     *fileline_fn = coff_nodebug;
     return 1;
   }
@@ -853,10 +868,9 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   }
   debug_view_valid = 1;
 
-  // We've read all we need from the executable.
-  if (!backtrace_close(descriptor, error_callback, data)) {
-    goto fail;
-  }
+  // We've read all we need from the executable.  An error is reported, but
+  // it doesn't concern the data, and the descriptor is closed anyway.
+  backtrace_close(descriptor, error_callback, data);
   descriptor = -1;
 
   for (i = 0; i < (int)DEBUG_MAX; ++i) {
@@ -880,7 +894,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
           0,     // is_bigendian: PE/COFF targets are little-endian
           NULL,  // altlink
           error_callback, data, fileline_fn,
-          NULL /* returned fileline_entry */)) {
+          NULL)) {  // returned fileline_entry
     goto fail;
   }
 
@@ -922,7 +936,7 @@ dll_notification(ULONG reason, struct dll_notification_data *notification_data,
   char module_name[MAX_PATH];
   int descriptor;
   struct backtrace_state *state = (struct backtrace_state *)context;
-  fileline fileline;
+  fileline fileline_fn;
   int found_sym;
   int found_dwarf;
   HMODULE module_handle;
@@ -948,8 +962,14 @@ dll_notification(ULONG reason, struct dll_notification_data *notification_data,
     return;
   }
 
-  coff_add(state, descriptor, dll_notification_error, NULL, &fileline,
+  coff_add(state, descriptor, dll_notification_error, NULL, &fileline_fn,
            &found_sym, &found_dwarf, (uintptr_t)module_handle);
+
+  // The DLL may be the first module with symbols.  coff_nodebug looks for new
+  // line numbers itself.
+  if (found_sym) {
+    backtrace_atomic_store_pointer(&state->syminfo_fn, coff_syminfo);
+  }
 }
 
 // Return the handle of the loaded module whose file is FILENAME, which is a
@@ -976,8 +996,8 @@ static HMODULE coff_module_handle(const char *filename) {
 }
 #endif  // defined(HAVE_WINDOWS_H)
 
-// Initialize the backtrace data we need from an ELF executable.  At
-// the ELF level, all we need to do is find the debug info
+// Initialize the backtrace data we need from a PE/COFF executable.  At
+// the PE/COFF level, all we need to do is find the debug info
 // sections.
 
 int backtrace_initialize(struct backtrace_state *state,
@@ -1041,6 +1061,9 @@ int backtrace_initialize(struct backtrace_state *state,
       if (module_found_sym) {
         found_sym = 1;
       }
+      if (found_dwarf) {
+        coff_fileline_fn = module_fileline_fn;
+      }
     }
 
     CloseHandle(snapshot);
@@ -1049,8 +1072,9 @@ int backtrace_initialize(struct backtrace_state *state,
 
 #ifdef HAVE_WINDOWS_H
   // Don't register for notifications on behalf of a DLL: we can't undo it,
-  // and Windows would call us after the DLL has been unloaded.
-  if (is_executable) {
+  // and Windows would call us after the DLL has been unloaded.  Windows calls
+  // us in the thread that loads a DLL, so STATE must allow for threads.
+  if (is_executable && state->threaded) {
     nt_dll_handle = GetModuleHandleW(L"ntdll.dll");
     if (nt_dll_handle) {
       LDR_REGISTER_FUNCTION register_func;
@@ -1068,31 +1092,8 @@ int backtrace_initialize(struct backtrace_state *state,
   }
 #endif  // defined(HAVE_WINDOWS_H)
 
-  if (!state->threaded) {
-    if (found_sym) {
-      state->syminfo_fn = coff_syminfo;
-    } else if (state->syminfo_fn == NULL) {
-      state->syminfo_fn = coff_nosyms;
-    }
-  } else {
-    if (found_sym) {
-      backtrace_atomic_store_pointer(&state->syminfo_fn, coff_syminfo);
-    } else {
-      (void)__sync_bool_compare_and_swap(&state->syminfo_fn, NULL, coff_nosyms);
-    }
-  }
-
-  // If another thread has already initialized the information, return
-  // its function.  The caller stores what we return.
-  if (!state->threaded) {
-    *fileline_fn = state->fileline_fn;
-  } else {
-    *fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
-  }
-
-  if (*fileline_fn == NULL || *fileline_fn == coff_nodebug) {
-    *fileline_fn = coff_fileline_fn;
-  }
+  *fileline_fn = backtrace_publish(state, found_sym, coff_syminfo, coff_nosyms,
+                                   coff_fileline_fn, coff_nodebug);
 
   return 1;
 }

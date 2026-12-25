@@ -13,6 +13,39 @@
 
 include(CheckLinkerFlag)
 
+# --- What tests are left out for ------------------------------------------------------
+# Tests without their tools are not added, and without backtraces the programs
+# do nothing. Neither may go unnoticed.
+set(libbacktrace_missing "")
+if(NOT BACKTRACE_SUPPORTED)
+  list(APPEND libbacktrace_missing "backtraces of this platform")
+endif()
+if(NOT CMAKE_USE_PTHREADS_INIT)
+  list(APPEND libbacktrace_missing "POSIX threads")
+endif()
+set(libbacktrace_test_tools SH)
+if(libbacktrace_platform STREQUAL "macho")
+  list(APPEND libbacktrace_test_tools DSYMUTIL)
+else()
+  list(APPEND libbacktrace_test_tools OBJCOPY)
+endif()
+if(libbacktrace_platform STREQUAL "elf")
+  list(APPEND libbacktrace_test_tools READELF NM XZ DWZ)
+endif()
+foreach(tool IN LISTS libbacktrace_test_tools)
+  if(NOT LIBBACKTRACE_${tool})
+    string(TOLOWER ${tool} tool)
+    list(APPEND libbacktrace_missing ${tool})
+  endif()
+endforeach()
+if(libbacktrace_missing)
+  list(JOIN libbacktrace_missing ", " libbacktrace_missing)
+  if(LIBBACKTRACE_REQUIRE_ALL_TESTS)
+    message(FATAL_ERROR "libbacktrace: tests are left out, missing: ${libbacktrace_missing}")
+  endif()
+  message(STATUS "libbacktrace: tests are left out, missing: ${libbacktrace_missing}")
+endif()
+
 set(libbacktrace_platform_source libbacktrace/${libbacktrace_platform}/${libbacktrace_platform}.c)
 
 # --- Variants of the library --------------------------------------------------------
@@ -48,6 +81,7 @@ foreach(variant IN ITEMS "" alloc)
       SOURCES ${libbacktrace_object_file_sources})
   endif()
 endforeach()
+libbacktrace_add_unit_test(libbacktrace/read.test.c SOURCES ${libbacktrace_object_file_sources})
 libbacktrace_add_unit_test(libbacktrace/error_callback.test.c)
 libbacktrace_add_unit_test(libbacktrace/error_callback.test.c VARIANT nounwind
   LIBRARY libbacktrace_nounwind)
@@ -64,10 +98,10 @@ libbacktrace_add_unit_test(libbacktrace/dwarf_forms.test.c VARIANT alloc
 # which most of them cannot read, and the files that the test of the reader
 # writes.
 if(HAVE_DL_ITERATE_PHDR)
-  # Without the test program and its shared libraries.
-  set(libbacktrace_no_modules dl_iterate_phdr=libbacktrace_test_no_modules)
+  # The modules that the test names, not the test program and its libraries.
+  set(libbacktrace_test_modules dl_iterate_phdr=libbacktrace_test_modules)
 else()
-  set(libbacktrace_no_modules)
+  set(libbacktrace_test_modules)
 endif()
 foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
   string(REGEX MATCH "^[a-z]+" base ${format})
@@ -105,9 +139,17 @@ foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
       # One directory per variant: they run at the same time and write a debug
       # file with the same build ID.
       set(build_id_dir ${PROJECT_BINARY_DIR}/crafted-build-id-${format}${alloc})
-      target_compile_definitions(libbacktrace_${library} PRIVATE ${libbacktrace_no_modules}
+      target_compile_definitions(libbacktrace_${library} PRIVATE ${libbacktrace_test_modules}
         SYSTEM_BUILD_ID_DIR="${build_id_dir}/")
       list(APPEND definitions LIBBACKTRACE_TEST_BUILD_ID_DIR="${build_id_dir}")
+    endif()
+    if(base STREQUAL "xcoff")
+      # The modules that the test names, on every system.
+      target_compile_definitions(libbacktrace_${library} PRIVATE loadquery=libbacktrace_test_loadquery)
+      if(NOT HAVE_LOADQUERY)
+        target_compile_definitions(libbacktrace_${library} PRIVATE HAVE_LOADQUERY)
+        target_include_directories(libbacktrace_${library} PUBLIC libbacktrace/testing/aix)
+      endif()
     endif()
     libbacktrace_add_unit_test(libbacktrace/${base}/${base}.test.c VARIANT ${variant}
       LIBRARY libbacktrace_${library}
@@ -204,13 +246,15 @@ foreach(variant IN ITEMS "" alloc)
 endforeach()
 libbacktrace_add_unit_test(libbacktrace/moredata.test.c OPTIONS -O)
 libbacktrace_add_unit_test(libbacktrace/print.test.c SOURCES ${libbacktrace_object_file_sources})
+libbacktrace_add_unit_test(libbacktrace/skip.test.c SOURCES ${libbacktrace_object_file_sources})
 libbacktrace_add_unit_test(libbacktrace/symtab.test.c OPTIONS -O)
 
 libbacktrace_add_unit_test(libbacktrace/alloc.test.c LIBRARY libbacktrace_instrumented_alloc NO_TEST)
 if(LIBBACKTRACE_SH)
   # What is tested: libbacktrace when an allocation fails.
-  # Success criteria: for each allocation of a backtrace that is made to
-  #   fail, the program ends without a crash (tools/run_alloc_test.sh).
+  # Success criteria: for a sample of the allocations of a backtrace, each made
+  #   to fail in a run of its own, the program ends without a crash
+  #   (tools/run_alloc_test.sh, which chooses the sample).
   # Why it matters: backtraces are made when something is wrong already; out
   #   of memory must not turn into a crash or an endless loop.
   add_test(NAME libbacktrace.alloc.test COMMAND ${LIBBACKTRACE_SH}
@@ -230,10 +274,25 @@ if(LIBBACKTRACE_SH AND LIBBACKTRACE_OBJCOPY AND NOT libbacktrace_platform STREQU
   foreach(kind IN ITEMS gnudebuglink gnudebuglinkfull)
     libbacktrace_add_processed_test(libbacktrace.backtrace.test ${kind})
     if(libbacktrace_platform STREQUAL "pecoff")
-      # Not implemented for PE/COFF: upstream issue #173.
-      set_tests_properties(libbacktrace.backtrace.test.${kind} PROPERTIES WILL_FAIL ON)
+      # Not implemented for PE/COFF: upstream issue #173. The program must run
+      # to its end and find no names, or report that there is no debug info;
+      # WILL_FAIL would accept any failure, also that it does not start.
+      set_tests_properties(libbacktrace.backtrace.test.${kind} PROPERTIES PASS_REGULAR_EXPRESSION
+        "(missing file name or function name|no debug info in PE/COFF executable).*FAIL: backtrace_full inline skip 2 moredata")
     endif()
   endforeach()
+endif()
+
+# --- Loaded modules of Windows --------------------------------------------------------------
+if(WIN32 AND libbacktrace_platform STREQUAL "pecoff")
+  add_library(libbacktrace_loaded_module MODULE libbacktrace/testing/loaded_module.c)
+  target_compile_options(libbacktrace_loaded_module PRIVATE -g)
+  # The program has symbols, but no line numbers.
+  libbacktrace_add_unit_test(libbacktrace/pecoff/pecoff_dll.test.c
+    SOURCES ${libbacktrace_object_file_sources}
+    DEFINITIONS LIBBACKTRACE_TEST_DLL="$<TARGET_FILE:libbacktrace_loaded_module>"
+    LINK_OPTIONS LINKER:--strip-debug)
+  add_dependencies(libbacktrace.pecoff.pecoff_dll.test libbacktrace_loaded_module)
 endif()
 
 if(NOT libbacktrace_platform STREQUAL "elf")

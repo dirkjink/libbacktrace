@@ -29,7 +29,7 @@ static int f3(int f1line, int f2line)
 
 // Collected PC values.
 
-static uintptr_t addrs[20];
+static uintptr_t addrs[20] = {0};
 
 // The backtrace callback function.  This is like callback_one in
 // testlib.c, but it saves the PC also.
@@ -63,7 +63,7 @@ static int f2(int f1line) { return f3(f1line, __LINE__) + 2; }
 
 static int f3(int f1line __attribute__((unused)),
               int f2line __attribute__((unused))) {
-  struct info all[20];
+  struct info all[20] = {0};
   struct bdata data;
   int i;
   size_t j;
@@ -170,7 +170,7 @@ static int f22(int f1line) { return f23(f1line, __LINE__) + 2; }
 
 static int f23(int f1line __attribute__((unused)),
                int f2line __attribute__((unused))) {
-  uintptr_t addrs[20];
+  uintptr_t addrs[20] = {0};
   struct sdata data;
   int i;
 
@@ -254,11 +254,11 @@ static int f23(int f1line __attribute__((unused)),
   return failures;
 }
 
-int test5(void) __attribute__((unused));
+static int test5(void) __attribute__((unused));
 
 int global = 1;
 
-int test5(void) {
+static int test5(void) {
   struct symdata symdata;
   int i;
   uintptr_t addr = (uintptr_t)&global;

@@ -183,3 +183,40 @@ void error_callback_create(void *data ATTRIBUTE_UNUSED, const char *msg,
   fprintf(stderr, "\n");
   exit(EXIT_FAILURE);
 }
+
+// Given a set of TRIALS timings, discard the lowest and highest
+// values and return the mean average of the rest.
+
+// TRIALS must be greater than 2.
+size_t average_time(const size_t *times, size_t trials) {
+  size_t imax;
+  size_t max;
+  size_t imin;
+  size_t min;
+  size_t i;
+  size_t sum;
+
+  imin = 0;
+  imax = 0;
+  min = times[0];
+  max = times[0];
+  for (i = 1; i < trials; ++i) {
+    if (times[i] < min) {
+      imin = i;
+      min = times[i];
+    }
+    if (times[i] > max) {
+      imax = i;
+      max = times[i];
+    }
+  }
+
+  sum = 0;
+  for (i = 0; i < trials; ++i) {
+    if (i != imax && i != imin) {
+      sum += times[i];
+    }
+  }
+  assert(trials > 2);
+  return sum / (trials - 2);
+}

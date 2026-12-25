@@ -3,6 +3,10 @@
 This branch is permanent. It contains libbacktrace as found in the original repository **plus** reviewed bug fixes that
 have not been merged there yet.
 
+**The set of fixes is closed.** Since 2026-12-25, the fixes [listed below](#included-fixes) are all that this branch will
+get. New fixes are made only on the branch `master`, the modernized project, so a bug that was fixed only there remains
+in this branch.
+
 | | |
 |---|---|
 | Original repository | <https://github.com/ianlancetaylor/libbacktrace> |
@@ -23,15 +27,15 @@ git diff upstream-master...upstream-fixes
 This branch keeps the original build system and directory structure. The modernized project is on `master`; its
 [README](https://github.com/dirkjink/libbacktrace/blob/master/README.md) describes all branches of this fork.
 
-## What belongs here
+## What was included
 
 - Open upstream PRs that have been reviewed and found to be good
 - Our own fixes for open upstream issues
 - Tests and documentation for these fixes
 - The CI workflow that tests this branch
 
-New features unrelated to an upstream PR or issue, pure reformatting and unreviewed changes do **not** belong here. The
-smaller the difference, the easier it is to stay in sync with upstream.
+New features unrelated to an upstream PR or issue, pure reformatting and unreviewed changes were left out. The smaller
+the difference, the easier it is to stay in sync with upstream.
 
 The reasons for the selection are documented here:
 
@@ -39,6 +43,9 @@ The reasons for the selection are documented here:
 - [UPSTREAM-ISSUES.md](UPSTREAM-ISSUES.md): assessment of the open issues, with solutions
 
 ## Rules
+
+Rules 1 and 2 applied to the fixes while the set was open. Rules 3 to 5 still apply to every change, such as a merge
+from upstream; the table then gets the new status of a fix.
 
 1. **One commit per fix.** The message names the upstream PR or issue with its full URL.
 2. **Preserve the origin.** Adopt PRs by others with `git cherry-pick -x`, so that the author and the original commit
@@ -154,7 +161,7 @@ Ubuntu 24.04 (GCC 13.3, x86-64). The CI workflow tests the state of the branch o
 
 ### Open and deferred
 
-As of 2026-12-24:
+As of 2026-12-24. If these are solved, then only on `master`:
 
 - **[Issue #126](https://github.com/ianlancetaylor/libbacktrace/issues/126) – open:** libbacktrace
   does not find the dSYM file of a macOS app bundle. This stays open for now for lack of resources: a fix has to be tested on macOS, and macOS runners are often not available.

@@ -2,6 +2,8 @@
 
 > **Branch `upstream-fixes`:** libbacktrace plus reviewed bug fixes that are still missing from the
 > [original repository](https://github.com/ianlancetaylor/libbacktrace).
+> The set of fixes is closed; new fixes are made only on the branch
+> [`master`](https://github.com/dirkjink/libbacktrace/tree/master).
 > Purpose, rules and contents: [BRANCH.md](BRANCH.md).
 
 A C library that may be linked into a C/C++ program to produce symbolic backtraces

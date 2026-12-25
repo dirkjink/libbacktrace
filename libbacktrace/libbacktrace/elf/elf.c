@@ -1914,6 +1914,12 @@ static int elf_zlib_verify_checksum(const unsigned char *checkbytes,
   return 1;
 }
 
+// The order in which a block has the lengths of the codes for code lengths, RFC
+// 1951 section 3.2.7.
+
+static const unsigned char elf_zlib_codelen_order[19] = {
+    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
+
 static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
                             uint16_t *zdebug_table, unsigned char *pout,
                             size_t sout) {
@@ -2084,153 +2090,17 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
 
         memset(&codebits[0], 0, 19);
 
-        // There are always at least 4 elements in the
-        // table.
+        // Only the first NCLEN code lengths are there, at least 4.
 
-        if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
-          return 0;
+        for (unsigned int i = 0; i < nclen; ++i) {
+          // One fetch gives at least 15 bits, enough for five of them.
+          if (i % 5 == 0 && !elf_fetch_bits(&pin, pinend, &val, &bits)) {
+            return 0;
+          }
+          codebits[elf_zlib_codelen_order[i]] = val & 7;
+          val >>= 3;
+          bits -= 3;
         }
-
-        codebits[16] = val & 7;
-        codebits[17] = (val >> 3) & 7;
-        codebits[18] = (val >> 6) & 7;
-        codebits[0] = (val >> 9) & 7;
-        val >>= 12;
-        bits -= 12;
-
-        if (nclen == 4) {
-          goto codebitsdone;
-        }
-
-        codebits[8] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 5) {
-          goto codebitsdone;
-        }
-
-        if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
-          return 0;
-        }
-
-        codebits[7] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 6) {
-          goto codebitsdone;
-        }
-
-        codebits[9] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 7) {
-          goto codebitsdone;
-        }
-
-        codebits[6] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 8) {
-          goto codebitsdone;
-        }
-
-        codebits[10] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 9) {
-          goto codebitsdone;
-        }
-
-        codebits[5] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 10) {
-          goto codebitsdone;
-        }
-
-        if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
-          return 0;
-        }
-
-        codebits[11] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 11) {
-          goto codebitsdone;
-        }
-
-        codebits[4] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 12) {
-          goto codebitsdone;
-        }
-
-        codebits[12] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 13) {
-          goto codebitsdone;
-        }
-
-        codebits[3] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 14) {
-          goto codebitsdone;
-        }
-
-        codebits[13] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 15) {
-          goto codebitsdone;
-        }
-
-        if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
-          return 0;
-        }
-
-        codebits[2] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 16) {
-          goto codebitsdone;
-        }
-
-        codebits[14] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 17) {
-          goto codebitsdone;
-        }
-
-        codebits[1] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-        if (nclen == 18) {
-          goto codebitsdone;
-        }
-
-        codebits[15] = val & 7;
-        val >>= 3;
-        bits -= 3;
-
-      codebitsdone:
 
         if (!elf_zlib_inflate_table(codebits, 19, zdebug_table, zdebug_table)) {
           return 0;

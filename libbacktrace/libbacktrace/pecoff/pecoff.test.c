@@ -195,11 +195,23 @@ static void test_damage(const char *path) {
 
 #  endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
 
+// The name of a DWARF section, cut off after the 8 bytes of a section header.
+static void test_similar_section_name(const char *path) {
+  struct object_file file = pe_debug_file(1);
+  const size_t name = 0x80 + 4 + 20 + 240;
+  struct lookup result;
+
+  memcpy(file.data + name, ".debug_i", 8);
+  result = object_file_pcinfo(&file, path, IMAGE_BASE + SECTION + 4);
+  check_frame("section with a similar name", &result, 0, 1, "", 0, "");
+}
+
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the reader of PE/COFF files on small executables, PE32
-  //   and PE32+, that the test writes: symbols, DWARF sections, and files in
-  //   another format. The variant "alloc" cuts the files off or changes them
-  //   at each byte, and makes each allocation fail in turn.
+  //   and PE32+, that the test writes: symbols, DWARF sections, a section
+  //   with a similar name, and files in another format. The variant "alloc"
+  //   cuts the files off or changes them at each byte, and makes each
+  //   allocation fail in turn.
   // Success criteria: an address inside a function gives its name and its
   //   start, image base and section included, or its file and line; a leading
   //   underscore is removed in PE32 only; a variable and an address behind
@@ -219,6 +231,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     test_files(path);
   }
   object_file_set_flags(0);
+  test_similar_section_name(path);
   file.size = 0;
   object_file_put_text(&file, "\177ELF", 256);
   result = object_file_syminfo(&file, path, start);

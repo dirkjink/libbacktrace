@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { BLOCKS = 200, BLOCK_SIZE_MAX = 40000 };
+enum { BLOCKS = 200, BLOCK_SIZE_MAX = 40000, LARGE_SIZE = 1 << 20 };
 
 static size_t block_size(size_t i) { return ((i * 7919) % BLOCK_SIZE_MAX) + 1; }
 
@@ -44,6 +44,22 @@ static void test_blocks(struct backtrace_state *test_state) {
     }
   }
   check_that("blocks are aligned and do not overlap", passed);
+}
+
+// A block of whole pages that is large enough to go back to the system.
+static void test_large_block(struct backtrace_state *test_state) {
+  for (int round = 0; round < 2; ++round) {
+    unsigned char *block =
+        backtrace_alloc(test_state, LARGE_SIZE, error_callback_create, NULL);
+
+    if (block == NULL) {
+      check_that("allocate a large block", 0);
+      return;
+    }
+    memset(block, 1, LARGE_SIZE);
+    check_that("a large block can be written", block[LARGE_SIZE - 1] == 1);
+    backtrace_free(test_state, block, LARGE_SIZE, error_callback_create, NULL);
+  }
 }
 
 static void test_vector(struct backtrace_state *test_state) {
@@ -102,7 +118,7 @@ static void test_no_memory(struct backtrace_state *test_state) {
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   // What is tested: the allocator of the library, with and without support
-  //   for threads: blocks from one byte to several pages, one that the system
+  //   for threads: blocks from one byte to 1 MiB, one that the system
   //   cannot give, and vectors that grow, are finished and are released.
   // Success criteria: the blocks are aligned and keep what is written to
   //   them, also when memory is used a second time; a failure is reported once
@@ -118,6 +134,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
     }
     test_no_memory(test_state);
     test_blocks(test_state);
+    test_large_block(test_state);
     test_vector(test_state);
   }
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;

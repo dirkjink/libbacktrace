@@ -503,6 +503,54 @@ static void test_damaged_debug_file(const char *path) {
   object_file_remove(debug_path);
 }
 
+#ifdef HAVE_READLINK
+
+// PATH is a link to a link to PROGRAM, by a relative and by a long absolute
+// name. DEBUG is only next to the program itself, in a directory of its own.
+static void test_symbolic_links(const char *path,
+                                const struct object_file *program,
+                                const struct object_file *debug) {
+  struct lookup result;
+  char current[2048];
+  char directory[4200];
+  char dots[(2 * 100) + 1];
+  char target[8800];
+  char debug_path[8800];
+  char middle[4200];
+
+  if (getcwd(current, sizeof current) == NULL) {
+    perror("getcwd");
+    exit(EXIT_FAILURE);
+  }
+  // Longer than the first buffer for the content of a link.
+  for (size_t i = 0; i < sizeof dots - 1; ++i) {
+    dots[i] = i % 2 == 0 ? '.' : '/';
+  }
+  dots[sizeof dots - 1] = '\0';
+  (void)snprintf(directory, sizeof directory, "%s.links", path);
+  (void)snprintf(target, sizeof target, "%s/%s%s/program", current, dots,
+                 directory);
+  (void)snprintf(debug_path, sizeof debug_path, "%s/%s.debug", directory,
+                 base_name(path));
+  (void)snprintf(middle, sizeof middle, "%s.middle", path);
+  make_directory(directory);
+  object_file_write(program, target);
+  object_file_write(debug, debug_path);
+  object_file_remove(middle);
+  object_file_remove(path);
+  check_that("create the links", symlink(target, middle) == 0 &&
+                                     symlink(base_name(middle), path) == 0);
+  result = path_pcinfo(path, TEXT + 4);
+  check_plain_line("program through symbolic links", &result);
+  object_file_remove(path);
+  object_file_remove(middle);
+  object_file_remove(target);
+  object_file_remove(debug_path);
+  (void)rmdir(directory);
+}
+
+#endif  // defined(HAVE_READLINK)
+
 // PATH<suffix>, and its last component in a .gnu_debuglink section.
 static void test_debuglink(const char *path) {
   const struct object_file debug = debug_file();
@@ -521,30 +569,9 @@ static void test_debuglink(const char *path) {
   result = object_file_pcinfo(&program, path, TEXT + 4);
   check_plain_line("debug file next to the program", &result);
 #ifdef HAVE_READLINK
-  // The program is a link to a link to the file, by a relative and by an
-  // absolute name.
-  {
-    char directory_name[2048];
-    char target[4200];
-    char middle[4200];
-
-    if (getcwd(directory_name, sizeof directory_name) == NULL) {
-      perror("getcwd");
-      exit(EXIT_FAILURE);
-    }
-    (void)snprintf(target, sizeof target, "%s/%s.target", directory_name, path);
-    (void)snprintf(middle, sizeof middle, "%s.middle", path);
-    object_file_write(&program, target);
-    object_file_remove(middle);
-    object_file_remove(path);
-    check_that("create the links", symlink(target, middle) == 0 &&
-                                       symlink(base_name(middle), path) == 0);
-    result = path_pcinfo(path, TEXT + 4);
-    check_plain_line("program through symbolic links", &result);
-    object_file_remove(path);
-    object_file_remove(middle);
-    object_file_remove(target);
-  }
+  object_file_remove(debug_path);
+  test_symbolic_links(path, &program, &debug);
+  object_file_write(&debug, debug_path);
 #endif
   object_file_set(&link, link.size - 4, crc32_of(&debug) ^ 1, 4);
   program = link_file(".gnu_debuglink", PROGBITS, &link);

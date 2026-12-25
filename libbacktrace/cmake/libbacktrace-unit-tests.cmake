@@ -75,6 +75,8 @@ foreach(variant IN ITEMS "" alloc)
   libbacktrace_add_unit_test(libbacktrace/mmap.test.c ${library}
     SOURCES ${libbacktrace_object_file_sources})
   libbacktrace_add_unit_test(libbacktrace/sort.test.c ${library})
+  libbacktrace_add_unit_test(libbacktrace/view.test.c ${library}
+    SOURCES ${libbacktrace_object_file_sources})
   # Without a file format, the library does not open the file.
   if(NOT libbacktrace_platform STREQUAL "unknown")
     libbacktrace_add_unit_test(libbacktrace/state.test.c ${library}
@@ -82,6 +84,7 @@ foreach(variant IN ITEMS "" alloc)
   endif()
 endforeach()
 libbacktrace_add_unit_test(libbacktrace/read.test.c SOURCES ${libbacktrace_object_file_sources})
+libbacktrace_add_unit_test(libbacktrace/executable.test.c SOURCES ${libbacktrace_object_file_sources})
 libbacktrace_add_unit_test(libbacktrace/error_callback.test.c)
 libbacktrace_add_unit_test(libbacktrace/error_callback.test.c VARIANT nounwind
   LIBRARY libbacktrace_nounwind)
@@ -352,6 +355,10 @@ endforeach()
 libbacktrace_add_unit_test(libbacktrace/moredata.test.c OPTIONS -O)
 libbacktrace_add_unit_test(libbacktrace/print.test.c SOURCES ${libbacktrace_object_file_sources})
 libbacktrace_add_unit_test(libbacktrace/skip.test.c SOURCES ${libbacktrace_object_file_sources})
+libbacktrace_add_unit_test(libbacktrace/skip.test.c VARIANT alloc
+  LIBRARY libbacktrace_instrumented_alloc
+  DEFINITIONS LIBBACKTRACE_TEST_FAILING_ALLOC
+  SOURCES ${libbacktrace_object_file_sources})
 libbacktrace_add_unit_test(libbacktrace/symtab.test.c OPTIONS -O)
 
 libbacktrace_add_unit_test(libbacktrace/alloc.test.c LIBRARY libbacktrace_instrumented_alloc NO_TEST)

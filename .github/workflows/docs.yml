@@ -89,8 +89,9 @@ jobs:
         if: always() && env.VCPKG_ROOT != ''
         uses: ./.github/actions/save-vcpkg
 
-      # The packages' code only: the tests, the fuzz targets and the headers
-      # generated into the build directory are not what the coverage is about.
+      # The packages' code only: the tests, their helpers in testing/, the fuzz
+      # targets and the headers generated into the build directory are not what
+      # the coverage is about.
       # One filter per package's source directory <path>/<name>/, from the
       # layout discovery, nested workspaces included.
       - name: Coverage report
@@ -101,6 +102,7 @@ jobs:
           test "${#filters[@]}" -gt 0
           gcovr --root . "${filters[@]}" \
             --exclude '.*\.test\.(c|cpp)$' --exclude '.*\.fuzz\.(c|cpp)$' \
+            --exclude '.*/testing/.*' \
             --gcov-executable gcov-13 \
             --html-details build/docs/coverage/index.html --html-title "libbacktrace – Coverage" \
             --json-summary build/docs/coverage-summary.json \

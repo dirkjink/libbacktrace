@@ -43,8 +43,11 @@ int backtrace_get_view(struct backtrace_state *state, int descriptor,
 
   got = 0;
   while (got < size) {
-    r = read(descriptor, view->base, size - got);
+    r = read(descriptor, (char *)view->base + got, size - got);
     if (r < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
       error_callback(data, "read", errno);
       backtrace_free(state, view->base, size, error_callback, data);
       return 0;

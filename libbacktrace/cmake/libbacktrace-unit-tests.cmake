@@ -48,6 +48,7 @@ foreach(variant IN ITEMS "" alloc)
       SOURCES ${libbacktrace_object_file_sources})
   endif()
 endforeach()
+libbacktrace_add_unit_test(libbacktrace/read.test.c SOURCES ${libbacktrace_object_file_sources})
 libbacktrace_add_unit_test(libbacktrace/error_callback.test.c)
 libbacktrace_add_unit_test(libbacktrace/error_callback.test.c VARIANT nounwind
   LIBRARY libbacktrace_nounwind)

@@ -38,4 +38,6 @@ foreach(test IN ITEMS basics)
       VERBATIM)
   endif()
   add_test(NAME libbacktrace-tests.${test} COMMAND libbacktrace-tests.${test})
+  # Longer than any of them needs.
+  set_tests_properties(libbacktrace-tests.${test} PROPERTIES TIMEOUT 300)
 endforeach()

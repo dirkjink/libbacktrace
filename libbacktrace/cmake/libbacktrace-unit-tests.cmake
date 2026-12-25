@@ -273,7 +273,7 @@ if(LIBBACKTRACE_OBJECT_TESTFILES_DIR)
     add_test(NAME ${name} COMMAND ${name}
       ${LIBBACKTRACE_OBJECT_TESTFILES_DIR} ${PROJECT_SOURCE_DIR}/tests/data/object-testfiles
       ${libbacktrace_testfiles_${format}})
-    set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment})
+    set_tests_properties(${name} PROPERTIES ${libbacktrace_test_properties})
   endforeach()
 endif()
 
@@ -315,7 +315,7 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_NAME STREQUAL "Linux
     # Rationale: in the source of libbacktrace.foreign_program.test.${format}
     add_test(NAME ${test} COMMAND libbacktrace.foreign_program.test.${format} ${source} ${output}/programs
       ${PROJECT_SOURCE_DIR}/tests/data/foreign-program/${name}.txt)
-    set_tests_properties(${test} PROPERTIES ${libbacktrace_test_environment})
+    set_tests_properties(${test} PROPERTIES ${libbacktrace_test_properties})
   endfunction()
 
   if(LIBBACKTRACE_CLANG AND LIBBACKTRACE_LD64_LLD AND LIBBACKTRACE_LLVM_NM AND LIBBACKTRACE_LLVM_STRIP
@@ -402,6 +402,10 @@ add_test(NAME libbacktrace.private.platform_config.unsupported-compiler
     "-DEXPECTED=unsupported compiler"
     ${libbacktrace_compile_check_script})
 
+set_tests_properties(libbacktrace.private.platform_config.unknown-flag
+  libbacktrace.private.platform_config.not-included libbacktrace.private.platform_config.unsupported-compiler
+  PROPERTIES ${libbacktrace_test_properties})
+
 # --- The program's own debug information ------------------------------------------------
 # Only where the platform directory reads the format of the target: with
 # another one, the library cannot read the test program.
@@ -447,7 +451,7 @@ if(LIBBACKTRACE_SH)
   #   of memory must not turn into a crash or an endless loop.
   add_test(NAME libbacktrace.alloc.test COMMAND ${LIBBACKTRACE_SH}
     ${PROJECT_SOURCE_DIR}/tools/run_alloc_test.sh $<TARGET_FILE:libbacktrace.alloc.test>)
-  set_tests_properties(libbacktrace.alloc.test PROPERTIES ${libbacktrace_test_environment})
+  set_tests_properties(libbacktrace.alloc.test PROPERTIES ${libbacktrace_test_properties})
 endif()
 
 check_c_compiler_flag(-gdwarf-5 LIBBACKTRACE_HAVE_DWARF5)

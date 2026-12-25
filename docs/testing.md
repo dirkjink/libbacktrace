@@ -431,4 +431,4 @@ does not fail the build, but then macOS was not tested.
 | `foreign_program` fails after a compiler update | compare with `llvm-symbolizer -i -f -e <program> <address>`. If it says the same as the library, the compiler writes something else |
 | `foreign_program` reports `expected:` and `found:` | the program was changed without its expected files, or the library finds something else |
 | `object_testfiles` fails | the clone has another commit, or the reader changed |
-| a test hangs | an endless loop in a damaged file; `ctest --timeout 60` stops it |
+| a test hangs | an endless loop in a damaged file. CTest stops it after 300 seconds; for less, set `TIMEOUT` in `libbacktrace-test-functions.cmake` |

@@ -236,6 +236,18 @@ if(LIBBACKTRACE_SH AND LIBBACKTRACE_OBJCOPY AND NOT libbacktrace_platform STREQU
   endforeach()
 endif()
 
+# --- Loaded modules of Windows --------------------------------------------------------------
+if(WIN32 AND libbacktrace_platform STREQUAL "pecoff")
+  add_library(libbacktrace_loaded_module MODULE libbacktrace/testing/loaded_module.c)
+  target_compile_options(libbacktrace_loaded_module PRIVATE -g)
+  # The program has symbols, but no line numbers.
+  libbacktrace_add_unit_test(libbacktrace/pecoff/pecoff_dll.test.c
+    SOURCES ${libbacktrace_object_file_sources}
+    DEFINITIONS LIBBACKTRACE_TEST_DLL="$<TARGET_FILE:libbacktrace_loaded_module>"
+    LINK_OPTIONS LINKER:--strip-debug)
+  add_dependencies(libbacktrace.pecoff.pecoff_dll.test libbacktrace_loaded_module)
+endif()
+
 if(NOT libbacktrace_platform STREQUAL "elf")
   return()
 endif()

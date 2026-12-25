@@ -1016,6 +1016,7 @@ static int elf_open_debugfile_by_debuglink(
         clen = (size_t)(slash - filename) + strlen(new_buf) + 1;
         c = backtrace_alloc(state, clen, error_callback, data);
         if (c == NULL) {
+          backtrace_free(state, new_buf, new_len, error_callback, data);
           goto done;
         }
 
@@ -4802,6 +4803,7 @@ static int elf_uncompress_zdebug(struct backtrace_state *state,
 
   if (!elf_zlib_inflate_and_verify(compressed + 12, compressed_size - 12,
                                    zdebug_table, po, sz)) {
+    backtrace_free(state, po, sz, error_callback, data);
     return 1;
   }
 
@@ -6593,6 +6595,12 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     if (debugaltlink_view_valid) {
       elf_release_view(state, &debugaltlink_view, error_callback, data);
     }
+    if (gnu_debugdata_view_valid) {
+      elf_release_view(state, &gnu_debugdata_view, error_callback, data);
+    }
+    if (opd_view_valid) {
+      elf_release_view(state, &opd->view, error_callback, data);
+    }
     if (descriptor >= 0) {
       backtrace_close(descriptor, error_callback, data);
     }
@@ -6642,6 +6650,11 @@ static int elf_add(struct backtrace_state *state, const char *filename,
                     &mini_found_dwarf, NULL, 0, 0, NULL, 0);
       *found_sym |= mini_found_sym;
       *found_dwarf |= mini_found_dwarf;
+      if (!mini_found_sym && !mini_found_dwarf) {
+        // Nothing refers to the data.
+        backtrace_free(state, gnu_debugdata_uncompressed,
+                       gnu_debugdata_uncompressed_size, error_callback, data);
+      }
     }
   }
 

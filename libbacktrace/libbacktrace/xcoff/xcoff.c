@@ -1370,7 +1370,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
                              1,     // big endian
                              NULL,  // altlink
                              error_callback, data, &dwarf_fileline_fn,
-                             NULL /* returned fileline_entry */)) {
+                             NULL)) {  // returned fileline_entry
       goto fail;
     }
     // The state refers to the view now.

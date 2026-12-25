@@ -894,7 +894,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
           0,     // is_bigendian: PE/COFF targets are little-endian
           NULL,  // altlink
           error_callback, data, fileline_fn,
-          NULL /* returned fileline_entry */)) {
+          NULL)) {  // returned fileline_entry
     goto fail;
   }
 

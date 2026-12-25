@@ -332,7 +332,8 @@ extern int backtrace_dwarf_fileline(struct backtrace_state *state, uintptr_t pc,
 
 // Return the name in the symbol table for PC, without a file and a line, for
 // a program without debug info.  NOSYMS is the syminfo function of the reader
-// for a state without symbols; in this case report the error MESSAGE.
+// for a state without symbols; in this case report the error MESSAGE.  If
+// STATE has DWARF after all, use that.
 
 extern int backtrace_symbol_fileline(struct backtrace_state *state,
                                      uintptr_t pc, syminfo nosyms,

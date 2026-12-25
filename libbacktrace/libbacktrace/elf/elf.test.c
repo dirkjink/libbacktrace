@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
 #include <libbacktrace/private/platform_config.h>
 #include <libbacktrace/testing/dwarf_unit.h>
 #include <libbacktrace/testing/object_file.h>
@@ -268,6 +269,46 @@ static void test_lines(const char *path) {
   check_inlined_line("inlined line", &result);
   result = object_file_syminfo(&file, path, TEXT);
   check_error("no symbol table", &result, "no symbol table in ELF");
+}
+
+// Let the reader add FILE to THREAD_STATE and return its lookup function.
+static fileline initialize(struct backtrace_state *thread_state,
+                           const struct object_file *file, const char *path,
+                           struct lookup *result) {
+  fileline fileline_fn = NULL;
+  int descriptor;
+
+  object_file_write(file, path);
+  descriptor = backtrace_open(path, lookup_on_error, result, NULL);
+  check_that("initialize a state",
+             descriptor >= 0 &&
+                 backtrace_initialize(thread_state, path, descriptor,
+                                      lookup_on_error, result, &fileline_fn));
+  object_file_remove(path);
+  return fileline_fn;
+}
+
+// Two threads initialize a state at once. The one that found no line numbers
+// is the last to store its function.
+static void test_late_thread(const char *path) {
+  const struct object_file symbols = symbols_file();
+  const struct object_file debug = debug_file();
+  struct backtrace_state *thread_state;
+  struct lookup result;
+  fileline late;
+
+  memset(&result, 0, sizeof result);
+  thread_state = backtrace_create_state(path, 0, lookup_on_error, &result);
+  if (thread_state == NULL) {
+    check_that("create a state", 0);
+    return;
+  }
+  late = initialize(thread_state, &symbols, path, &result);
+  thread_state->fileline_fn = initialize(thread_state, &debug, path, &result);
+  thread_state->fileline_fn = late;
+  (void)backtrace_pcinfo(thread_state, TEXT + 4, lookup_on_frame,
+                         lookup_on_error, &result);
+  check_plain_line("line numbers that another thread found", &result);
 }
 
 #ifdef HAVE_DL_ITERATE_PHDR
@@ -778,6 +819,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 #endif
   }
   object_file_set_flags(0);
+  test_late_thread(path);
   test_errors(path);
   test_extended_numbers(path);
   test_function_descriptors(path);

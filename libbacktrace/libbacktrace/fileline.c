@@ -447,12 +447,21 @@ int backtrace_symbol_fileline(struct backtrace_state *state, uintptr_t pc,
                               backtrace_error_callback error_callback,
                               void *data) {
   struct symbol_fileline_data sdata;
+  void *fileline_data;
   syminfo syminfo_fn;
 
   if (!state->threaded) {
+    fileline_data = state->fileline_data;
     syminfo_fn = state->syminfo_fn;
   } else {
+    fileline_data = backtrace_atomic_load_pointer(&state->fileline_data);
     syminfo_fn = backtrace_atomic_load_pointer(&state->syminfo_fn);
+  }
+
+  // If two threads initialize at once, the one that found no debug info may
+  // have been the last to store its function.
+  if (fileline_data != NULL) {
+    return backtrace_dwarf_fileline(state, pc, callback, error_callback, data);
   }
 
   if (syminfo_fn == NULL || syminfo_fn == nosyms) {

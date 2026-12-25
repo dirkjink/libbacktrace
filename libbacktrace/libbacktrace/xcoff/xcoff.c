@@ -376,11 +376,27 @@ static void xcoff_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
   error_callback(data, "no symbol table in XCOFF executable", -1);
 }
 
+static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
+                          backtrace_full_callback callback,
+                          backtrace_error_callback error_callback, void *data);
+
 // A callback function used when we can't find any debug info.
 
 static int xcoff_nodebug(struct backtrace_state *state, uintptr_t pc,
                          backtrace_full_callback callback,
                          backtrace_error_callback error_callback, void *data) {
+  void *lines;
+
+  // Another thread may have found line numbers, see backtrace_symbol_fileline.
+  if (!state->threaded) {
+    lines = state->xcoff_fileline_data;
+  } else {
+    lines = backtrace_atomic_load_pointer(&state->xcoff_fileline_data);
+  }
+  if (lines != NULL) {
+    return xcoff_fileline(state, pc, callback, error_callback, data);
+  }
+
   return backtrace_symbol_fileline(state, pc, xcoff_nosyms,
                                    "no debug info in XCOFF executable",
                                    callback, error_callback, data);
@@ -1315,10 +1331,9 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     // The state refers to the view now.
     dwarf_view_valid = 0;
     has_dwarf = 1;
-    // xcoff_fileline asks the DWARF reader too.
-    if (*fileline_fn != xcoff_fileline) {
-      *fileline_fn = dwarf_fileline_fn;
-    }
+    // It asks the DWARF reader too, so that one function does for all modules
+    // and all threads.
+    *fileline_fn = xcoff_fileline;
   }
 
   // Read the XCOFF line number entries if DWARF sections not found.

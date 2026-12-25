@@ -1351,10 +1351,9 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   }
   syms_view_valid = 0;
 
-  // We've read all we need from the executable.
-  if (!backtrace_close(descriptor, error_callback, data)) {
-    goto fail;
-  }
+  // We've read all we need from the executable.  An error is reported, but
+  // it doesn't concern the data, and the descriptor is closed anyway.
+  backtrace_close(descriptor, error_callback, data);
 
   return 1;
 

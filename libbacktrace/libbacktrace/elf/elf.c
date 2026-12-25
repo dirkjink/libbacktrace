@@ -6697,9 +6697,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   }
   if (min_offset == 0 || max_offset == 0) {
     if (descriptor >= 0) {
-      if (!backtrace_close(descriptor, error_callback, data)) {
-        goto fail;
-      }
+      backtrace_close(descriptor, error_callback, data);
     }
     return 1;
   }
@@ -6745,11 +6743,10 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     }
   }
 
-  // We've read all we need from the executable.
+  // We've read all we need from the executable.  An error is reported, but
+  // it doesn't concern the data, and the descriptor is closed anyway.
   if (descriptor >= 0) {
-    if (!backtrace_close(descriptor, error_callback, data)) {
-      goto fail;
-    }
+    backtrace_close(descriptor, error_callback, data);
     descriptor = -1;
   }
 

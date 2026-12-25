@@ -1098,9 +1098,9 @@ static int macho_add(struct backtrace_state *state, const char *filename,
     cmdoffset += load_command.cmdsize;
   }
 
-  if (!backtrace_close(descriptor, error_callback, data)) {
-    goto fail;
-  }
+  // We've read all we need from the executable.  An error is reported, but
+  // it doesn't concern the data, and the descriptor is closed anyway.
+  backtrace_close(descriptor, error_callback, data);
   descriptor = -1;
 
   backtrace_release_view(state, &cmds_view, error_callback, data);

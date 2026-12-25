@@ -856,9 +856,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     }
   }
   if (min_offset == 0 || max_offset == 0) {
-    if (!backtrace_close(descriptor, error_callback, data)) {
-      goto fail;
-    }
+    backtrace_close(descriptor, error_callback, data);
     *fileline_fn = coff_nodebug;
     return 1;
   }
@@ -870,10 +868,9 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   }
   debug_view_valid = 1;
 
-  // We've read all we need from the executable.
-  if (!backtrace_close(descriptor, error_callback, data)) {
-    goto fail;
-  }
+  // We've read all we need from the executable.  An error is reported, but
+  // it doesn't concern the data, and the descriptor is closed anyway.
+  backtrace_close(descriptor, error_callback, data);
   descriptor = -1;
 
   for (i = 0; i < (int)DEBUG_MAX; ++i) {

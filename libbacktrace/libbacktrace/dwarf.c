@@ -729,6 +729,26 @@ struct dwarf_data {
 // How many references to other entries are followed to find one name.
 #define DWARF_MAX_REFERENCES 64
 
+// Return a buffer for reading LEFT bytes at BUF, inside the section NAME that
+// begins at START.
+
+static struct dwarf_buf make_dwarf_buf(const char *name,
+                                       const unsigned char *start,
+                                       const unsigned char *buf, size_t left,
+                                       int is_bigendian,
+                                       backtrace_error_callback error_callback,
+                                       void *data) {
+  const struct dwarf_buf ret = {.name = name,
+                                .start = start,
+                                .buf = buf,
+                                .left = left,
+                                .is_bigendian = is_bigendian,
+                                .error_callback = error_callback,
+                                .data = data,
+                                .reported_underflow = 0};
+  return ret;
+}
+
 // Report an error for a DWARF buffer.
 
 static void dwarf_buf_error(struct dwarf_buf *buf, const char *msg,
@@ -1353,14 +1373,11 @@ static int resolve_string(const struct dwarf_sections *dwarf_sections,
         return 0;
       }
 
-      offset_buf.name = ".debug_str_offsets";
-      offset_buf.start = dwarf_sections->data[DEBUG_STR_OFFSETS];
-      offset_buf.buf = dwarf_sections->data[DEBUG_STR_OFFSETS] + offset;
-      offset_buf.left = dwarf_sections->size[DEBUG_STR_OFFSETS] - offset;
-      offset_buf.is_bigendian = is_bigendian;
-      offset_buf.error_callback = error_callback;
-      offset_buf.data = data;
-      offset_buf.reported_underflow = 0;
+      offset_buf = make_dwarf_buf(
+          ".debug_str_offsets", dwarf_sections->data[DEBUG_STR_OFFSETS],
+          dwarf_sections->data[DEBUG_STR_OFFSETS] + offset,
+          dwarf_sections->size[DEBUG_STR_OFFSETS] - offset, is_bigendian,
+          error_callback, data);
 
       offset = read_offset(&offset_buf, is_dwarf64);
       if (offset >= dwarf_sections->size[DEBUG_STR]) {
@@ -1393,14 +1410,10 @@ static int resolve_addr_index(const struct dwarf_sections *dwarf_sections,
     return 0;
   }
 
-  addr_buf.name = ".debug_addr";
-  addr_buf.start = dwarf_sections->data[DEBUG_ADDR];
-  addr_buf.buf = dwarf_sections->data[DEBUG_ADDR] + offset;
-  addr_buf.left = dwarf_sections->size[DEBUG_ADDR] - offset;
-  addr_buf.is_bigendian = is_bigendian;
-  addr_buf.error_callback = error_callback;
-  addr_buf.data = data;
-  addr_buf.reported_underflow = 0;
+  addr_buf = make_dwarf_buf(".debug_addr", dwarf_sections->data[DEBUG_ADDR],
+                            dwarf_sections->data[DEBUG_ADDR] + offset,
+                            dwarf_sections->size[DEBUG_ADDR] - offset,
+                            is_bigendian, error_callback, data);
 
   *address = (uintptr_t)read_address(&addr_buf, addrsize);
   return 1;
@@ -1868,14 +1881,9 @@ static int read_abbrevs(struct backtrace_state *state, uint64_t abbrev_offset,
     return 0;
   }
 
-  abbrev_buf.name = ".debug_abbrev";
-  abbrev_buf.start = dwarf_abbrev;
-  abbrev_buf.buf = dwarf_abbrev + abbrev_offset;
-  abbrev_buf.left = dwarf_abbrev_size - abbrev_offset;
-  abbrev_buf.is_bigendian = is_bigendian;
-  abbrev_buf.error_callback = error_callback;
-  abbrev_buf.data = data;
-  abbrev_buf.reported_underflow = 0;
+  abbrev_buf = make_dwarf_buf(
+      ".debug_abbrev", dwarf_abbrev, dwarf_abbrev + abbrev_offset,
+      dwarf_abbrev_size - abbrev_offset, is_bigendian, error_callback, data);
 
   // Count the number of abbrevs in this list.
 
@@ -2262,14 +2270,11 @@ static int add_ranges_from_ranges(struct backtrace_state *state,
     return 0;
   }
 
-  ranges_buf.name = ".debug_ranges";
-  ranges_buf.start = dwarf_sections->data[DEBUG_RANGES];
-  ranges_buf.buf = dwarf_sections->data[DEBUG_RANGES] + pcrange->ranges;
-  ranges_buf.left = dwarf_sections->size[DEBUG_RANGES] - pcrange->ranges;
-  ranges_buf.is_bigendian = is_bigendian;
-  ranges_buf.error_callback = error_callback;
-  ranges_buf.data = data;
-  ranges_buf.reported_underflow = 0;
+  ranges_buf =
+      make_dwarf_buf(".debug_ranges", dwarf_sections->data[DEBUG_RANGES],
+                     dwarf_sections->data[DEBUG_RANGES] + pcrange->ranges,
+                     dwarf_sections->size[DEBUG_RANGES] - pcrange->ranges,
+                     is_bigendian, error_callback, data);
 
   while (1) {
     uint64_t low;
@@ -2333,14 +2338,11 @@ static int add_ranges_from_rnglists(
     return 0;
   }
 
-  rnglists_buf.name = ".debug_rnglists";
-  rnglists_buf.start = dwarf_sections->data[DEBUG_RNGLISTS];
-  rnglists_buf.buf = dwarf_sections->data[DEBUG_RNGLISTS] + offset;
-  rnglists_buf.left = dwarf_sections->size[DEBUG_RNGLISTS] - offset;
-  rnglists_buf.is_bigendian = is_bigendian;
-  rnglists_buf.error_callback = error_callback;
-  rnglists_buf.data = data;
-  rnglists_buf.reported_underflow = 0;
+  rnglists_buf =
+      make_dwarf_buf(".debug_rnglists", dwarf_sections->data[DEBUG_RNGLISTS],
+                     dwarf_sections->data[DEBUG_RNGLISTS] + offset,
+                     dwarf_sections->size[DEBUG_RNGLISTS] - offset,
+                     is_bigendian, error_callback, data);
 
   if (pcrange->ranges_is_index) {
     offset = read_offset(&rnglists_buf, u->is_dwarf64);
@@ -2712,14 +2714,10 @@ static int build_address_map(struct backtrace_state *state,
   // Read through the .debug_info section.  The .debug_aranges section would
   // be shorter, but gdb and addr2line don't use it either.
 
-  info.name = ".debug_info";
-  info.start = dwarf_sections->data[DEBUG_INFO];
-  info.buf = info.start;
-  info.left = dwarf_sections->size[DEBUG_INFO];
-  info.is_bigendian = is_bigendian;
-  info.error_callback = error_callback;
-  info.data = data;
-  info.reported_underflow = 0;
+  info = make_dwarf_buf(".debug_info", dwarf_sections->data[DEBUG_INFO],
+                        dwarf_sections->data[DEBUG_INFO],
+                        dwarf_sections->size[DEBUG_INFO], is_bigendian,
+                        error_callback, data);
 
   memset(&units, 0, sizeof units);
   units_count = 0;
@@ -2948,6 +2946,27 @@ static void free_line_header(struct backtrace_state *state,
       error_callback, data);
 }
 
+// Return DIR and NAME with a slash in between, in memory from backtrace_alloc,
+// or NULL on an allocation failure.  The separator is a slash on DOS-based file
+// systems too, also if the names use backslashes.
+
+static char *join_path(struct backtrace_state *state, const char *dir,
+                       const char *name,
+                       backtrace_error_callback error_callback, void *data) {
+  const size_t dir_len = strlen(dir);
+  const size_t name_len = strlen(name);
+  char *path = (char *)backtrace_alloc(state, dir_len + name_len + 2,
+                                       error_callback, data);
+
+  if (path == NULL) {
+    return NULL;
+  }
+  memcpy(path, dir, dir_len);
+  path[dir_len] = '/';
+  memcpy(path + dir_len + 1, name, name_len + 1);
+  return path;
+}
+
 // If NAME is relative, return it relative to the compilation directory
 // of U.  Return NULL on an allocation failure.  A relative compilation
 // directory, as from -ffile-prefix-map, is left alone.
@@ -2956,25 +2975,11 @@ static const char *add_comp_dir(struct backtrace_state *state, struct unit *u,
                                 const char *name,
                                 backtrace_error_callback error_callback,
                                 void *data) {
-  size_t dir_len;
-  size_t name_len;
-  char *s;
-
   if (name == NULL || IS_ABSOLUTE_PATH(name) || u->comp_dir == NULL ||
       !IS_ABSOLUTE_PATH(u->comp_dir)) {
     return name;
   }
-  dir_len = strlen(u->comp_dir);
-  name_len = strlen(name);
-  s = (char *)backtrace_alloc(state, dir_len + name_len + 2, error_callback,
-                              data);
-  if (s == NULL) {
-    return NULL;
-  }
-  memcpy(s, u->comp_dir, dir_len);
-  s[dir_len] = '/';
-  memcpy(s + dir_len + 1, name, name_len + 1);
-  return s;
+  return join_path(state, u->comp_dir, name, error_callback, data);
 }
 
 // Read the directories and file names for a line header for version
@@ -3066,9 +3071,6 @@ static int read_v2_paths(struct backtrace_state *state, struct unit *u,
       hdr->filenames[i] = filename;
     } else {
       const char *dir;
-      size_t dir_len;
-      size_t filename_len;
-      char *s;
 
       if (dir_index < hdr->dirs_count) {
         dir = hdr->dirs[dir_index];
@@ -3079,19 +3081,11 @@ static int read_v2_paths(struct backtrace_state *state, struct unit *u,
                         0);
         return 0;
       }
-      dir_len = strlen(dir);
-      filename_len = strlen(filename);
-      s = ((char *)backtrace_alloc(state, dir_len + filename_len + 2,
-                                   hdr_buf->error_callback, hdr_buf->data));
-      if (s == NULL) {
+      hdr->filenames[i] = join_path(state, dir, filename,
+                                    hdr_buf->error_callback, hdr_buf->data);
+      if (hdr->filenames[i] == NULL) {
         return 0;
       }
-      memcpy(s, dir, dir_len);
-      // The separator is a slash on DOS-based file systems too, also if the
-      // names use backslashes.
-      s[dir_len] = '/';
-      memcpy(s + dir_len + 1, filename, filename_len + 1);
-      hdr->filenames[i] = s;
     }
 
     // Ignore the modification time and size.
@@ -3164,27 +3158,12 @@ static int read_lnct(struct backtrace_state *state, struct dwarf_data *ddata,
   if (dir == NULL || IS_ABSOLUTE_PATH(path)) {
     *string =
         add_comp_dir(state, u, path, hdr_buf->error_callback, hdr_buf->data);
-    if (*string == NULL) {
-      return 0;
-    }
   } else {
-    size_t dir_len;
-    size_t path_len;
-    char *s;
-
-    dir_len = strlen(dir);
-    path_len = strlen(path);
-    s = (char *)backtrace_alloc(state, dir_len + path_len + 2,
-                                hdr_buf->error_callback, hdr_buf->data);
-    if (s == NULL) {
-      return 0;
-    }
-    memcpy(s, dir, dir_len);
-    // The separator is a slash on DOS-based file systems too, also if the
-    // names use backslashes.
-    s[dir_len] = '/';
-    memcpy(s + dir_len + 1, path, path_len + 1);
-    *string = s;
+    *string =
+        join_path(state, dir, path, hdr_buf->error_callback, hdr_buf->data);
+  }
+  if (*string == NULL) {
+    return 0;
   }
 
   return 1;
@@ -3383,9 +3362,6 @@ static int read_defined_file(struct backtrace_state *state,
 
   if (!IS_ABSOLUTE_PATH(filename)) {
     const char *dir;
-    size_t dir_len;
-    size_t filename_len;
-    char *p;
 
     if (dir_index >= hdr->dirs_count) {
       dwarf_buf_error(line_buf,
@@ -3397,19 +3373,11 @@ static int read_defined_file(struct backtrace_state *state,
     dir = hdr->dirs[dir_index];
     // Without a compilation directory, the name stays as it is.
     if (dir != NULL) {
-      dir_len = strlen(dir);
-      filename_len = strlen(filename);
-      p = ((char *)backtrace_alloc(state, dir_len + filename_len + 2,
-                                   line_buf->error_callback, line_buf->data));
-      if (p == NULL) {
+      filename = join_path(state, dir, filename, line_buf->error_callback,
+                           line_buf->data);
+      if (filename == NULL) {
         return 0;
       }
-      memcpy(p, dir, dir_len);
-      // The separator is a slash on DOS-based file systems too, also if the
-      // names use backslashes.
-      p[dir_len] = '/';
-      memcpy(p + dir_len + 1, filename, filename_len + 1);
-      filename = p;
     }
   }
 
@@ -3630,14 +3598,11 @@ static int read_line_info(struct backtrace_state *state,
     goto fail;
   }
 
-  line_buf.name = ".debug_line";
-  line_buf.start = ddata->dwarf_sections.data[DEBUG_LINE];
-  line_buf.buf = ddata->dwarf_sections.data[DEBUG_LINE] + u->lineoff;
-  line_buf.left = ddata->dwarf_sections.size[DEBUG_LINE] - (size_t)u->lineoff;
-  line_buf.is_bigendian = ddata->is_bigendian;
-  line_buf.error_callback = error_callback;
-  line_buf.data = data;
-  line_buf.reported_underflow = 0;
+  line_buf = make_dwarf_buf(
+      ".debug_line", ddata->dwarf_sections.data[DEBUG_LINE],
+      ddata->dwarf_sections.data[DEBUG_LINE] + u->lineoff,
+      ddata->dwarf_sections.size[DEBUG_LINE] - (size_t)u->lineoff,
+      ddata->is_bigendian, error_callback, data);
 
   len = read_initial_length(&line_buf, &is_dwarf64);
   if (!require(&line_buf, len)) {
@@ -3791,14 +3756,10 @@ static const char *read_referenced_name(struct dwarf_data *ddata,
 
   offset -= u->unit_data_offset;
 
-  unit_buf.name = ".debug_info";
-  unit_buf.start = ddata->dwarf_sections.data[DEBUG_INFO];
-  unit_buf.buf = u->unit_data + offset;
-  unit_buf.left = u->unit_data_len - offset;
-  unit_buf.is_bigendian = ddata->is_bigendian;
-  unit_buf.error_callback = error_callback;
-  unit_buf.data = data;
-  unit_buf.reported_underflow = 0;
+  unit_buf =
+      make_dwarf_buf(".debug_info", ddata->dwarf_sections.data[DEBUG_INFO],
+                     u->unit_data + offset, u->unit_data_len - offset,
+                     ddata->is_bigendian, error_callback, data);
 
   code = read_uleb128(&unit_buf);
   if (code == 0) {
@@ -4213,14 +4174,9 @@ static void read_function_info(
     pfvec = &lvec;
   }
 
-  unit_buf.name = ".debug_info";
-  unit_buf.start = ddata->dwarf_sections.data[DEBUG_INFO];
-  unit_buf.buf = u->unit_data;
-  unit_buf.left = u->unit_data_len;
-  unit_buf.is_bigendian = ddata->is_bigendian;
-  unit_buf.error_callback = error_callback;
-  unit_buf.data = data;
-  unit_buf.reported_underflow = 0;
+  unit_buf = make_dwarf_buf(
+      ".debug_info", ddata->dwarf_sections.data[DEBUG_INFO], u->unit_data,
+      u->unit_data_len, ddata->is_bigendian, error_callback, data);
 
   while (unit_buf.left > 0) {
     if (!read_function_entry(state, ddata, u, &unit_buf, lhdr, error_callback,
@@ -4533,25 +4489,12 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
       filename = u->filename;
       if (filename != NULL && !IS_ABSOLUTE_PATH(filename) &&
           u->comp_dir != NULL) {
-        size_t filename_len;
-        const char *dir;
-        size_t dir_len;
-        char *s;
-
-        filename_len = strlen(filename);
-        dir = u->comp_dir;
-        dir_len = strlen(dir);
-        s = (char *)backtrace_alloc(state, dir_len + filename_len + 2,
-                                    error_callback, data);
-        if (s == NULL) {
+        filename =
+            join_path(state, u->comp_dir, filename, error_callback, data);
+        if (filename == NULL) {
           *found = 0;
           return 0;
         }
-        memcpy(s, dir, dir_len);
-        // A slash on DOS-based file systems too.
-        s[dir_len] = '/';
-        memcpy(s + dir_len + 1, filename, filename_len + 1);
-        filename = s;
       }
       // If another thread does the same, we leak one of the two names.
       if (!state->threaded) {

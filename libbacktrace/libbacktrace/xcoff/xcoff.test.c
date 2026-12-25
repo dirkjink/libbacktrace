@@ -293,6 +293,24 @@ static void test_symbols(const char *path) {
   check_error("foreign file", &result, "not XCOFF");
 }
 
+// A function whose first line entry is not at its start.
+static void test_late_first_entry(const char *path) {
+  const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
+  const size_t second_entry =
+      (IS_64 ? 24 : 20) + (IS_64 ? 72 : 40) + (IS_64 ? 12 : 6);
+  struct object_file file = xcoff_lines_file(0, 10);
+  struct lookup result;
+
+  object_file_set(&file, second_entry, text + 0x14, IS_64 ? 8 : 4);
+  result = object_file_pcinfo(&file, path, text + 0x12);
+  check_frame("before the first line entry", &result, 0, 1, "main.c", 10,
+              "first");
+  file = xcoff_lines_file(0, 0);
+  object_file_set(&file, second_entry, text + 0x14, IS_64 ? 8 : 4);
+  result = object_file_pcinfo(&file, path, text + 0x12);
+  check_frame("no line is known", &result, 0, 1, "main.c", 0, "first");
+}
+
 // The largest negative number as first line of a function.
 static void test_damaged_first_line(const char *path) {
   const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
@@ -626,6 +644,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     test_symbols(path);
     test_lines(path);
     test_damaged_first_line(path);
+    test_late_first_entry(path);
   }
   object_file_set_flags(0);
   test_modules(path);

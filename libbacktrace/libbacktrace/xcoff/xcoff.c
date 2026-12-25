@@ -796,6 +796,13 @@ static int xcoff_lookup_pc(
     lineptr += LINESZ;
   }
 
+  // Before the first line entry of a function, its first line is the best
+  // answer.  If that is not known either, the result below is 0.
+  if (lnno == 0) {
+    match = fn->lnnoptr;
+    lnno = 1;
+  }
+
   // If part of a function other than the beginning comes from an
   // include file, the line numbers are absolute, rather than
   // relative to the beginning of the function.

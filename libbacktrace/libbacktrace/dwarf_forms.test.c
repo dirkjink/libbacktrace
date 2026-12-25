@@ -207,6 +207,19 @@ static void test_nested_units(void) {
               "/build/late_lines.c", 0, "");
 }
 
+static void test_type_unit(void) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options = plain_unit(5, START);
+  struct lookup result;
+
+  memset(&sections, 0, sizeof sections);
+  add_type_unit(&sections);
+  options.reference_form = FORM_REF_ADDR;
+  (void)add_unit(&sections, &options);
+  result = look_up(&sections, NULL, 0, INLINED);
+  check_inlined_line("reference behind a type unit", &result);
+}
+
 static int on_moredata_frame(void *data, uintptr_t pc, const char *filename,
                              int line, const char *function) {
   const struct backtrace_moredata *more = data;
@@ -390,6 +403,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   test_forms();
   test_alternate_file();
   test_nested_units();
+  test_type_unit();
   test_flags();
   test_damage();
 

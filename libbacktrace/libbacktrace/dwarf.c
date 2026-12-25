@@ -2662,7 +2662,6 @@ static int build_address_map(struct backtrace_state *state,
   size_t units_count;
   size_t i;
   struct unit **pu;
-  size_t unit_offset = 0;
   struct unit_addrs *pa;
   struct abbrevs_cache abbrevs_cache;
 
@@ -2777,9 +2776,8 @@ static int build_address_map(struct backtrace_state *state,
         break;
     }
 
-    u->low_offset = unit_offset;
-    unit_offset += len + (is_dwarf64 ? 12 : 4);
-    u->high_offset = unit_offset;
+    u->low_offset = (size_t)(unit_data_start - info.start);
+    u->high_offset = (size_t)(info.buf - info.start);
     u->unit_data = unit_buf.buf;
     u->unit_data_len = unit_buf.left;
     u->unit_data_offset = (size_t)(unit_buf.buf - unit_data_start);

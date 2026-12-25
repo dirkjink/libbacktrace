@@ -114,6 +114,9 @@ extern struct unit_options plain_unit(int version, uint64_t start);
 extern uint64_t add_unit(struct dwarf_unit_sections *sections,
                          const struct unit_options *options);
 
+// Append a type unit of version 5 without content; the reader skips it.
+extern void add_type_unit(struct dwarf_unit_sections *sections);
+
 // Set the byte order of all sections, before the first unit.
 extern void set_big_endian(struct dwarf_unit_sections *sections, int is_big);
 

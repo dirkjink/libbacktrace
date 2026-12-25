@@ -542,6 +542,19 @@ uint64_t add_unit(struct dwarf_unit_sections *sections,
   return inner;
 }
 
+void add_type_unit(struct dwarf_unit_sections *sections) {
+  struct object_file *info = &sections->data[DEBUG_INFO];
+
+  object_file_put(info, 21, 4);  // length
+  object_file_put(info, 5, 2);
+  object_file_put(info, 2, 1);  // DW_UT_type
+  object_file_put(info, sizeof(void *), 1);
+  object_file_put(info, 0, 4);   // abbreviations
+  object_file_put(info, 1, 8);   // signature
+  object_file_put(info, 24, 4);  // offset of the type
+  object_file_put(info, 0, 1);
+}
+
 struct unit_options plain_unit(int version, uint64_t start) {
   const struct unit_options options = {
       .version = version,

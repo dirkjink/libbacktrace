@@ -613,6 +613,9 @@ struct unit {
   int is_dwarf64;
   // Address size.
   int addrsize;
+  // The start of the unit (DW_AT_low_pc), which is the base address of the
+  // range lists of the unit and its functions.
+  uintptr_t low_pc;
   // Offset into line number information, if there is any.
   off_t lineoff;
   int have_lineoff;
@@ -2232,13 +2235,14 @@ static int add_low_high_range(
 static int add_ranges_from_ranges(
     struct backtrace_state *state, const struct dwarf_sections *dwarf_sections,
     struct libbacktrace_base_address base_address, int is_bigendian,
-    struct unit *u, uintptr_t base, const struct pcrange *pcrange,
+    struct unit *u, const struct pcrange *pcrange,
     int (*add_range)(struct backtrace_state *state, void *rdata,
                      uintptr_t lowpc, uintptr_t highpc,
                      backtrace_error_callback error_callback, void *data,
                      void *vec),
     void *rdata, backtrace_error_callback error_callback, void *data,
     void *vec) {
+  uintptr_t base = u->low_pc;
   struct dwarf_buf ranges_buf;
 
   if (pcrange->ranges >= dwarf_sections->size[DEBUG_RANGES]) {
@@ -2297,13 +2301,14 @@ static int add_ranges_from_ranges(
 static int add_ranges_from_rnglists(
     struct backtrace_state *state, const struct dwarf_sections *dwarf_sections,
     struct libbacktrace_base_address base_address, int is_bigendian,
-    struct unit *u, uintptr_t base, const struct pcrange *pcrange,
+    struct unit *u, const struct pcrange *pcrange,
     int (*add_range)(struct backtrace_state *state, void *rdata,
                      uintptr_t lowpc, uintptr_t highpc,
                      backtrace_error_callback error_callback, void *data,
                      void *vec),
     void *rdata, backtrace_error_callback error_callback, void *data,
     void *vec) {
+  uintptr_t base = u->low_pc;
   uint64_t offset;
   struct dwarf_buf rnglists_buf;
 
@@ -2468,7 +2473,7 @@ static int add_ranges_from_rnglists(
 static int add_ranges(struct backtrace_state *state,
                       const struct dwarf_sections *dwarf_sections,
                       struct libbacktrace_base_address base_address,
-                      int is_bigendian, struct unit *u, uintptr_t base,
+                      int is_bigendian, struct unit *u,
                       const struct pcrange *pcrange,
                       int (*add_range)(struct backtrace_state *state,
                                        void *rdata, uintptr_t lowpc,
@@ -2490,12 +2495,12 @@ static int add_ranges(struct backtrace_state *state,
 
   if (u->version < 5) {
     return add_ranges_from_ranges(state, dwarf_sections, base_address,
-                                  is_bigendian, u, base, pcrange, add_range,
-                                  rdata, error_callback, data, vec);
+                                  is_bigendian, u, pcrange, add_range, rdata,
+                                  error_callback, data, vec);
   }
   return add_ranges_from_rnglists(state, dwarf_sections, base_address,
-                                  is_bigendian, u, base, pcrange, add_range,
-                                  rdata, error_callback, data, vec);
+                                  is_bigendian, u, pcrange, add_range, rdata,
+                                  error_callback, data, vec);
 }
 
 // Find the address range covered by a compilation unit, reading from
@@ -2633,12 +2638,25 @@ static int find_address_ranges(struct backtrace_state *state,
       }
     }
 
+    // Resolve the address after we're sure that we have seen DW_AT_addr_base.
+    if ((abbrev->tag == DW_TAG_compile_unit ||
+         abbrev->tag == DW_TAG_skeleton_unit) &&
+        pcrange.have_lowpc) {
+      u->low_pc = pcrange.lowpc;
+      if (pcrange.lowpc_is_addr_index &&
+          !resolve_addr_index(dwarf_sections, u->addr_base, u->addrsize,
+                              is_bigendian, pcrange.lowpc, error_callback, data,
+                              &u->low_pc)) {
+        return 0;
+      }
+    }
+
     if (abbrev->tag == DW_TAG_compile_unit ||
         abbrev->tag == DW_TAG_subprogram ||
         abbrev->tag == DW_TAG_skeleton_unit) {
       if (!add_ranges(state, dwarf_sections, base_address, is_bigendian, u,
-                      pcrange.lowpc, &pcrange, add_unit_addr, (void *)u,
-                      error_callback, data, (void *)addrs)) {
+                      &pcrange, add_unit_addr, (void *)u, error_callback, data,
+                      (void *)addrs)) {
         return 0;
       }
 
@@ -2805,6 +2823,7 @@ static int build_address_map(struct backtrace_state *state,
     u->filename = NULL;
     u->comp_dir = NULL;
     u->abs_filename = NULL;
+    u->low_pc = 0;
     u->lineoff = 0;
     u->have_lineoff = 0;
     u->str_offsets_base = 0;
@@ -3902,7 +3921,7 @@ static int add_function_range(struct backtrace_state *state, void *rdata,
 
 static int read_function_entry(struct backtrace_state *state,
                                struct dwarf_data *ddata, struct unit *u,
-                               uintptr_t base, struct dwarf_buf *unit_buf,
+                               struct dwarf_buf *unit_buf,
                                const struct line_header *lhdr,
                                backtrace_error_callback error_callback,
                                void *data, struct function_vector *vec_function,
@@ -3963,22 +3982,6 @@ static int read_function_entry(struct backtrace_state *state,
                           unit_buf, u->is_dwarf64, u->version, u->addrsize,
                           &ddata->dwarf_sections, ddata->altlink, &val)) {
         return 0;
-      }
-
-      // The compile unit sets the base address for any address
-      // ranges in the function entries.
-      if ((abbrev->tag == DW_TAG_compile_unit ||
-           abbrev->tag == DW_TAG_skeleton_unit) &&
-          abbrev->attrs[i].name == DW_AT_low_pc) {
-        if (val.encoding == ATTR_VAL_ADDRESS) {
-          base = (uintptr_t)val.u.uint;
-        } else if (val.encoding == ATTR_VAL_ADDRESS_INDEX) {
-          if (!resolve_addr_index(&ddata->dwarf_sections, u->addr_base,
-                                  u->addrsize, ddata->is_bigendian, val.u.uint,
-                                  error_callback, data, &base)) {
-            return 0;
-          }
-        }
       }
 
       if (is_function) {
@@ -4091,9 +4094,8 @@ static int read_function_entry(struct backtrace_state *state,
     if (is_function) {
       if (pcrange.have_ranges || (pcrange.have_lowpc && pcrange.have_highpc)) {
         if (!add_ranges(state, &ddata->dwarf_sections, ddata->base_address,
-                        ddata->is_bigendian, u, base, &pcrange,
-                        add_function_range, (void *)function, error_callback,
-                        data, (void *)vec)) {
+                        ddata->is_bigendian, u, &pcrange, add_function_range,
+                        (void *)function, error_callback, data, (void *)vec)) {
           return 0;
         }
       } else {
@@ -4104,7 +4106,7 @@ static int read_function_entry(struct backtrace_state *state,
 
     if (abbrev->has_children) {
       if (!is_function) {
-        if (!read_function_entry(state, ddata, u, base, unit_buf, lhdr,
+        if (!read_function_entry(state, ddata, u, unit_buf, lhdr,
                                  error_callback, data, vec_function,
                                  vec_inlined, depth + 1)) {
           return 0;
@@ -4117,7 +4119,7 @@ static int read_function_entry(struct backtrace_state *state,
 
         memset(&fvec, 0, sizeof fvec);
 
-        if (!read_function_entry(state, ddata, u, base, unit_buf, lhdr,
+        if (!read_function_entry(state, ddata, u, unit_buf, lhdr,
                                  error_callback, data, vec_function, &fvec,
                                  depth + 1)) {
           return 0;
@@ -4192,8 +4194,8 @@ static void read_function_info(
   unit_buf.reported_underflow = 0;
 
   while (unit_buf.left > 0) {
-    if (!read_function_entry(state, ddata, u, 0, &unit_buf, lhdr,
-                             error_callback, data, pfvec, pfvec, 0)) {
+    if (!read_function_entry(state, ddata, u, &unit_buf, lhdr, error_callback,
+                             data, pfvec, pfvec, 0)) {
       goto fail;
     }
   }

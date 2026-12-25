@@ -233,8 +233,10 @@ static void put_ranges_v4(struct builder *b, uint64_t low, uint64_t size) {
   const size_t width = b->options->address_size;
 
   put_attribute(b, AT_RANGES, FORM_SEC_OFFSET, ranges->size);
-  object_file_put(ranges, UINT64_MAX, width);  // A base address follows.
-  object_file_put(ranges, low, width);
+  if (b->options->ranges != RANGES_UNIT_BASE) {
+    object_file_put(ranges, UINT64_MAX, width);  // A base address follows.
+    object_file_put(ranges, low, width);
+  }
   object_file_put(ranges, 0, width);
   object_file_put(ranges, size, width);
   object_file_put(ranges, 0, width);
@@ -271,6 +273,11 @@ static void put_ranges_v5(struct builder *b, uint64_t low, uint64_t size) {
       put_uleb(ranges, 0);
       put_uleb(ranges, size);
       break;
+    case RANGES_UNIT_BASE:
+      object_file_put(ranges, RANGE_OFFSET_PAIR, 1);
+      put_uleb(ranges, 0);
+      put_uleb(ranges, size);
+      break;
     case RANGE_START_END:
       object_file_put(ranges, RANGE_START_END, 1);
       object_file_put(ranges, low, width);
@@ -288,7 +295,7 @@ static void put_ranges_v5(struct builder *b, uint64_t low, uint64_t size) {
 static void put_range(struct builder *b, uint64_t low, uint64_t size) {
   if (b->options->ranges == RANGE_NONE) {
     put_low_high(b, low, size);
-  } else if (b->options->ranges == RANGES_V4) {
+  } else if (b->options->version < 5) {
     put_ranges_v4(b, low, size);
   } else {
     put_ranges_v5(b, low, size);
@@ -518,7 +525,12 @@ uint64_t add_unit(struct dwarf_unit_sections *sections,
   }
   put_string_attribute(&b, AT_NAME, options->name);
   put_string_attribute(&b, AT_COMP_DIR, "/build");
-  put_low_high(&b, options->start, options->size);
+  if (options->ranges == RANGES_UNIT_BASE) {
+    put_address_attribute(&b, AT_LOW_PC, options->start);
+    put_range(&b, options->start, options->size);
+  } else {
+    put_low_high(&b, options->start, options->size);
+  }
   if (!options->without_lines) {
     put_attribute(&b, AT_STMT_LIST,
                   options->is_dwarf64 && offset_form == FORM_DATA4

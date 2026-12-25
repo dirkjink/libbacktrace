@@ -147,6 +147,13 @@ static void test_forms(void) {
   options = plain_unit(4, START);
   options.ranges = RANGES_V4;
   check_unit("range list of version 4", &options, 0);
+  options.ranges = RANGES_UNIT_BASE;
+  check_unit("range list of version 4 without a base", &options, 0);
+  options = plain_unit(5, START);
+  options.ranges = RANGES_UNIT_BASE;
+  check_unit("range list without a base", &options, 0);
+  options.address_form = FORM_ADDRX;
+  check_unit("range list without a base, by index", &options, 0);
 }
 
 static void test_alternate_file(void) {

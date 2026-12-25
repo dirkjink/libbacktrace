@@ -76,6 +76,7 @@ enum {
   RANGE_START_LENGTH = 0x07,
   RANGE_BASE_ADDRESSX = 0x01,
   RANGES_V4 = 0x100,
+  RANGES_UNIT_BASE,  // Offsets from the start of the unit, also for the unit.
 };
 
 struct unit_options {

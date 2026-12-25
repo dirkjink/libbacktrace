@@ -1178,6 +1178,8 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
   found_sym = 0;
   macho_fileline_fn = macho_nodebug;
 
+  // The calls of dyld are separate, so an index means another image if one is
+  // unloaded in between.  docs/usage.md asks the program not to do that.
   c = _dyld_image_count();
   for (i = 0; i < c; ++i) {
     struct libbacktrace_base_address base_address;

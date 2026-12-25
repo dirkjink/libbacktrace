@@ -432,6 +432,10 @@ the program has unloaded it. Two limits follow:
   loaded. Loading and unloading DLLs again and again therefore takes more
   memory each time.
 
+On macOS, let no other thread unload a module during the first call that needs
+symbols or line numbers. The system gives the name and the address of a module
+in separate calls, so one module could get the address of another.
+
 ## Troubleshooting
 
 | Symptom | Cause and remedy |

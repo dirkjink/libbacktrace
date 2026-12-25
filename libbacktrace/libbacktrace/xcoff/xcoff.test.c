@@ -280,6 +280,13 @@ static void test_lines(const char *path) {
   check_frame("first line", &result, 0, 1, "main.c", 10, "first");
   result = object_file_pcinfo(&file, path, text + 0x1c);
   check_frame("line inside", &result, 0, 1, "main.c", 12, "first");
+  result = object_file_pcinfo(&file, path, text + 0x18);
+  check_frame("first address of a line", &result, 0, 1, "main.c", 12, "first");
+  result = object_file_pcinfo(&file, path, text + 0x17);
+  check_frame("last address of a line", &result, 0, 1, "main.c", 10, "first");
+  result = object_file_pcinfo(&file, path, text + 0x2f);
+  check_frame("last address of a function", &result, 0, 1, "main.c", 12,
+              "first");
   result = object_file_pcinfo(&file, path, text + 0x4c);
   check_frame("line of an include file", &result, 0, 1, "inc.h", 7, "second");
   result = object_file_pcinfo(&file, path, text + 0x80);

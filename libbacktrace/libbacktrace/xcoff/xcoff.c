@@ -750,10 +750,6 @@ static int xcoff_lookup_pc(
 
   *found = 1;
 
-  if ((pc & 3) != 0) {
-    ++pc;
-  }
-
   // Find the function first.
   if (fdata->func_vec.count == 0) {
     *found = 0;
@@ -781,8 +777,10 @@ static int xcoff_lookup_pc(
     if (lineno->l_lnno == 0) {
       break;
     }
-    if (pc <= (uintptr_t)libbacktrace_add_base(lineno->l_addr.l_paddr,
-                                               fdata->base_address)) {
+    // PC is exact: the functions that walk the stack subtract 1 from a return
+    // address, so that it is inside the call.
+    if (pc < (uintptr_t)libbacktrace_add_base(lineno->l_addr.l_paddr,
+                                              fdata->base_address)) {
       break;
     }
     match = lnnoptr;

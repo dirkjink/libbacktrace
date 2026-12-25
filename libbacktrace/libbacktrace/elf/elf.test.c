@@ -683,13 +683,13 @@ static void test_nested_symbols(const char *path) {
       {"alias3", 0, 0},    {"inner1", 0x10, 8}, {"inner2", 0x20, 8},
       {"inner3", 0x30, 8}, {"label", 0x30, 0},  {"other", 0x90, 0x10}};
   static const struct {
-    uint32_t offset;
     const char *name;
+    uint32_t offset;
     uint32_t start;
-  } lookups[] = {{0, "outer", 0},        {8, "outer", 0},
-                 {0x14, "inner1", 0x10}, {0x18, "outer", 0},
-                 {0x30, "inner3", 0x30}, {0x7f, "outer", 0},
-                 {0x80, NULL, 0},        {0x90, "other", 0x90}};
+  } lookups[] = {{"outer", 0, 0},        {"outer", 8, 0},
+                 {"inner1", 0x14, 0x10}, {"outer", 0x18, 0},
+                 {"inner3", 0x30, 0x30}, {"outer", 0x7f, 0},
+                 {NULL, 0x80, 0},        {"other", 0x90, 0x90}};
   struct object_file symbols = {.size = 0};
   struct object_file names = {.size = 0};
   struct object_file file;

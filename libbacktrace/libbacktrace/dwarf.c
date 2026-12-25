@@ -27,6 +27,8 @@ enum dwarf_tag {
 };
 
 enum dwarf_form {
+  // Not in the standard: what a read behind the end of the data gives.
+  DW_FORM_none = 0x00,
   DW_FORM_addr = 0x01,
   DW_FORM_block2 = 0x03,
   DW_FORM_block4 = 0x04,
@@ -2961,7 +2963,7 @@ static char *join_path(struct backtrace_state *state, const char *dir,
   if (path == NULL) {
     return NULL;
   }
-  memcpy(path, dir, dir_len);
+  memcpy(path, dir, dir_len + 1);
   path[dir_len] = '/';
   memcpy(path + dir_len + 1, name, name_len + 1);
   return path;

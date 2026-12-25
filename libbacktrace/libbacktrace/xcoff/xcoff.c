@@ -1123,7 +1123,6 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   uint64_t syms_size;
   int32_t str_size;
   int sects_view_valid;
-  int linenos_view_valid;
   int syms_view_valid;
   int str_view_valid;
   int dwarf_view_valid;
@@ -1135,7 +1134,6 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   *found_sym = 0;
 
   sects_view_valid = 0;
-  linenos_view_valid = 0;
   syms_view_valid = 0;
   memset(&str_view, 0, sizeof str_view);
   str_view_valid = 0;
@@ -1391,27 +1389,22 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
                             error_callback, data, &linenos_view)) {
       goto fail;
     }
-    linenos_view_valid = 1;
 
     if (xcoff_initialize_fileline(
             state, base_address, sects, fhdr.f_nscns, syms_view.data,
             fhdr.f_nsyms, str_view.data, (size_t)str_size, linenos_view.data,
             (size_t)linenos_size, lnnoptr, error_callback, data)) {
       // The state refers to the view now.
-      linenos_view_valid = 0;
       *fileline_fn = xcoff_fileline;
     } else {
       backtrace_release_view(state, &linenos_view, error_callback, data);
-      linenos_view_valid = 0;
     }
   }
 
   backtrace_release_view(state, &sects_view, error_callback, data);
-  sects_view_valid = 0;
   if (syms_view_valid) {
     backtrace_release_view(state, &syms_view, error_callback, data);
   }
-  syms_view_valid = 0;
 
   // We've read all we need from the executable.  An error is reported, but
   // it doesn't concern the data, and the descriptor is closed anyway.
@@ -1428,9 +1421,6 @@ fail:
   }
   if (syms_view_valid) {
     backtrace_release_view(state, &syms_view, error_callback, data);
-  }
-  if (linenos_view_valid) {
-    backtrace_release_view(state, &linenos_view, error_callback, data);
   }
   if (dwarf_view_valid) {
     backtrace_release_view(state, &dwarf_view, error_callback, data);

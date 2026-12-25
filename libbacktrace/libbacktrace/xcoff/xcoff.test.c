@@ -468,7 +468,9 @@ static void test_loaded_modules(const char *path) {
     // The drive is the current one.
     directory += buffer[1] == ':' ? 2 : 0;
     for (char *p = directory; *p != '\0'; ++p) {
-      *p = *p == '\\' ? '/' : *p;
+      if (*p == '\\') {
+        *p = '/';
+      }
     }
   }
   (void)snprintf(module_path, sizeof module_path, "%s/%s.so", directory, path);

@@ -79,8 +79,8 @@ static int check_other_functions(struct backtrace_state *state) {
     return 0;
   }
   backtrace_print(state, 0, file);
-  rewind(file);
-  const int printed = fgets(text, sizeof text, file) != NULL;
+  const int printed =
+      fseek(file, 0, SEEK_SET) == 0 && fgets(text, sizeof text, file) != NULL;
   (void)fclose(file);
   return printed && strncmp(text, "0x", 2) == 0;
 }

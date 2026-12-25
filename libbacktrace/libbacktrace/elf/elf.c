@@ -1366,7 +1366,8 @@ static size_t final_next_secondary;
 static int elf_zlib_inflate_table(const unsigned char *codes, size_t codes_len,
                                   uint16_t *zdebug_table, uint16_t *table) {
   uint16_t count[16];
-  uint16_t start[16];
+  // Only read where COUNT is not 0, which the static analyzer does not see.
+  uint16_t start[16] = {0};
   uint16_t prev[16];
   uint16_t firstcode[7];
   uint16_t *next;

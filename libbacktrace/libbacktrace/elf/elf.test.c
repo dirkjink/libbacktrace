@@ -891,6 +891,13 @@ static void test_debuglink(const char *path) {
   program = link_file(".gnu_debuglink", PROGBITS, &link);
   result = object_file_pcinfo(&program, path, TEXT + 4);
   check_error("debug file with another checksum", &result, "no debug info");
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  // Without a checksum, which would refuse every damaged file.
+  object_file_set(&link, link.size - 4, 0, 4);
+  program = link_file(".gnu_debuglink", PROGBITS, &link);
+  object_file_fail_allocations(&program, path, TEXT + 0x24, 0);
+  object_file_damage_other(&debug, debug_path, &program, path, TEXT + 0x24);
+#endif
   object_file_remove(debug_path);
 
   object_file_set(&link, link.size - 4, crc32_of(&debug), 4);
@@ -982,6 +989,9 @@ static void test_debugaltlink(const char *path) {
   file = end_file(&elf);
   (void)snprintf(alternate_path, sizeof alternate_path, "%s.alt", path);
   object_file_write(&file, alternate_path);
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  const struct object_file common = file;
+#endif
 
   (void)object_file_put_string(&link, base_name(alternate_path));
   object_file_put_text(&link, "elftest", 7);
@@ -993,6 +1003,11 @@ static void test_debugaltlink(const char *path) {
   file = end_file(&elf);
   result = object_file_pcinfo(&file, path, TEXT + 0x24);
   check_inlined_line("names in another file", &result);
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  object_file_fail_allocations(&file, path, TEXT + 0x24, 0);
+  object_file_damage(&file, path, TEXT + 0x24);
+  object_file_damage_other(&common, alternate_path, &file, path, TEXT + 0x24);
+#endif
 
   link.data[link.size - 1] = 2;
   begin_file(&elf, 0);
@@ -1154,6 +1169,10 @@ static void test_minidebug(const char *path) {
   add_minidebug(&elf, &symbols);
   program = end_file(&elf);
   check_second("symbols in .gnu_debugdata", &program, path);
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  object_file_fail_allocations(&program, path, TEXT + 0x18, 1);
+  object_file_damage(&program, path, TEXT + 0x18);
+#endif
 
   begin_file(&elf, 0);
   add_minidebug(&elf, &symbols);
@@ -1194,6 +1213,9 @@ static void test_build_id(const char *path) {
   object_file_write(&debug, debug_path);
   result = object_file_pcinfo(&program, path, TEXT + 4);
   check_plain_line("debug file with the build ID", &result);
+#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  object_file_fail_allocations(&program, path, TEXT + 0x24, 0);
+#  endif
   object_file_remove(debug_path);
   result = object_file_pcinfo(&program, path, TEXT + 4);
   check_error("no debug file with the build ID", &result, "no debug info");
@@ -1236,7 +1258,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   without the loaded modules, debug sections that are more than 512 MiB
   //   apart, and files with one
   //   wrong field. The variants "alloc" cut the files off or change them at
-  //   each byte, and make each allocation fail in turn.
+  //   each byte, also those that a program leads to, and make each allocation
+  //   fail in turn.
   // Success criteria: an address inside a function gives its name, start and
   //   size, also if other symbols are at the same address or inside it, or its
   //   file and line; a debug file with another checksum or build ID does not

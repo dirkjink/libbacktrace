@@ -198,13 +198,15 @@ struct lookup object_file_pcinfo(const struct object_file *file,
   return result;
 }
 
-static void look_up_damaged(const struct object_file *file, const char *path,
+// Write FILE to FILE_PATH and look ADDRESS up in PATH.
+static void look_up_damaged(const struct object_file *file,
+                            const char *file_path, const char *path,
                             uintptr_t address) {
   struct lookup result;
   struct backtrace_state *file_state;
 
   memset(&result, 0, sizeof result);
-  object_file_write(file, path);
+  object_file_write(file, file_path);
   file_state =
       backtrace_create_state(path, state_flags, lookup_on_error, &result);
   if (file_state != NULL) {
@@ -217,13 +219,13 @@ static void look_up_damaged(const struct object_file *file, const char *path,
   }
 }
 
-void object_file_damage(const struct object_file *file, const char *path,
-                        uintptr_t address) {
+static void damage(const struct object_file *file, const char *file_path,
+                   const char *path, uintptr_t address) {
   struct object_file damaged = *file;
 
   for (size_t size = 0; size < file->size; ++size) {
     damaged.size = size;
-    look_up_damaged(&damaged, path, address);
+    look_up_damaged(&damaged, file_path, path, address);
   }
   damaged.size = file->size;
   for (size_t i = 0; i < file->size; ++i) {
@@ -232,15 +234,42 @@ void object_file_damage(const struct object_file *file, const char *path,
                                     (unsigned char)(byte ^ 0x80)};
     for (size_t j = 0; j < sizeof values; ++j) {
       damaged.data[i] = values[j];
-      look_up_damaged(&damaged, path, address);
+      look_up_damaged(&damaged, file_path, path, address);
     }
     damaged.data[i] = byte;
   }
+}
+
+void object_file_damage(const struct object_file *file, const char *path,
+                        uintptr_t address) {
+  damage(file, path, path, address);
   object_file_remove(path);
   check_that("damaged files", 1);
 }
 
+void object_file_damage_other(const struct object_file *other,
+                              const char *other_path,
+                              const struct object_file *program,
+                              const char *path, uintptr_t address) {
+  object_file_write(program, path);
+  damage(other, other_path, path, address);
+  object_file_write(other, other_path);
+  object_file_remove(path);
+  check_that("damaged files that a program leads to", 1);
+}
+
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+
+// Whether NAME is FULL or, if the directory is in a file that could not be
+// read, the end of it.
+static int is_file_name(const char *name, const char *full) {
+  const size_t length = strlen(name);
+  const size_t full_length = strlen(full);
+
+  return strcmp(name, full) == 0 ||
+         (length < full_length && full[full_length - length - 1] == '/' &&
+          strcmp(full + (full_length - length), name) == 0);
+}
 
 // Whether RESULT has nothing that FULL has not. After a failure, names, lines
 // and frames may be missing, but not wrong.
@@ -254,9 +283,10 @@ static int is_part_of(const struct lookup *result, const struct lookup *full) {
     int known_function = result->frames[i].function[0] == '\0';
 
     for (int j = 0; j < full->calls && j < MAX_FRAMES; ++j) {
-      known_line |= strcmp(result->frames[i].file, full->frames[j].file) == 0 &&
-                    (result->frames[i].line == full->frames[j].line ||
-                     result->frames[i].line == 0);
+      known_line |=
+          is_file_name(result->frames[i].file, full->frames[j].file) &&
+          (result->frames[i].line == full->frames[j].line ||
+           result->frames[i].line == 0);
       known_function |=
           strcmp(result->frames[i].function, full->frames[j].function) == 0;
     }

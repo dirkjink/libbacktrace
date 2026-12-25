@@ -249,7 +249,7 @@ static void test_symbols(const char *path) {
   check_error("object file", &result, "not an executable");
 }
 
-static void test_lines(const char *path) {
+static void test_lines(const char *path, int flags ATTRIBUTE_UNUSED) {
   struct object_file file;
   struct object_file fat;
   struct lookup result;
@@ -269,6 +269,13 @@ static void test_lines(const char *path) {
       result = object_file_pcinfo(&fat, path, ADDRESS + 4);
       check_plain_line("file with two architectures", &result);
     }
+#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+    if (flags == FILE_FLAGS_MIN) {
+      fat = fat_file(&file, is_64, 0);
+      object_file_fail_allocations(&fat, path, ADDRESS + 0x24, 0);
+      object_file_damage(&fat, path, ADDRESS + 0x24);
+    }
+#  endif
 #endif
 #if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
     LIBBACKTRACE_IS(CPU_ARM64)
@@ -317,6 +324,10 @@ static void test_dsym(const char *path) {
   object_file_write(&debug, debug_path);
   result = object_file_pcinfo(&program, path, ADDRESS + 4);
   check_plain_line("dSYM file", &result);
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  object_file_fail_allocations(&program, path, ADDRESS + 0x24, 0);
+  object_file_damage_other(&debug, debug_path, &program, path, ADDRESS + 0x24);
+#endif
 
   debug.data[32 + 8] ^= 1;  // In the UUID.
   object_file_write(&debug, debug_path);
@@ -383,7 +394,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   for (int flags = FILE_FLAGS_MIN; flags <= FILE_FLAGS_MAX; ++flags) {
     object_file_set_flags(flags);
     test_symbols(path);
-    test_lines(path);
+    test_lines(path, flags);
   }
   object_file_set_flags(FILE_FLAGS_MIN);
   test_unusable_dwarf(path);

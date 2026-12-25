@@ -595,6 +595,16 @@ static void test_loaded_modules(const char *path) {
   check_plain_line("shared object", &result);
   result = object_file_pcinfo(&program, path, second_start + TEXT_OFFSET + 4);
   check_plain_line("member of an archive", &result);
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  object_file_fail_allocations(&program, path,
+                               MODULE_START + TEXT_OFFSET + 0x24, 0);
+  object_file_fail_allocations(&program, path,
+                               second_start + TEXT_OFFSET + 0x24, 0);
+  object_file_damage_other(&module, module_path, &program, path,
+                           MODULE_START + TEXT_OFFSET + 0x24);
+  object_file_damage_other(&archive, archive_path, &program, path,
+                           second_start + TEXT_OFFSET + 0x24);
+#endif
   result = object_file_syminfo(&program, path,
                                (uintptr_t)(TEXT_BASE + TEXT_OFFSET + 0x18));
   check_symbol("symbol of the program", &result, "first",

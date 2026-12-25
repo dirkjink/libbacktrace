@@ -95,6 +95,12 @@ extern struct lookup object_file_pcinfo(const struct object_file *file,
 // wrong; the lookup must end, and what it reports must be readable.
 extern void object_file_damage(const struct object_file *file, const char *path,
                                uintptr_t address);
+// The same with damage in the file OTHER in OTHER_PATH, to which PROGRAM leads.
+// OTHER is in OTHER_PATH without damage afterwards.
+extern void object_file_damage_other(const struct object_file *other,
+                                     const char *other_path,
+                                     const struct object_file *program,
+                                     const char *path, uintptr_t address);
 // Whether RESULT, the lookup with allocation NUMBER failing, has an error and
 // nothing that the undisturbed lookup FULL has not: names, lines and frames may
 // be missing, but not wrong. Prints what is not so.

@@ -4079,7 +4079,9 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
     return 0;
   }
 
-  // These values are the zstd magic number.
+  // These values are the zstd magic number.  RFC 8878 also allows skippable
+  // frames (0x184d2a50 to 0x184d2a5f) in front of the data and behind it.  No
+  // linker is known to write them, so they are treated as damage.
   if (unlikely(pin[0] != 0x28 || pin[1] != 0xb5 || pin[2] != 0x2f ||
                pin[3] != 0xfd)) {
     elf_uncompress_failed();

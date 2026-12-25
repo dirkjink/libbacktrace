@@ -6557,32 +6557,19 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   elf_release_view(state, &names_view, error_callback, data);
   names_view_valid = 0;
 
-  // If the debug info is in a separate file, read that one instead.
+  // If the debug info is in a separate file, read that one instead.  If it
+  // cannot be used, go on with what this file has.
 
+  int has_debugfile = 0;
   if (buildid_data != NULL) {
     int d;
 
     d = elf_open_debugfile_by_buildid(state, buildid_data, buildid_size,
                                       error_callback, data);
     if (d >= 0) {
-      int ret;
-
-      elf_release_view(state, &buildid_view, error_callback, data);
-      if (debuglink_view_valid) {
-        elf_release_view(state, &debuglink_view, error_callback, data);
-      }
-      if (debugaltlink_view_valid) {
-        elf_release_view(state, &debugaltlink_view, error_callback, data);
-      }
-      ret = elf_add(state, "", d, NULL, 0, base_address, opd, error_callback,
-                    data, fileline_fn, found_sym, found_dwarf, NULL, 0, 1, NULL,
-                    0);
-      if (ret < 0) {
-        backtrace_close(d, error_callback, data);
-      } else if (descriptor >= 0) {
-        backtrace_close(descriptor, error_callback, data);
-      }
-      return ret;
+      has_debugfile = elf_add(state, "", d, NULL, 0, base_address, opd,
+                              error_callback, data, fileline_fn, found_sym,
+                              found_dwarf, NULL, 0, 1, NULL, 0);
     }
   }
 
@@ -6591,33 +6578,31 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     buildid_view_valid = 0;
   }
 
-  if (debuglink_name != NULL) {
+  if (!has_debugfile && debuglink_name != NULL) {
     int d;
 
     d = elf_open_debugfile_by_debuglink(state, filename, debuglink_name,
                                         debuglink_crc, error_callback, data);
     if (d >= 0) {
-      int ret;
-
-      elf_release_view(state, &debuglink_view, error_callback, data);
-      if (debugaltlink_view_valid) {
-        elf_release_view(state, &debugaltlink_view, error_callback, data);
-      }
-      ret = elf_add(state, "", d, NULL, 0, base_address, opd, error_callback,
-                    data, fileline_fn, found_sym, found_dwarf, NULL, 0, 1, NULL,
-                    0);
-      if (ret < 0) {
-        backtrace_close(d, error_callback, data);
-      } else if (descriptor >= 0) {
-        backtrace_close(descriptor, error_callback, data);
-      }
-      return ret;
+      has_debugfile = elf_add(state, "", d, NULL, 0, base_address, opd,
+                              error_callback, data, fileline_fn, found_sym,
+                              found_dwarf, NULL, 0, 1, NULL, 0);
     }
   }
 
   if (debuglink_view_valid) {
     elf_release_view(state, &debuglink_view, error_callback, data);
     debuglink_view_valid = 0;
+  }
+
+  if (has_debugfile) {
+    if (debugaltlink_view_valid) {
+      elf_release_view(state, &debugaltlink_view, error_callback, data);
+    }
+    if (descriptor >= 0) {
+      backtrace_close(descriptor, error_callback, data);
+    }
+    return 1;
   }
 
   struct dwarf_data *fileline_altlink = NULL;

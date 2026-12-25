@@ -398,6 +398,35 @@ static const char *base_name(const char *path) {
   return slash == NULL ? path : slash + 1;
 }
 
+// A debug file with the right name that cannot be read does not hide what the
+// program itself has.
+static void test_damaged_debug_file(const char *path) {
+  struct object_file debug = symbols_file();
+  struct object_file link = {.size = 0};
+  struct object_file program;
+  struct elf_file elf;
+  struct lookup result;
+  char debug_path[4200];
+
+  object_file_set(&debug, HEADER_NAMES, 9, 2);
+  (void)snprintf(debug_path, sizeof debug_path, "%s.debug", path);
+  (void)object_file_put_string(&link, base_name(debug_path));
+  object_file_pad(&link, (link.size + 3) & ~(size_t)3);
+  object_file_put(&link, crc32_of(&debug), 4);
+  begin_file(&elf, 0);
+  add_section(&elf, ".gnu_debuglink", PROGBITS, 0, 0, 0, link.data, link.size);
+  add_symbols(&elf, SYMTAB, TEXT);
+  program = end_file(&elf);
+
+  object_file_write(&debug, debug_path);
+  result = object_file_syminfo(&program, path, TEXT + 0x48);
+  check_that("damaged debug file is reported and the program is used",
+             result.errors == 1 &&
+                 strstr(result.message, "string table index") != NULL &&
+                 result.calls == 1 && strcmp(result.name, "second") == 0);
+  object_file_remove(debug_path);
+}
+
 // PATH<suffix>, and its last component in a .gnu_debuglink section.
 static void test_debuglink(const char *path) {
   const struct object_file debug = debug_file();
@@ -620,7 +649,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // Success criteria: an address inside a function gives its name, start and
   //   size, or its file and line; a debug file with another checksum or
   //   build ID does not count; each wrong field gives one error that names
-  //   it; a damaged file ends without a crash.
+  //   it; a damaged debug file does not hide the symbols of the program; a
+  //   damaged file ends without a crash.
   // Why it matters: linkers do not produce these files on request, and a
   //   program with a damaged file must not crash when it reports an error.
   char path[1024];
@@ -640,6 +670,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   test_function_descriptors(path);
   test_debuglink(path);
   test_debuglink_padding(path);
+  test_damaged_debug_file(path);
   test_debugaltlink(path);
 #ifdef LIBBACKTRACE_TEST_BUILD_ID_DIR
   test_build_id(path);

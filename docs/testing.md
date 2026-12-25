@@ -221,7 +221,7 @@ change.
 
 ### Parts of the library {#parts}
 
-`sort.test.c`, `mmap.test.c`, `view.test.c`, `read.test.c`, `dwarf_forms.test.c`, `dwarf_nesting.test.c` and
+`sort.test.c`, `mmap.test.c`, `publish.test.c`, `view.test.c`, `read.test.c`, `dwarf_forms.test.c`, `dwarf_nesting.test.c` and
 `elf/elf_{zlib,zstd,lzma}.test.c` call internal functions. They find the cause of a
 failure faster than a wrong backtrace does. The tests
 `libbacktrace.private.platform_config.*` check that certain mistakes do not compile.

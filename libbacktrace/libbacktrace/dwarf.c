@@ -4185,16 +4185,14 @@ static void read_function_info(
 }
 
 // See if PC is inlined in FUNCTION.  If it is, print out the inlined
-// information, and update FILENAME, LINENO, DISC, and DECL_LINENO for
-// the caller.  Returns whatever CALLBACK returns, or 0 to keep
-// going.
+// information, and update FILENAME, LINENO and DISC for the caller.
+// Returns whatever CALLBACK returns, or 0 to keep going.
 
 static int report_inlined_functions(struct backtrace_state *state, uintptr_t pc,
                                     struct function *function,
                                     backtrace_full_callback callback,
                                     void *data, const char **filename,
-                                    int *lineno, unsigned int *disc,
-                                    int *decl_lineno) {
+                                    int *lineno, unsigned int *disc) {
   struct function_addrs *p;
   struct function_addrs *match;
   struct function *inlined;
@@ -4249,14 +4247,14 @@ static int report_inlined_functions(struct backtrace_state *state, uintptr_t pc,
 
   // Report any calls inlined into this one.
   ret = report_inlined_functions(state, pc, inlined, callback, data, filename,
-                                 lineno, disc, decl_lineno);
+                                 lineno, disc);
   if (ret != 0) {
     return ret;
   }
 
   // Report this inlined call.
   ret = call_callback(state, callback, data, pc, *filename, *lineno,
-                      inlined->name, *disc, *decl_lineno);
+                      inlined->name, *disc, inlined->decl_lineno);
   if (ret != 0) {
     return ret;
   }
@@ -4266,7 +4264,6 @@ static int report_inlined_functions(struct backtrace_state *state, uintptr_t pc,
   *filename = inlined->caller_filename;
   *lineno = inlined->caller_lineno;
   *disc = inlined->caller_disc;
-  *decl_lineno = inlined->decl_lineno;
 
   return 0;
 }
@@ -4293,7 +4290,6 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
   const char *filename;
   int lineno;
   unsigned int disc;
-  int decl_lineno;
   int ret;
 
   *found = 1;
@@ -4523,16 +4519,15 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
   filename = ln->filename;
   lineno = ln->lineno;
   disc = (unsigned int)ln->disc;
-  decl_lineno = function->decl_lineno;
 
   ret = report_inlined_functions(state, pc, function, callback, data, &filename,
-                                 &lineno, &disc, &decl_lineno);
+                                 &lineno, &disc);
   if (ret != 0) {
     return ret;
   }
 
   return call_callback(state, callback, data, pc, filename, lineno,
-                       function->name, disc, decl_lineno);
+                       function->name, disc, function->decl_lineno);
 }
 
 // Data passed to dwarf_symname_callback.

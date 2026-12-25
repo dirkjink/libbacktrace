@@ -163,6 +163,7 @@ static inline int test2(void) { return f12(__LINE__) + 1; }
 static inline int f12(int f1line) { return f13(f1line, __LINE__) + 2; }
 
 static inline int f13(int f1line, int f2line) {
+  const int f3decl = __LINE__ - 1;
   struct info all[20];
   struct mdinfo mdall[20];
   struct mddata data;
@@ -187,6 +188,20 @@ static inline int f13(int f1line, int f2line) {
   check("test2", 1, all, f2line, "f12", "moredata.test.c", &data.bdata.failed);
   check("test2", 2, all, f1line, "test2", "moredata.test.c",
         &data.bdata.failed);
+
+  if (!data.bdata.failed) {
+    // The definition of test2 and of f12 is one line each.
+    const int want[] = {f3decl, f2line, f1line};
+
+    for (int j = 0; j < 3; ++j) {
+      if (mdall[j].decl_lineno != want[j]) {
+        fprintf(stderr,
+                "test2: [%d]: incorrect decl_lineno; got %d, expected %d\n", j,
+                mdall[j].decl_lineno, want[j]);
+        data.bdata.failed = 1;
+      }
+    }
+  }
 
   printf("%s: backtrace_full inline\n", data.bdata.failed ? "FAIL" : "PASS");
 

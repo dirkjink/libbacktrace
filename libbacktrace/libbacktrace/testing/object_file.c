@@ -21,7 +21,7 @@ static int state_flags;
 void object_file_set_flags(int flags) { state_flags = flags; }
 
 static struct lookup *lookup_of(void *data) {
-  return (state_flags & 2) != 0
+  return (state_flags & BACKTRACE_FLAG_MOREDATA) != 0
              ? ((const struct backtrace_moredata *)data)->backtrace_data
              : data;
 }

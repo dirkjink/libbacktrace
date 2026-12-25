@@ -166,8 +166,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   test1(0);
 #endif
 
-  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS | 2,
-                                 error_callback_create, NULL);
+  state = backtrace_create_state(
+      argv[0], BACKTRACE_SUPPORTS_THREADS | BACKTRACE_FLAG_MOREDATA,
+      error_callback_create, NULL);
 
 #if BACKTRACE_SUPPORTED
   test1(1);

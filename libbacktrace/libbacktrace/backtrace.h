@@ -42,14 +42,22 @@ struct backtrace_state;
 typedef void (*backtrace_error_callback)(void *data, const char *msg,
                                          int errnum);
 
+/// \brief The flags of backtrace_create_state(), which are combined with `|`.
+enum backtrace_flags {
+  /// The state may be accessed by multiple threads simultaneously.
+  BACKTRACE_FLAG_THREADED = 1,
+  /// The callbacks get a struct backtrace_moredata.
+  BACKTRACE_FLAG_MOREDATA = 2
+};
+
 /// \brief Creates state information for the backtrace routines.
 ///
 /// This must be called before any of the other routines, and its return value
 /// must be passed to all of the other routines.
 ///
 /// \p flags passes flags as bits in an int value:
-/// - 1: THREADED
-/// - 2: MOREDATA
+/// - 1: THREADED (::BACKTRACE_FLAG_THREADED)
+/// - 2: MOREDATA (::BACKTRACE_FLAG_MOREDATA)
 ///
 /// If the THREADED flag is set, the state may be accessed by multiple threads
 /// simultaneously, and the library will use appropriate atomic operations. If

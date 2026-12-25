@@ -67,7 +67,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   uintptr_t address;
 
   memset(&result, 0, sizeof result);
-  early = backtrace_create_state(argv[0], 1, lookup_on_error, &result);
+  early = backtrace_create_state(argv[0], BACKTRACE_FLAG_THREADED,
+                                 lookup_on_error, &result);
   (void)backtrace_syminfo(early, system_function, lookup_on_symbol,
                           lookup_on_error, &result);
   check_that("function of the system",

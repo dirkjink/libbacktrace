@@ -31,7 +31,9 @@ static void check_skip(struct backtrace_state *flags_state, int flags,
 
   memset(&result, 0, sizeof result);
   (void)backtrace_full(flags_state, skip,
-                       (flags & 2) != 0 ? on_moredata_frame : lookup_on_frame,
+                       (flags & BACKTRACE_FLAG_MOREDATA) != 0
+                           ? on_moredata_frame
+                           : lookup_on_frame,
                        lookup_on_error, &result);
   if (skip < 1000) {
     check_that("backtrace_full gives frames",

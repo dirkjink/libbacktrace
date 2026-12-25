@@ -19,9 +19,6 @@
 
 enum { START = 0x1000, INLINED = START + 0x24 };
 
-// The flags of backtrace_create_state().
-enum { FLAG_THREADED = 1, FLAG_MOREDATA = 2 };
-
 // A state with the units of SECTIONS, which stay in use. The other file of
 // the debug information, ALTERNATE, may be null.
 static struct backtrace_state *read_units(
@@ -240,7 +237,7 @@ static void test_discarded_function(void) {
   check_plain_line("lines of a discarded function", &result);
 }
 
-// The line of the declaration in the first frame with FLAG_MOREDATA.
+// The line of the declaration in the first frame with BACKTRACE_FLAG_MOREDATA.
 static int first_decl_line;
 
 static void test_missing_lines(void) {
@@ -309,12 +306,14 @@ static void test_flags(void) {
   (void)add_unit(&sections, &options);
   options.start += 0x1000;
   (void)add_unit(&more_sections, &options);
-  for (int flags = 0; flags <= (FLAG_THREADED | FLAG_MOREDATA); ++flags) {
+  for (int flags = 0;
+       flags <= (BACKTRACE_FLAG_THREADED | BACKTRACE_FLAG_MOREDATA); ++flags) {
     const backtrace_full_callback callback =
-        (flags & FLAG_MOREDATA) != 0 ? on_moredata_frame : lookup_on_frame;
+        (flags & BACKTRACE_FLAG_MOREDATA) != 0 ? on_moredata_frame
+                                               : lookup_on_frame;
     struct backtrace_state *dwarf_state;
 
-    if ((flags & FLAG_THREADED) != 0 && !BACKTRACE_SUPPORTS_THREADS) {
+    if ((flags & BACKTRACE_FLAG_THREADED) != 0 && !BACKTRACE_SUPPORTS_THREADS) {
       continue;
     }
     // Two files, as a program and a shared library; the lines of the second
@@ -350,7 +349,8 @@ static void test_decl_line(void) {
     memset(&result, 0, sizeof result);
     options.with_linkage_name = with_linkage_name;
     (void)add_unit(&sections, &options);
-    dwarf_state = read_units(&sections, NULL, 0, FLAG_MOREDATA, &result);
+    dwarf_state =
+        read_units(&sections, NULL, 0, BACKTRACE_FLAG_MOREDATA, &result);
     assert(dwarf_state != NULL);
     first_decl_line = 0;
     (void)backtrace_pcinfo(dwarf_state, INLINED, on_moredata_frame,

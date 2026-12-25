@@ -486,7 +486,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   test3();
   test4();
   moredata_state = backtrace_create_state(
-      argv[0], BACKTRACE_SUPPORTS_THREADS | 2, error_callback_create, NULL);
+      argv[0], BACKTRACE_SUPPORTS_THREADS | BACKTRACE_FLAG_MOREDATA,
+      error_callback_create, NULL);
   test6(1, 0);
   test6(2, 0);
   test6(1, 1);

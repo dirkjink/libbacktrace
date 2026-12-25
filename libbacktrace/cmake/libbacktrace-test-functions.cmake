@@ -108,7 +108,7 @@ function(libbacktrace_add_processed_test target kind)
   add_custom_target(${name} ALL DEPENDS ${output})
   # Rationale: in the source of ${target}
   add_test(NAME ${name} COMMAND ${output})
-  set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment})
+  set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment} SKIP_RETURN_CODE 77)
 endfunction()
 
 # --- Fuzz targets -------------------------------------------------------------------

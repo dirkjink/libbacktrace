@@ -12,7 +12,8 @@
 #
 # The environment names the tools (OBJCOPY, READELF, NM, XZ, DWZ) and the
 # directory of the debug files found by build ID (BUILD_ID_DIR). A kind
-# "dwz-<kind>" is <kind> on a program that dwz has processed.
+# "dwz-<kind>" is <kind> on a program that dwz has processed; if dwz cannot do
+# it, the output only ends with status 77, which CTest shows as skipped.
 
 set -eu
 
@@ -45,8 +46,11 @@ run_dwz() {
     "$work/one" "$work/two"; then
     mv "$work/one" "$work/input"
   else
-    echo "Ignoring the error of dwz: testing the program as it is" >&2
-    cp "$input" "$work/input"
+    echo "Skipping the test: dwz failed" >&2
+    printf '#!/bin/sh\necho "skipped: dwz failed"\nexit 77\n' >"$work/output"
+    chmod +x "$work/output"
+    mv "$work/output" "$output"
+    exit 0
   fi
   input=$work/input
 }

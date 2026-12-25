@@ -6375,6 +6375,11 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     }
   }
 
+  // The caller asks for a file with a build ID, and this one has none.
+  if (with_buildid_size != 0 && !buildid_view_valid) {
+    goto fail;
+  }
+
   // A debuginfo file may not have a useful .opd section, but we can use the
   // one from the original executable.
   if (opd == NULL) {

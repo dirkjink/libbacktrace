@@ -841,6 +841,19 @@ static void test_debugaltlink(const char *path) {
   result = object_file_pcinfo(&file, path, TEXT + 0x24);
   check_that("other file with another build ID",
              strcmp(result.frames[0].function, "inner") != 0);
+  link.data[link.size - 1] = 1;
+  begin_file(&elf, 0);
+  add_dwarf(&elf, &alternate);
+  file = end_file(&elf);
+  object_file_write(&file, alternate_path);
+  begin_file(&elf, 0);
+  add_section(&elf, ".gnu_debugaltlink", PROGBITS, 0, 0, 0, link.data,
+              link.size);
+  add_dwarf(&elf, &sections);
+  file = end_file(&elf);
+  result = object_file_pcinfo(&file, path, TEXT + 0x24);
+  check_that("other file without a build ID",
+             strcmp(result.frames[0].function, "inner") != 0);
   // A file that is its own common debug file, by a name that gets longer.
   {
     char self_name[4300];

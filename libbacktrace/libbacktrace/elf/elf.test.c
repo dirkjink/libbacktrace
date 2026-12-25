@@ -68,6 +68,9 @@ struct elf_file {
 
 #ifdef HAVE_DL_ITERATE_PHDR
 
+// What the system lists first: the program, which most systems give no name.
+static const char *program_name = "";
+static uintptr_t program_address;
 // The file that is loaded in addition to the program, or NULL, and its address.
 static const char *module_path;
 static uintptr_t module_address;
@@ -81,11 +84,15 @@ int libbacktrace_test_modules(int (*callback)(struct dl_phdr_info *, size_t,
                                               void *),
                               void *data) {
   struct dl_phdr_info info;
+  int status;
 
-  if (module_path == NULL) {
-    return 0;
-  }
   memset(&info, 0, sizeof info);
+  info.dlpi_name = program_name;
+  info.dlpi_addr = program_address;
+  status = callback(&info, sizeof info, data);
+  if (status != 0 || module_path == NULL) {
+    return status;
+  }
   info.dlpi_name = module_path;
   info.dlpi_addr = module_address;
   return callback(&info, sizeof info, data);
@@ -390,20 +397,34 @@ static void test_module(const char *path) {
   object_file_remove(name);
 }
 
-// A position-independent program whose name in the list of modules leads to no
-// file: musl gives the path of the start, which can be relative.
+// A program whose name in the list of modules leads to another file: musl gives
+// the path of the start, which can be relative.
 static void test_program_with_name(const char *path) {
+  const struct object_file other = debug_file();
   struct object_file program = symbols_file();
   struct lookup result;
+  char name[4200];
+
+  (void)snprintf(name, sizeof name, "%s.other", path);
+  object_file_write(&other, name);
+  program_name = name;
+  result = object_file_syminfo(&program, path, TEXT + 0x48);
+  check_symbol("program with a name in the list of modules", &result, "second",
+               TEXT + 0x40);
+  result = object_file_pcinfo(&program, path, TEXT + 0x48);
+  check_frame("the other file does not count", &result, 0, 1, "", 0, "second");
 
   object_file_set(&program, HEADER_TYPE, 3, 2);  // ET_DYN
-  module_path = "./no-such-file";
-  module_address = 0x100000;
-  result = object_file_syminfo(&program, path, module_address + TEXT + 0x48);
-  check_symbol("program with a name in the list of modules", &result, "second",
-               module_address + TEXT + 0x40);
-  module_path = NULL;
-  module_address = 0;
+  program_address = 0x100000;
+  result = object_file_syminfo(&program, path, program_address + TEXT + 0x48);
+  check_symbol("position-independent program with a name", &result, "second",
+               program_address + TEXT + 0x40);
+  result = object_file_pcinfo(&program, path, program_address + TEXT + 0x48);
+  check_frame("the other file does not count for it", &result, 0, 1, "", 0,
+              "second");
+  program_name = "";
+  program_address = 0;
+  object_file_remove(name);
 }
 
 #endif  // defined(HAVE_DL_ITERATE_PHDR)

@@ -6821,6 +6821,8 @@ struct phdr_data {
   int *found_dwarf;
   const char *exe_filename;
   int exe_descriptor;
+  // Whether the next module is the first one.
+  int is_first;
 };
 
 // Callback passed to dl_iterate_phdr.  Load debug info from shared
@@ -6841,10 +6843,19 @@ static int
   int found_sym;
   int found_dwarf;
 
+  int is_first;
+
+  is_first = pd->is_first;
+  pd->is_first = 0;
+
   // The first call is for the executable.  If its descriptor is still open, it
   // is a PIE, whose address we learn here.  Most systems give it no name.
   // musl gives the one it was started with, which can be a relative path that
-  // means another file by now, so don't open it again by that name.
+  // means another file by now, so don't open it again by that name.  If it is
+  // at the addresses in the file, backtrace_initialize has read it already.
+  if (is_first && pd->exe_descriptor == -1 && info->dlpi_addr == 0) {
+    return 0;
+  }
   if (pd->exe_descriptor != -1) {
     filename = pd->exe_filename;
     descriptor = pd->exe_descriptor;
@@ -6921,6 +6932,7 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
     pd.found_dwarf = &found_dwarf;
     pd.exe_filename = filename;
     pd.exe_descriptor = ret < 0 ? descriptor : -1;
+    pd.is_first = 1;
 
     dl_iterate_phdr(phdr_callback, (void *)&pd);
   }

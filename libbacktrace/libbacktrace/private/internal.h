@@ -330,36 +330,22 @@ extern int backtrace_dwarf_fileline(struct backtrace_state *state, uintptr_t pc,
                                     backtrace_error_callback error_callback,
                                     void *data);
 
-// A data structure to pass to backtrace_syminfo_to_full.
+// Return the name in the symbol table for PC, without a file and a line, for
+// a program without debug info.  NOSYMS is the syminfo function of the reader
+// for a state without symbols; in this case report the error MESSAGE.
 
-struct backtrace_call_full {
-  backtrace_full_callback full_callback;
-  backtrace_error_callback full_error_callback;
-  void *full_data;
-  int ret;
-};
-
-// A backtrace_syminfo_callback that can call into a
-// backtrace_full_callback, used when we have a symbol table but no
-// debug info.
-
-extern void backtrace_syminfo_to_full_callback(void *data, uintptr_t pc,
-                                               const char *symname,
-                                               uintptr_t symval,
-                                               uintptr_t symsize);
+extern int backtrace_symbol_fileline(struct backtrace_state *state,
+                                     uintptr_t pc, syminfo nosyms,
+                                     const char *message,
+                                     backtrace_full_callback callback,
+                                     backtrace_error_callback error_callback,
+                                     void *data);
 
 // An error callback that does nothing.  The public functions use it when
 // the caller passes NULL, so that the code behind them can call the
 // error callback without a check.
 
 extern void backtrace_ignore_error(void *data, const char *msg, int errnum);
-
-// An error callback that corresponds to
-// backtrace_syminfo_to_full_callback.
-
-extern void backtrace_syminfo_to_full_error_callback(void *data,
-                                                     const char *msg,
-                                                     int errnum);
 
 // A test-only hook for elf_uncompress_zdebug.
 

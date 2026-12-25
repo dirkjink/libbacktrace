@@ -203,7 +203,8 @@ static void test_symbols(const char *path) {
     result = object_file_syminfo(&file, path, ADDRESS - 1);
     check_symbol("before the first function", &result, NULL, 0);
     result = object_file_pcinfo(&file, path, ADDRESS);
-    check_error("no debug information", &result, "no debug info in Mach-O");
+    check_frame("only the symbol without debug information", &result, 0, 1, "",
+                0, "first");
   }
 
   file.size = 0;

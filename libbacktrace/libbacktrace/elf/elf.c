@@ -496,52 +496,15 @@ static void elf_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
   error_callback(data, "no symbol table in ELF executable", -1);
 }
 
-// Variant of backtrace_syminfo_to_full_callback that handles the exta
-// wrapping of moredata.
-
-static void backtrace_syminfo_to_full_callback_moredata(
-    void *data, uintptr_t pc, const char *symname,
-    uintptr_t symval ATTRIBUTE_UNUSED, uintptr_t symsize ATTRIBUTE_UNUSED) {
-  struct backtrace_moredata *md = (struct backtrace_moredata *)data;
-  struct backtrace_call_full *bdata;
-  struct backtrace_moredata callback_md;
-
-  bdata = (struct backtrace_call_full *)md->backtrace_data;
-  memset(&callback_md, 0, sizeof callback_md);
-  callback_md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-  callback_md.backtrace_data = bdata->full_data;
-  bdata->ret = bdata->full_callback(&callback_md, pc, NULL, 0, symname);
-}
-
 // A callback function used when we can't find any debug info.
 
 static int elf_nodebug(struct backtrace_state *state, uintptr_t pc,
                        backtrace_full_callback callback,
                        backtrace_error_callback error_callback, void *data) {
-  if (state->syminfo_fn != NULL && state->syminfo_fn != elf_nosyms) {
-    struct backtrace_call_full bdata;
-
-    // Fetch symbol information so that we can least get the
-    // function name.
-
-    bdata.full_callback = callback;
-    bdata.full_error_callback = error_callback;
-    bdata.full_data = data;
-    bdata.ret = 0;
-    if (state->moredata) {
-      state->syminfo_fn(state, pc, backtrace_syminfo_to_full_callback_moredata,
-                        backtrace_syminfo_to_full_error_callback, &bdata);
-    } else {
-      state->syminfo_fn(state, pc, backtrace_syminfo_to_full_callback,
-                        backtrace_syminfo_to_full_error_callback, &bdata);
-    }
-    return bdata.ret;
-  }
-
-  error_callback(
-      data, "no debug info in ELF executable (make sure to compile with -g)",
-      -1);
-  return 0;
+  return backtrace_symbol_fileline(
+      state, pc, elf_nosyms,
+      "no debug info in ELF executable (make sure to compile with -g)",
+      callback, error_callback, data);
 }
 
 // Compare struct elf_symbol for qsort.

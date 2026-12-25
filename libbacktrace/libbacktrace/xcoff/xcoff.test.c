@@ -254,7 +254,8 @@ static void test_symbols(const char *path) {
   result = object_file_syminfo(&file, path, text + 0x34);
   check_symbol("between the functions", &result, NULL, 0);
   result = object_file_pcinfo(&file, path, text + 0x10);
-  check_error("no debug information", &result, "no debug info in XCOFF");
+  check_frame("only the symbol without debug information", &result, 0, 1, "", 0,
+              "first");
 
   file.size = 0;
   object_file_put_text(&file, "\177ELF", 256);

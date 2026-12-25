@@ -366,16 +366,6 @@ struct dwsect_info {
   const unsigned char *data;
 };
 
-// A dummy callback function used when we can't find any debug info.
-
-static int xcoff_nodebug(struct backtrace_state *state ATTRIBUTE_UNUSED,
-                         uintptr_t pc ATTRIBUTE_UNUSED,
-                         backtrace_full_callback callback ATTRIBUTE_UNUSED,
-                         backtrace_error_callback error_callback, void *data) {
-  error_callback(data, "no debug info in XCOFF executable", -1);
-  return 0;
-}
-
 // A dummy callback function used when we can't find a symbol
 // table.
 
@@ -384,6 +374,16 @@ static void xcoff_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
                          backtrace_syminfo_callback callback ATTRIBUTE_UNUSED,
                          backtrace_error_callback error_callback, void *data) {
   error_callback(data, "no symbol table in XCOFF executable", -1);
+}
+
+// A callback function used when we can't find any debug info.
+
+static int xcoff_nodebug(struct backtrace_state *state, uintptr_t pc,
+                         backtrace_full_callback callback,
+                         backtrace_error_callback error_callback, void *data) {
+  return backtrace_symbol_fileline(state, pc, xcoff_nosyms,
+                                   "no debug info in XCOFF executable",
+                                   callback, error_callback, data);
 }
 
 // Compare struct xcoff_symbol for qsort.

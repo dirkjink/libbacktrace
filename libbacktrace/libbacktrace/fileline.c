@@ -397,25 +397,76 @@ int backtrace_syminfo(struct backtrace_state *state, uintptr_t addr,
   return 1;
 }
 
-// A backtrace_syminfo_callback that can call into a
-// backtrace_full_callback, used when we have a symbol table but no
-// debug info.
+// What backtrace_symbol_fileline passes through the symbol lookup.
 
-void backtrace_syminfo_to_full_callback(void *data, uintptr_t pc,
-                                        const char *symname,
-                                        uintptr_t symval ATTRIBUTE_UNUSED,
-                                        uintptr_t symsize ATTRIBUTE_UNUSED) {
-  struct backtrace_call_full *bdata = (struct backtrace_call_full *)data;
+struct symbol_fileline_data {
+  backtrace_full_callback callback;
+  backtrace_error_callback error_callback;
+  void *data;
+  int ret;
+};
 
-  bdata->ret = bdata->full_callback(bdata->full_data, pc, NULL, 0, symname);
+// Report a symbol as a frame without a file and a line.
+
+static void symbol_fileline_callback(void *data, uintptr_t pc,
+                                     const char *symname,
+                                     uintptr_t symval ATTRIBUTE_UNUSED,
+                                     uintptr_t symsize ATTRIBUTE_UNUSED) {
+  struct symbol_fileline_data *sdata = (struct symbol_fileline_data *)data;
+
+  sdata->ret = sdata->callback(sdata->data, pc, NULL, 0, symname);
 }
 
-// An error callback that corresponds to
-// backtrace_syminfo_to_full_callback.
+// The same for a state that passes a struct backtrace_moredata.
 
-void backtrace_syminfo_to_full_error_callback(void *data, const char *msg,
-                                              int errnum) {
-  struct backtrace_call_full *bdata = (struct backtrace_call_full *)data;
+static void symbol_fileline_callback_moredata(
+    void *data, uintptr_t pc, const char *symname,
+    uintptr_t symval ATTRIBUTE_UNUSED, uintptr_t symsize ATTRIBUTE_UNUSED) {
+  struct backtrace_moredata *md = (struct backtrace_moredata *)data;
+  struct symbol_fileline_data *sdata;
+  struct backtrace_moredata callback_md;
 
-  bdata->full_error_callback(bdata->full_data, msg, errnum);
+  sdata = (struct symbol_fileline_data *)md->backtrace_data;
+  memset(&callback_md, 0, sizeof callback_md);
+  callback_md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
+  callback_md.backtrace_data = sdata->data;
+  sdata->ret = sdata->callback(&callback_md, pc, NULL, 0, symname);
+}
+
+static void symbol_fileline_error(void *data, const char *msg, int errnum) {
+  struct symbol_fileline_data *sdata = (struct symbol_fileline_data *)data;
+
+  sdata->error_callback(sdata->data, msg, errnum);
+}
+
+// Return the name in the symbol table for PC.
+
+int backtrace_symbol_fileline(struct backtrace_state *state, uintptr_t pc,
+                              syminfo nosyms, const char *message,
+                              backtrace_full_callback callback,
+                              backtrace_error_callback error_callback,
+                              void *data) {
+  struct symbol_fileline_data sdata;
+  syminfo syminfo_fn;
+
+  if (!state->threaded) {
+    syminfo_fn = state->syminfo_fn;
+  } else {
+    syminfo_fn = backtrace_atomic_load_pointer(&state->syminfo_fn);
+  }
+
+  if (syminfo_fn == NULL || syminfo_fn == nosyms) {
+    error_callback(data, message, -1);
+    return 0;
+  }
+
+  sdata.callback = callback;
+  sdata.error_callback = error_callback;
+  sdata.data = data;
+  sdata.ret = 0;
+  syminfo_fn(state, pc,
+             state->moredata ? symbol_fileline_callback_moredata
+                             : symbol_fileline_callback,
+             symbol_fileline_error, &sdata);
+  return sdata.ret;
 }

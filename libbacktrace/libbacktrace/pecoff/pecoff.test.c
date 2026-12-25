@@ -162,7 +162,8 @@ static void test_files(const char *path) {
     result = object_file_syminfo(&file, path, start + 0x100);
     check_symbol("behind the image", &result, NULL, 0);
     result = object_file_pcinfo(&file, path, start + 0x10);
-    check_error("no debug information", &result, "no debug info in PE/COFF");
+    check_frame("only the symbol without debug information", &result, 0, 1, "",
+                0, is_64 ? "_first" : "first");
 
     file = pe_debug_file(is_64);
     result = object_file_pcinfo(&file, path, start + 4);

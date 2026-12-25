@@ -82,8 +82,7 @@ static int print_frame(struct print_data *pdata, uintptr_t pc,
   }
 
   fprintf(pdata->f, "0x%lx %s\n\t%s:%d\n", (unsigned long)pc,
-          function == NULL ? "???" : function,
-          filename == NULL ? "???" : filename, lineno);
+          function == NULL ? "???" : function, filename, lineno);
   return 0;
 }
 

@@ -47,7 +47,6 @@ int backtrace_initialize(struct backtrace_state *state,
                          backtrace_error_callback error_callback, void *data,
                          fileline *fileline_fn) {
   backtrace_close(descriptor, error_callback, data);
-  state->fileline_data = NULL;
   if (!state->threaded) {
     state->syminfo_fn = unknown_syminfo;
   } else {

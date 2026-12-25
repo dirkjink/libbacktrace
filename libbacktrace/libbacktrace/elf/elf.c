@@ -5730,7 +5730,7 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
 
           // Literal value.
 
-          if (uncompressed_offset > 0) {
+          if (uncompressed_offset > dict_start_offset) {
             prev = uncompressed[uncompressed_offset - 1];
           } else {
             prev = 0;

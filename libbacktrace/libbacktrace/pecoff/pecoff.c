@@ -1062,8 +1062,9 @@ int backtrace_initialize(struct backtrace_state *state,
 
 #ifdef HAVE_WINDOWS_H
   // Don't register for notifications on behalf of a DLL: we can't undo it,
-  // and Windows would call us after the DLL has been unloaded.
-  if (is_executable) {
+  // and Windows would call us after the DLL has been unloaded.  Windows calls
+  // us in the thread that loads a DLL, so STATE must allow for threads.
+  if (is_executable && state->threaded) {
     nt_dll_handle = GetModuleHandleW(L"ntdll.dll");
     if (nt_dll_handle) {
       LDR_REGISTER_FUNCTION register_func;

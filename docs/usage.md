@@ -426,7 +426,7 @@ beside the program, which `dsymutil app` creates.
 | Function names, but `???:0` or `:0` for the position | The code was compiled without `-g`. |
 | Only `???` for your own functions | The program was stripped completely. Use `strip -g`, or keep a [debug file](#ship-without-debug-information). |
 | File and line, but `???` for the function | The program was compiled with `-gsplit-dwarf`. The library does not read `.dwo` files; compile without that option. |
-| `???` for a library opened with `dlopen()` | On ELF systems and macOS, the library sees only the modules that were loaded when it first read debug information. Open plugins before the first backtrace if you can. |
+| `???` for a library opened with `dlopen()` | On ELF systems and macOS, the library sees only the modules that were loaded when it first read debug information; on Windows, a state sees later ones only with the flag THREADED. Open plugins before the first backtrace if you can. |
 | Error callback with `errnum` -1 | There is no usable debug information or symbol table. If `errnum` is greater than 0, it is an `errno` value. |
 | Every call reports "failed to read executable information" | The first attempt failed, and the state remembers that. The error of the first call names the cause. |
 | A function is missing | The compiler turned its last call into a jump. Compile with `-fno-optimize-sibling-calls` to see it. |

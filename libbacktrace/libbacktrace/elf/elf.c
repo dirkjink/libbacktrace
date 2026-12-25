@@ -5278,6 +5278,7 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
   unsigned int lc;
   unsigned int lp;
   unsigned int pb;
+  int have_props;
   uint32_t range;
   uint32_t code;
   uint32_t lstate;
@@ -5399,6 +5400,7 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
   lc = 0;
   lp = 0;
   pb = 0;
+  have_props = 0;
   lstate = 0;
   while (off < compressed_size) {
     unsigned char control;
@@ -5520,6 +5522,11 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
           elf_uncompress_failed();
           return 0;
         }
+        have_props = 1;
+      } else if (unlikely(!have_props)) {
+        // The first LZMA chunk must set the properties and the state.
+        elf_uncompress_failed();
+        return 0;
       }
 
       if (control >= 0xa0) {
@@ -5794,6 +5801,12 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
 
       off = *poffset;
     }
+  }
+
+  // The caller uses all of the announced size.
+  if (unlikely(uncompressed_offset != uncompressed_size)) {
+    elf_uncompress_failed();
+    return 0;
   }
 
   // We have reached the end of the block.  Pad to four byte

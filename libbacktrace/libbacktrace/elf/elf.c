@@ -281,7 +281,7 @@ typedef struct {
   uint32_t namesz;
   uint32_t descsz;
   uint32_t type;
-  char name[1];
+  char name[];
 } __attribute__((packed)) b_elf_note;
 
 #define NT_GNU_BUILD_ID 3

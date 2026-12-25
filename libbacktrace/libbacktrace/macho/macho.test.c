@@ -221,6 +221,25 @@ static void test_unusable_dwarf(const char *path) {
   }
 }
 
+// A program with debug information and an empty symbol table at offset 0: the
+// load command for the UUID becomes the one for the symbols.
+static void test_empty_symbol_table(const char *path) {
+  for (int is_64 = 0; is_64 <= 1; ++is_64) {
+    struct object_file file = macho_debug_file(is_64, 1);
+    const size_t command = is_64 ? 32 : 28;
+    struct lookup result;
+
+    object_file_set(&file, command, 2, 4);  // cmd: LC_SYMTAB
+    for (size_t field = 8; field < 24; field += 4) {
+      object_file_set(&file, command + field, 0, 4);
+    }
+    result = object_file_pcinfo(&file, path, ADDRESS + 4);
+    check_plain_line("line next to an empty symbol table", &result);
+    result = object_file_syminfo(&file, path, ADDRESS + 4);
+    check_symbol("empty symbol table", &result, NULL, 0);
+  }
+}
+
 static void test_symbols(const char *path) {
   struct object_file file;
   struct lookup result;
@@ -395,6 +414,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     object_file_set_flags(flags);
     test_symbols(path);
     test_lines(path, flags);
+    test_empty_symbol_table(path);
   }
   object_file_set_flags(FILE_FLAGS_MIN);
   test_unusable_dwarf(path);

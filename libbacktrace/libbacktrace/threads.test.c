@@ -9,7 +9,9 @@
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
+#include <libbacktrace/private/config.h>
 #include <libbacktrace/private/filenames.h>
+#include <libbacktrace/private/internal.h>
 #include <libbacktrace/testing/testlib.h>
 
 #include <assert.h>
@@ -102,9 +104,29 @@ static void test1(void) {
   failures += this_fail;
 }
 
+// Test that a state stays in use if one of the threads that initialized it at
+// the same time has failed, for example for lack of file descriptors.
+
+static void test_failed_thread(void) __attribute__((unused));
+
+static void test_failed_thread(void) {
+  struct backtrace_state *thread_state = state;
+  int failed;
+
+  // What the failing thread leaves behind.
+  thread_state->fileline_initialization_failed = 1;
+  failed = (int)(uintptr_t)test1_thread(NULL);
+  thread_state->fileline_initialization_failed = 0;
+
+  printf("%s: backtrace_full after a failure in another thread\n",
+         failed ? "FAIL" : "PASS");
+  failures += failed;
+}
+
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: backtrace_full() called by many threads at once
-  //   with one state that was created with the flag THREADED.
+  //   with one state that was created with the flag THREADED; and with a
+  //   state that one thread could not initialize, but another one could.
   // Success criteria: each thread gets the right file, line and
   //   function in every frame.
   // Why it matters: the first calls all read the debug information; a
@@ -116,6 +138,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 #if BACKTRACE_SUPPORTED
 #  if BACKTRACE_SUPPORTS_THREADS
   test1();
+  test_failed_thread();
 #  endif
 #endif
 

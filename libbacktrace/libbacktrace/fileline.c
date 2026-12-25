@@ -223,6 +223,17 @@ static int fileline_initialize(struct backtrace_state *state,
   const char *filename;
   char buf[FILENAME_BUF_SIZE];
 
+  // Look at the function first.  If several threads initialize the state at
+  // once and one of them fails, the result of the others still counts.
+  if (!state->threaded) {
+    fileline_fn = state->fileline_fn;
+  } else {
+    fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
+  }
+  if (fileline_fn != NULL) {
+    return 1;
+  }
+
   if (!state->threaded) {
     failed = state->fileline_initialization_failed;
   } else {
@@ -232,15 +243,6 @@ static int fileline_initialize(struct backtrace_state *state,
   if (failed) {
     error_callback(data, "failed to read executable information", -1);
     return 0;
-  }
-
-  if (!state->threaded) {
-    fileline_fn = state->fileline_fn;
-  } else {
-    fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
-  }
-  if (fileline_fn != NULL) {
-    return 1;
   }
 
   // We have not initialized the information.  Do it now.
@@ -351,6 +353,8 @@ static int fileline_initialize(struct backtrace_state *state,
 int backtrace_pcinfo(struct backtrace_state *state, uintptr_t pc,
                      backtrace_full_callback callback,
                      backtrace_error_callback error_callback, void *data) {
+  fileline fileline_fn;
+
   if (error_callback == NULL) {
     error_callback = backtrace_ignore_error;
   }
@@ -359,11 +363,13 @@ int backtrace_pcinfo(struct backtrace_state *state, uintptr_t pc,
     return 0;
   }
 
-  if (state->fileline_initialization_failed) {
-    return 0;
+  if (!state->threaded) {
+    fileline_fn = state->fileline_fn;
+  } else {
+    fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
   }
 
-  return state->fileline_fn(state, pc, callback, error_callback, data);
+  return fileline_fn(state, pc, callback, error_callback, data);
 }
 
 // Given a PC, find the symbol for it, and its value.
@@ -371,6 +377,8 @@ int backtrace_pcinfo(struct backtrace_state *state, uintptr_t pc,
 int backtrace_syminfo(struct backtrace_state *state, uintptr_t addr,
                       backtrace_syminfo_callback callback,
                       backtrace_error_callback error_callback, void *data) {
+  syminfo syminfo_fn;
+
   if (error_callback == NULL) {
     error_callback = backtrace_ignore_error;
   }
@@ -379,11 +387,13 @@ int backtrace_syminfo(struct backtrace_state *state, uintptr_t addr,
     return 0;
   }
 
-  if (state->fileline_initialization_failed) {
-    return 0;
+  if (!state->threaded) {
+    syminfo_fn = state->syminfo_fn;
+  } else {
+    syminfo_fn = backtrace_atomic_load_pointer(&state->syminfo_fn);
   }
 
-  state->syminfo_fn(state, addr, callback, error_callback, data);
+  syminfo_fn(state, addr, callback, error_callback, data);
   return 1;
 }
 

@@ -1611,7 +1611,7 @@ static int is_discarded_address(uint64_t address, int size) {
 //     11: low == 12, high == 15, unit 2
 //     12: low == 20, high == 30, unit 1
 //
-// In such a case, for pc == 17, a search using units_addr_search will
+// In such a case, for pc == 17, a search using unit_addrs_search will
 // return entry 11.  However, pc == 17 doesn't fit in that range.  We
 // actually want range 10.
 //

@@ -799,7 +799,7 @@ static int elf_is_symlink(const char *filename) {
 
 // Return the results of reading the symlink FILENAME in a buffer
 // allocated by backtrace_alloc.  Return the length of the buffer in
-// *LEN.
+// *PLEN.
 
 static char *elf_readlink(struct backtrace_state *state, const char *filename,
                           backtrace_error_callback error_callback, void *data,

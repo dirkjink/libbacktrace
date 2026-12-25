@@ -21,7 +21,7 @@
 // Mach-O file header for a 32-bit executable.
 
 struct macho_header_32 {
-  uint32_t magic;       // Magic number (MACH_O_MAGIC_32)
+  uint32_t magic;       // Magic number (MACH_O_MH_MAGIC_32)
   uint32_t cputype;     // CPU type
   uint32_t cpusubtype;  // CPU subtype
   uint32_t filetype;    // Type of file (object, executable)
@@ -33,7 +33,7 @@ struct macho_header_32 {
 // Mach-O file header for a 64-bit executable.
 
 struct macho_header_64 {
-  uint32_t magic;       // Magic number (MACH_O_MAGIC_64)
+  uint32_t magic;       // Magic number (MACH_O_MH_MAGIC_64)
   uint32_t cputype;     // CPU type
   uint32_t cpusubtype;  // CPU subtype
   uint32_t filetype;    // Type of file (object, executable)

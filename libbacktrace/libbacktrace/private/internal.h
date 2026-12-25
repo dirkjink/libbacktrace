@@ -233,7 +233,7 @@ static inline void backtrace_vector_free(
 
 // Read initial debug data from a descriptor, and set the
 // fileline_data, syminfo_fn, and syminfo_data fields of STATE.
-// Return the fileln_fn field in *FILELN_FN--this is done this way so
+// Return the fileline_fn field in *FILELINE_FN--this is done this way so
 // that the synchronization code is only implemented once.  This is
 // called after the descriptor has first been opened.  It will close
 // the descriptor if it is no longer needed.  Returns 1 on success, 0

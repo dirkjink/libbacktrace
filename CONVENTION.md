@@ -99,6 +99,8 @@ specification, and why:
 - Names: `lower_case`, macros `UPPER_CASE`; public functions and types
   start with `backtrace_`, new macros with `LIBBACKTRACE_`; file-local
   functions are `static` ([CODE-20](https://dirkjink.github.io/cmake-canonical/spec/code/#code-20), [CODE-21](https://dirkjink.github.io/cmake-canonical/spec/code/#code-21)).
+- `NULL`, and `bool` from `<stdbool.h>` in new code; the existing interfaces
+  use `int` for truth values ([CODE-33](https://dirkjink.github.io/cmake-canonical/spec/code/#code-33)).
 - US English; comments say why and use `//`; the public API is documented
   with `///`; a TODO reads `TODO(<issue or phase>): <next action>`
   ([CODE-34](https://dirkjink.github.io/cmake-canonical/spec/code/#code-34) to [CODE-37](https://dirkjink.github.io/cmake-canonical/spec/code/#code-37)).

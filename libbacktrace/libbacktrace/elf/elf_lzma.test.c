@@ -550,6 +550,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
                                    &uncompressed_bufsize)) {
       fprintf(stderr, ("lzma large: "
                        "benchmark backtrace_uncompress_lzma failed\n"));
+      ++failures;
       goto done;
     }
 

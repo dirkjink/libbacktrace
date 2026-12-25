@@ -522,6 +522,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
                                    NULL, uncompressed_buf, orig_bufsize)) {
       fprintf(stderr, ("zstd large: "
                        "benchmark backtrace_uncompress_zstd failed\n"));
+      ++failures;
       goto done;
     }
 

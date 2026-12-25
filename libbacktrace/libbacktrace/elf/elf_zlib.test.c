@@ -452,6 +452,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
             &uncompressed_bufsize)) {
       fprintf(stderr, ("inflate large: "
                        "benchmark backtrace_uncompress_zdebug failed\n"));
+      ++failures;
       goto done;
     }
 

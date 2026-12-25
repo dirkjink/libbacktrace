@@ -292,7 +292,30 @@ static int macho_nodebug(struct backtrace_state *state, uintptr_t pc,
       callback, error_callback, data);
 }
 
-// Add a single DWARF section to DWARF_SECTIONS, if we need the
+// The views of the DWARF sections of a file.
+
+struct macho_dwarf_views {
+  struct backtrace_view view[DEBUG_MAX];
+  int valid[DEBUG_MAX];
+};
+
+// Release VIEWS.  This is for a file whose DWARF sections nothing refers to.
+
+static void macho_release_dwarf_views(struct backtrace_state *state,
+                                      struct macho_dwarf_views *views,
+                                      backtrace_error_callback error_callback,
+                                      void *data) {
+  int i;
+
+  for (i = 0; i < (int)DEBUG_MAX; ++i) {
+    if (views->valid[i]) {
+      backtrace_release_view(state, &views->view[i], error_callback, data);
+      views->valid[i] = 0;
+    }
+  }
+}
+
+// Add a single DWARF section to DWARF_SECTIONS and VIEWS, if we need the
 // section.  Returns 1 on success, 0 on failure.
 
 static int macho_add_dwarf_section(struct backtrace_state *state,
@@ -300,21 +323,27 @@ static int macho_add_dwarf_section(struct backtrace_state *state,
                                    off_t offset, uint64_t size,
                                    backtrace_error_callback error_callback,
                                    void *data,
-                                   struct dwarf_sections *dwarf_sections) {
+                                   struct dwarf_sections *dwarf_sections,
+                                   struct macho_dwarf_views *views) {
   int i;
 
   for (i = 0; i < (int)DEBUG_MAX; ++i) {
     if (dwarf_section_names[i][0] != '\0' &&
         strncmp(sectname, dwarf_section_names[i], MACH_O_NAMELEN) == 0) {
-      struct backtrace_view section_view;
+      // The last section of a name counts.
+      if (views->valid[i]) {
+        backtrace_release_view(state, &views->view[i], error_callback, data);
+        views->valid[i] = 0;
+      }
 
       // One view for each section, unlike the single view for ELF.
 
       if (!backtrace_get_view(state, descriptor, offset, size, error_callback,
-                              data, &section_view)) {
+                              data, &views->view[i])) {
         return 0;
       }
-      dwarf_sections->data[i] = (const unsigned char *)section_view.data;
+      views->valid[i] = 1;
+      dwarf_sections->data[i] = (const unsigned char *)views->view[i].data;
       dwarf_sections->size[i] = size;
       break;
     }
@@ -325,13 +354,11 @@ static int macho_add_dwarf_section(struct backtrace_state *state,
 // Collect DWARF sections from a DWARF segment.  Returns 1 on success,
 // 0 on failure.
 
-static int macho_add_dwarf_segment(struct backtrace_state *state,
-                                   int descriptor, off_t offset,
-                                   unsigned int cmd, const char *psecs,
-                                   size_t sizesecs, unsigned int nsects,
-                                   backtrace_error_callback error_callback,
-                                   void *data,
-                                   struct dwarf_sections *dwarf_sections) {
+static int macho_add_dwarf_segment(
+    struct backtrace_state *state, int descriptor, off_t offset,
+    unsigned int cmd, const char *psecs, size_t sizesecs, unsigned int nsects,
+    backtrace_error_callback error_callback, void *data,
+    struct dwarf_sections *dwarf_sections, struct macho_dwarf_views *views) {
   size_t sec_header_size;
   size_t secoffset;
   unsigned int i;
@@ -361,7 +388,7 @@ static int macho_add_dwarf_segment(struct backtrace_state *state,
         memcpy(&section, psecs + secoffset, sizeof section);
         macho_add_dwarf_section(state, descriptor, section.sectname,
                                 offset + (off_t)section.offset, section.size,
-                                error_callback, data, dwarf_sections);
+                                error_callback, data, dwarf_sections, views);
       } break;
 
       case MACH_O_LC_SEGMENT_64: {
@@ -370,7 +397,7 @@ static int macho_add_dwarf_segment(struct backtrace_state *state,
         memcpy(&section, psecs + secoffset, sizeof section);
         macho_add_dwarf_section(state, descriptor, section.sectname,
                                 offset + (off_t)section.offset, section.size,
-                                error_callback, data, dwarf_sections);
+                                error_callback, data, dwarf_sections, views);
       } break;
 
       default:
@@ -935,6 +962,7 @@ static int macho_add(struct backtrace_state *state, const char *filename,
   struct backtrace_view cmds_view;
   int cmds_view_valid;
   struct dwarf_sections dwarf_sections;
+  struct macho_dwarf_views dwarf_views;
   int have_dwarf;
   unsigned char uuid[MACH_O_UUID_LEN];
   int have_uuid;
@@ -944,6 +972,7 @@ static int macho_add(struct backtrace_state *state, const char *filename,
   *found_sym = 0;
 
   cmds_view_valid = 0;
+  memset(&dwarf_views, 0, sizeof dwarf_views);
 
   // The 32-bit and 64-bit file headers start out the same, so we can
   // just always read the 32-bit version.  A fat header is shorter but
@@ -1054,10 +1083,11 @@ static int macho_add(struct backtrace_state *state, const char *filename,
         memcpy(&segcmd, pcmd, sizeof segcmd);
         if (memcmp(segcmd.segname, "__DWARF\0\0\0\0\0\0\0\0\0",
                    MACH_O_NAMELEN) == 0) {
-          if (!macho_add_dwarf_segment(
-                  state, descriptor, offset, load_command.cmd,
-                  pcmd + sizeof segcmd, (load_command.cmdsize - sizeof segcmd),
-                  segcmd.nsects, error_callback, data, &dwarf_sections)) {
+          if (!macho_add_dwarf_segment(state, descriptor, offset,
+                                       load_command.cmd, pcmd + sizeof segcmd,
+                                       (load_command.cmdsize - sizeof segcmd),
+                                       segcmd.nsects, error_callback, data,
+                                       &dwarf_sections, &dwarf_views)) {
             goto fail;
           }
           have_dwarf = 1;
@@ -1070,10 +1100,11 @@ static int macho_add(struct backtrace_state *state, const char *filename,
         memcpy(&segcmd, pcmd, sizeof segcmd);
         if (memcmp(segcmd.segname, "__DWARF\0\0\0\0\0\0\0\0\0",
                    MACH_O_NAMELEN) == 0) {
-          if (!macho_add_dwarf_segment(
-                  state, descriptor, offset, load_command.cmd,
-                  pcmd + sizeof segcmd, (load_command.cmdsize - sizeof segcmd),
-                  segcmd.nsects, error_callback, data, &dwarf_sections)) {
+          if (!macho_add_dwarf_segment(state, descriptor, offset,
+                                       load_command.cmd, pcmd + sizeof segcmd,
+                                       (load_command.cmdsize - sizeof segcmd),
+                                       segcmd.nsects, error_callback, data,
+                                       &dwarf_sections, &dwarf_views)) {
             goto fail;
           }
           have_dwarf = 1;
@@ -1123,6 +1154,7 @@ static int macho_add(struct backtrace_state *state, const char *filename,
     // If we don't have a UUID, or it doesn't match, just ignore
     // this file.
     if (!have_uuid || memcmp(match_uuid, &uuid[0], MACH_O_UUID_LEN) != 0) {
+      macho_release_dwarf_views(state, &dwarf_views, error_callback, data);
       return 1;
     }
   }
@@ -1151,6 +1183,7 @@ static int macho_add(struct backtrace_state *state, const char *filename,
   return 1;
 
 fail:
+  macho_release_dwarf_views(state, &dwarf_views, error_callback, data);
   if (cmds_view_valid) {
     backtrace_release_view(state, &cmds_view, error_callback, data);
   }

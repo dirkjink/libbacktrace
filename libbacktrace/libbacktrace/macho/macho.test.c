@@ -149,6 +149,12 @@ static struct object_file macho_debug_file(int is_64, int with_dwarf) {
   return file;
 }
 
+// Where .debug_info is in the file above.
+static size_t debug_info_offset(int is_64) {
+  return is_64 ? 32 + 24 + 72 + ((size_t)DEBUG_MAX * 80)
+               : 28 + 24 + 56 + ((size_t)DEBUG_MAX * 68);
+}
+
 // A file with two architectures: one that no reader wants, and that of the
 // host with the content of PART.
 static struct object_file fat_file(const struct object_file *part, int is_64,
@@ -202,12 +208,10 @@ static void test_unusable_dwarf(const char *path) {
   for (int is_64 = 0; is_64 <= 1; ++is_64) {
     struct object_file file = macho_debug_file(is_64, 1);
     const size_t header_size = is_64 ? 32 : 28;
-    const size_t debug_info = header_size + 24 + (is_64 ? 72 : 56) +
-                              ((size_t)DEBUG_MAX * (is_64 ? 80 : 68));
     struct lookup result;
 
     put_symbols(&file, is_64, header_size);
-    object_file_set(&file, debug_info + 4, 99, 2);
+    object_file_set(&file, debug_info_offset(is_64) + 4, 99, 2);
     result = object_file_syminfo(&file, path, ADDRESS + 0x18);
     check_that(
         "the symbols stay if the DWARF cannot be used",
@@ -318,6 +322,18 @@ static void test_dsym(const char *path) {
   object_file_write(&debug, debug_path);
   result = object_file_pcinfo(&program, path, ADDRESS + 4);
   check_error("dSYM file of another program", &result, "no debug info");
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  check_that("nothing is kept of the dSYM file of another program",
+             object_file_kept_blocks(&program, path, ADDRESS + 4) == 1);
+  {
+    struct object_file unusable = macho_debug_file(1, 1);
+
+    object_file_set(&unusable, debug_info_offset(1) + 4, 99, 2);
+    object_file_write(&unusable, debug_path);
+    check_that("nothing is kept of a dSYM file with unusable DWARF",
+               object_file_kept_blocks(&program, path, ADDRESS + 4) == 1);
+  }
+#endif
 
   // A damaged dSYM file, and a program with symbols: macho_file() with the
   // load command for the UUID in front of the one for the symbols.

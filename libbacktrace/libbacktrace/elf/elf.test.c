@@ -672,6 +672,47 @@ static void test_debugaltlink(const char *path) {
   check_error("name of the other file is cut off", &result, "no debug info");
 }
 
+// Symbols at the same address and inside each other.
+static void test_nested_symbols(const char *path) {
+  static const struct {
+    const char *name;
+    uint32_t offset;
+    uint32_t size;
+  } functions[] = {
+      {"alias1", 0, 0},    {"outer", 0, 0x80},  {"alias2", 0, 0},
+      {"alias3", 0, 0},    {"inner1", 0x10, 8}, {"inner2", 0x20, 8},
+      {"inner3", 0x30, 8}, {"label", 0x30, 0},  {"other", 0x90, 0x10}};
+  static const struct {
+    uint32_t offset;
+    const char *name;
+    uint32_t start;
+  } lookups[] = {{0, "outer", 0},        {8, "outer", 0},
+                 {0x14, "inner1", 0x10}, {0x18, "outer", 0},
+                 {0x30, "inner3", 0x30}, {0x7f, "outer", 0},
+                 {0x80, NULL, 0},        {0x90, "other", 0x90}};
+  struct object_file symbols = {.size = 0};
+  struct object_file names = {.size = 0};
+  struct object_file file;
+  struct elf_file elf;
+
+  (void)object_file_put_string(&names, "");
+  for (size_t i = 0; i < sizeof functions / sizeof functions[0]; ++i) {
+    put_symbol(&symbols, object_file_put_string(&names, functions[i].name),
+               TEXT + functions[i].offset, functions[i].size, 2, 1);
+  }
+  begin_file(&elf, 0);
+  add_section(&elf, ".symtab", SYMTAB, 0, 0, (uint32_t)elf.count + 1,
+              symbols.data, symbols.size);
+  add_section(&elf, ".strtab", STRTAB, 0, 0, 0, names.data, names.size);
+  file = end_file(&elf);
+  for (size_t i = 0; i < sizeof lookups / sizeof lookups[0]; ++i) {
+    const struct lookup result =
+        object_file_syminfo(&file, path, TEXT + lookups[i].offset);
+    check_symbol("nested symbols", &result, lookups[i].name,
+                 lookups[i].name == NULL ? 0 : TEXT + lookups[i].start);
+  }
+}
+
 // Add .gnu_debugdata with SYMBOLS as an xz file with one stored chunk, or
 // with nothing in it.
 static void add_minidebug(struct elf_file *elf,
@@ -817,10 +858,11 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   files off or change them at each byte, and make each allocation fail in
   //   turn.
   // Success criteria: an address inside a function gives its name, start and
-  //   size, or its file and line; a debug file with another checksum or
-  //   build ID does not count; each wrong field gives one error that names
-  //   it; a damaged debug file does not hide the symbols of the program; a
-  //   damaged file ends without a crash.
+  //   size, also if other symbols are at the same address or inside it, or its
+  //   file and line; a debug file with another checksum or build ID does not
+  //   count; each wrong field gives one error that names it; a damaged debug
+  //   file does not hide the symbols of the program; a damaged file ends
+  //   without a crash.
   // Why it matters: linkers do not produce these files on request, and a
   //   program with a damaged file must not crash when it reports an error.
   char path[1024];
@@ -836,6 +878,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   }
   object_file_set_flags(0);
   test_late_thread(path);
+  test_nested_symbols(path);
   test_errors(path);
   test_extended_numbers(path);
   test_function_descriptors(path);

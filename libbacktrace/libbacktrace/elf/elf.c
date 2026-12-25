@@ -336,6 +336,8 @@ struct elf_symbol {
   uintptr_t address;
   // The size of the symbol.
   size_t size;
+  // The highest end of this symbol and of all symbols before it.
+  uintptr_t max_end;
 };
 
 // Information to pass to elf_syminfo.
@@ -507,7 +509,8 @@ static int elf_nodebug(struct backtrace_state *state, uintptr_t pc,
       callback, error_callback, data);
 }
 
-// Compare struct elf_symbol for qsort.
+// Compare struct elf_symbol for qsort: by address, and the larger one of two
+// symbols at the same address first, as the outer one.
 
 static int elf_symbol_compare(const void *v1, const void *v2) {
   const struct elf_symbol *e1 = (const struct elf_symbol *)v1;
@@ -519,26 +522,43 @@ static int elf_symbol_compare(const void *v1, const void *v2) {
   if (e1->address > e2->address) {
     return 1;
   }
-  return 0;
-}
-
-// Compare an ADDR against an elf_symbol for bsearch.  We allocate one
-// extra entry in the array so that this can look safely at the next
-// entry.
-
-static int elf_symbol_search(const void *vkey, const void *ventry) {
-  const uintptr_t *key = (const uintptr_t *)vkey;
-  const struct elf_symbol *entry = (const struct elf_symbol *)ventry;
-  uintptr_t addr;
-
-  addr = *key;
-  if (addr < entry->address) {
+  if (e1->size > e2->size) {
     return -1;
   }
-  if (addr >= entry->address + entry->size) {
+  if (e1->size < e2->size) {
     return 1;
   }
   return 0;
+}
+
+// Return the innermost symbol in the COUNT sorted SYMBOLS that contains ADDR,
+// or NULL.  Symbols can have the same address or be inside each other, so
+// that bsearch could miss the one that contains ADDR.
+
+static const struct elf_symbol *elf_find_symbol(
+    const struct elf_symbol *symbols, size_t count, uintptr_t addr) {
+  size_t low = 0;
+  size_t high = count;
+
+  // Find the first symbol behind ADDR.
+  while (low < high) {
+    const size_t mid = low + ((high - low) / 2);
+
+    if (symbols[mid].address <= addr) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+
+  // Go back until no symbol can contain ADDR any more.
+  while (low > 0 && symbols[low - 1].max_end > addr) {
+    --low;
+    if (addr - symbols[low].address < symbols[low].size) {
+      return &symbols[low];
+    }
+  }
+  return NULL;
 }
 
 // Return non-zero if SYM should be included in the syminfo symbol
@@ -656,6 +676,17 @@ static int elf_initialize_syminfo(
 
   backtrace_qsort(elf_symbols, elf_symbol_count, sizeof(struct elf_symbol),
                   elf_symbol_compare);
+  for (i = 0; i < elf_symbol_count; ++i) {
+    uintptr_t end = elf_symbols[i].address + elf_symbols[i].size;
+
+    if (end < elf_symbols[i].address) {
+      end = UINTPTR_MAX;
+    }
+    if (i > 0 && end < elf_symbols[i - 1].max_end) {
+      end = elf_symbols[i - 1].max_end;
+    }
+    elf_symbols[i].max_end = end;
+  }
 
   sdata->next = NULL;
   sdata->symbols = elf_symbols;
@@ -708,16 +739,14 @@ static void elf_syminfo(
     backtrace_syminfo_callback callback,
     backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
   struct elf_syminfo_data *edata;
-  struct elf_symbol *sym = NULL;
+  const struct elf_symbol *sym = NULL;
   void *mdata;
   struct backtrace_moredata md;
 
   if (!state->threaded) {
     for (edata = (struct elf_syminfo_data *)state->syminfo_data; edata != NULL;
          edata = edata->next) {
-      sym = ((struct elf_symbol *)bsearch(&addr, edata->symbols, edata->count,
-                                          sizeof(struct elf_symbol),
-                                          elf_symbol_search));
+      sym = elf_find_symbol(edata->symbols, edata->count, addr);
       if (sym != NULL) {
         break;
       }
@@ -732,9 +761,7 @@ static void elf_syminfo(
         break;
       }
 
-      sym = ((struct elf_symbol *)bsearch(&addr, edata->symbols, edata->count,
-                                          sizeof(struct elf_symbol),
-                                          elf_symbol_search));
+      sym = elf_find_symbol(edata->symbols, edata->count, addr);
       if (sym != NULL) {
         break;
       }

@@ -3379,9 +3379,10 @@ static int read_line_program(struct backtrace_state *state,
       op_index = (unsigned int)((op_index + advance) % hdr->max_ops_per_insn);
       lineno =
           add_to_lineno(lineno, hdr->line_base + (int)(op % hdr->line_range));
-      if (!discarded) {
-        add_line(state, ddata, address, filename, lineno, (int)disc,
-                 line_buf->error_callback, line_buf->data, vec);
+      if (!discarded &&
+          !add_line(state, ddata, address, filename, lineno, (int)disc,
+                    line_buf->error_callback, line_buf->data, vec)) {
+        return 0;
       }
       disc = 0;
     } else if (op == DW_LNS_extended_op) {
@@ -3471,9 +3472,10 @@ static int read_line_program(struct backtrace_state *state,
     } else {
       switch (op) {
         case DW_LNS_copy:
-          if (!discarded) {
-            add_line(state, ddata, address, filename, lineno, (int)disc,
-                     line_buf->error_callback, line_buf->data, vec);
+          if (!discarded &&
+              !add_line(state, ddata, address, filename, lineno, (int)disc,
+                        line_buf->error_callback, line_buf->data, vec)) {
+            return 0;
           }
           disc = 0;
           break;

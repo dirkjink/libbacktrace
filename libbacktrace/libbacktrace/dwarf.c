@@ -4194,7 +4194,7 @@ static void read_function_info(
   while (unit_buf.left > 0) {
     if (!read_function_entry(state, ddata, u, 0, &unit_buf, lhdr,
                              error_callback, data, pfvec, pfvec, 0)) {
-      return;
+      goto fail;
     }
   }
 
@@ -4207,7 +4207,7 @@ static void read_function_info(
   p = ((struct function_addrs *)backtrace_vector_grow(
       state, sizeof(struct function_addrs), error_callback, data, &pfvec->vec));
   if (p == NULL) {
-    return;
+    goto fail;
   }
   p->low = 0;
   --p->low;
@@ -4227,7 +4227,7 @@ static void read_function_info(
     addrs = ((struct function_addrs *)backtrace_vector_finish(
         state, &fvec->vec, error_callback, data));
     if (addrs == NULL) {
-      return;
+      goto fail;
     }
     fvec->count = 0;
   }
@@ -4237,6 +4237,17 @@ static void read_function_info(
 
   *ret_addrs = addrs;
   *ret_addrs_count = addrs_count;
+  return;
+
+fail:
+  // FVEC must not take the functions along to the next unit.
+  if (fvec == NULL) {
+    backtrace_vector_free(state, &lvec.vec, error_callback, data);
+  } else {
+    fvec->vec.alc += fvec->vec.size;
+    fvec->vec.size = 0;
+    fvec->count = 0;
+  }
 }
 
 // See if PC is inlined in FUNCTION.  If it is, print out the inlined

@@ -37,6 +37,12 @@ fi
 
 echo "allocs: $allocs"
 
+# The sanitizers end a program with status 1 by default, which is also how the
+# program says that an allocation failed. Give them a status of their own.
+ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}exitcode=99"
+UBSAN_OPTIONS="${UBSAN_OPTIONS:+$UBSAN_OPTIONS:}exitcode=99"
+export ASAN_OPTIONS UBSAN_OPTIONS
+
 step=1
 i=1
 passes=0

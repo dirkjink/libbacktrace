@@ -536,18 +536,24 @@ static void xcoff_syminfo(
   }
 }
 
-// Return the name of an XCOFF symbol.
+// The size of a buffer for a name that is stored in the symbol table: up to
+// SYMNMLEN bytes in a symbol and up to FILNMLEN bytes in the entry of a file.
+
+#define NAME_BUF_SIZE (FILNMLEN + 1)
+
+// Return the name of an XCOFF symbol.  This is a pointer into STRTAB, or BUF
+// with a copy of a name from the symbol table, whose view is released later.
+// Use xcoff_keep_name for a name that has to stay.
 
 static const char *xcoff_symname(const b_xcoff_syment *asym,
                                  const unsigned char *strtab,
-                                 size_t strtab_size) {
+                                 size_t strtab_size,
+                                 char buf[NAME_BUF_SIZE] ATTRIBUTE_UNUSED) {
 #if BACKTRACE_XCOFF_SIZE == 32
   if (asym->n_zeroes != 0) {
-    // Make a copy as we will release the symtab view.
-    char name[SYMNMLEN + 1];
-    strncpy(name, asym->n_name, SYMNMLEN);
-    name[SYMNMLEN] = '\0';
-    return strdup(name);
+    memcpy(buf, asym->n_name, SYMNMLEN);
+    buf[SYMNMLEN] = '\0';
+    return buf;
   }
 #endif
   if (asym->n_sclass & 0x80) {
@@ -557,6 +563,28 @@ static const char *xcoff_symname(const b_xcoff_syment *asym,
     return NULL;
   }
   return (const char *)strtab + asym->n_offset;
+}
+
+// Return NAME for data that lives as long as STATE.  A name in the string
+// table stays as it is; one in BUF is copied to memory of STATE, which is
+// never released.  Returns NULL without a name or after an error.
+
+static const char *xcoff_keep_name(struct backtrace_state *state,
+                                   const char *name, const char *buf,
+                                   backtrace_error_callback error_callback,
+                                   void *data) {
+  size_t size;
+  char *copy;
+
+  if (name != buf) {
+    return name;
+  }
+  size = strlen(name) + 1;
+  copy = (char *)backtrace_alloc(state, size, error_callback, data);
+  if (copy != NULL) {
+    memcpy(copy, name, size);
+  }
+  return copy;
 }
 
 // Return whether symbol I of NSYMS is a function that is defined in one of
@@ -584,6 +612,7 @@ static int xcoff_initialize_syminfo(
   size_t xcoff_symbol_count;
   size_t xcoff_symbol_size;
   struct xcoff_symbol *xcoff_symbols;
+  char buf[NAME_BUF_SIZE];
   size_t i;
   unsigned int j;
 
@@ -610,7 +639,9 @@ static int xcoff_initialize_syminfo(
     const b_xcoff_syment *asym = &syms[i];
     if (xcoff_is_function(syms, i, nsyms, nscns)) {
       const b_xcoff_auxent *aux = (const b_xcoff_auxent *)(asym + 1);
-      xcoff_symbols[j].name = xcoff_symname(asym, strtab, strtab_size);
+      xcoff_symbols[j].name =
+          xcoff_keep_name(state, xcoff_symname(asym, strtab, strtab_size, buf),
+                          buf, error_callback, data);
       xcoff_symbols[j].address =
           libbacktrace_add_base(asym->n_value, base_address);
       // x_fsize will be 0 if there is no debug information.
@@ -863,6 +894,7 @@ static int xcoff_initialize_fileline(
   const b_xcoff_auxent *aux;
   const char *filename;
   const char *name;
+  char buf[NAME_BUF_SIZE];
   struct xcoff_incl *incl;
   uintptr_t begin;
   uintptr_t end;
@@ -904,7 +936,9 @@ static int xcoff_initialize_fileline(
             state, sizeof(struct xcoff_incl), error_callback, data,
             &fdata->incl_vec.vec));
         if (incl != NULL) {
-          incl->filename = xcoff_symname(asym, strtab, strtab_size);
+          incl->filename = xcoff_keep_name(
+              state, xcoff_symname(asym, strtab, strtab_size, buf), buf,
+              error_callback, data);
           incl->begin = begin;
           incl->end = end;
           ++fdata->incl_vec.count;
@@ -913,7 +947,7 @@ static int xcoff_initialize_fileline(
         break;
 
       case C_FILE:
-        filename = xcoff_symname(asym, strtab, strtab_size);
+        filename = xcoff_symname(asym, strtab, strtab_size, buf);
         if (filename == NULL) {
           break;
         }
@@ -928,17 +962,16 @@ static int xcoff_initialize_fileline(
             strcmp(filename, ".file") == 0) {
           aux = (const b_xcoff_auxent *)(asym + 1);
           if (aux->x_file.x_name.x_zeroes != 0) {
-            // Make a copy as we will release the symtab view.
-            char name[FILNMLEN + 1];
-            strncpy(name, aux->x_file.x_fname, FILNMLEN);
-            name[FILNMLEN] = '\0';
-            filename = strdup(name);
+            memcpy(buf, aux->x_file.x_fname, FILNMLEN);
+            buf[FILNMLEN] = '\0';
+            filename = buf;
           } else if (aux->x_file.x_name.x_offset < strtab_size) {
             filename = (const char *)strtab + aux->x_file.x_name.x_offset;
           } else {
             filename = NULL;
           }
         }
+        filename = xcoff_keep_name(state, filename, buf, error_callback, data);
         break;
 
       case C_EXT:
@@ -971,7 +1004,7 @@ static int xcoff_initialize_fileline(
         if (fsym == NULL) {
           break;
         }
-        name = xcoff_symname(asym, strtab, strtab_size);
+        name = xcoff_symname(asym, strtab, strtab_size, buf);
         if (name == NULL || strcmp(name, ".bf") != 0) {
           fsym = NULL;
           break;
@@ -988,7 +1021,9 @@ static int xcoff_initialize_fileline(
         if (fn == NULL) {
           break;
         }
-        fn->name = xcoff_symname(fsym, strtab, strtab_size);
+        fn->name = xcoff_keep_name(
+            state, xcoff_symname(fsym, strtab, strtab_size, buf), buf,
+            error_callback, data);
         fn->filename = filename;
         fn->sect_base = sects[fsym->n_scnum - 1].s_paddr;
         fn->pc = libbacktrace_add_base(fsym->n_value, base_address);

@@ -1475,6 +1475,15 @@ static int function_addrs_search(const void *vkey, const void *ventry) {
   return 0;
 }
 
+// Adds the address range from LOWPC to HIGHPC of RDATA, a unit or a function,
+// to the vector VEC.  add_ranges calls it for each range.  Returns 1 on
+// success, 0 on failure.
+
+typedef int (*add_range_fn)(struct backtrace_state *state, void *rdata,
+                            uintptr_t lowpc, uintptr_t highpc,
+                            backtrace_error_callback error_callback, void *data,
+                            void *vec);
+
 // Add a new compilation unit address range to a vector.  This is
 // called via add_ranges.  Returns 1 on success, 0 on failure.
 
@@ -2193,16 +2202,14 @@ static void update_pcrange(const struct attr *attr, const struct attr_val *val,
 // Call ADD_RANGE for a low/high PC pair.  Returns 1 on success, 0 on
 // error.
 
-static int add_low_high_range(
-    struct backtrace_state *state, const struct dwarf_sections *dwarf_sections,
-    struct libbacktrace_base_address base_address, int is_bigendian,
-    struct unit *u, const struct pcrange *pcrange,
-    int (*add_range)(struct backtrace_state *state, void *rdata,
-                     uintptr_t lowpc, uintptr_t highpc,
-                     backtrace_error_callback error_callback, void *data,
-                     void *vec),
-    void *rdata, backtrace_error_callback error_callback, void *data,
-    void *vec) {
+static int add_low_high_range(struct backtrace_state *state,
+                              const struct dwarf_sections *dwarf_sections,
+                              struct libbacktrace_base_address base_address,
+                              int is_bigendian, struct unit *u,
+                              const struct pcrange *pcrange,
+                              add_range_fn add_range, void *rdata,
+                              backtrace_error_callback error_callback,
+                              void *data, void *vec) {
   uintptr_t lowpc;
   uintptr_t highpc;
 
@@ -2238,16 +2245,14 @@ static int add_low_high_range(
 // Call ADD_RANGE for each range read from .debug_ranges, as used in
 // DWARF versions 2 through 4.
 
-static int add_ranges_from_ranges(
-    struct backtrace_state *state, const struct dwarf_sections *dwarf_sections,
-    struct libbacktrace_base_address base_address, int is_bigendian,
-    struct unit *u, const struct pcrange *pcrange,
-    int (*add_range)(struct backtrace_state *state, void *rdata,
-                     uintptr_t lowpc, uintptr_t highpc,
-                     backtrace_error_callback error_callback, void *data,
-                     void *vec),
-    void *rdata, backtrace_error_callback error_callback, void *data,
-    void *vec) {
+static int add_ranges_from_ranges(struct backtrace_state *state,
+                                  const struct dwarf_sections *dwarf_sections,
+                                  struct libbacktrace_base_address base_address,
+                                  int is_bigendian, struct unit *u,
+                                  const struct pcrange *pcrange,
+                                  add_range_fn add_range, void *rdata,
+                                  backtrace_error_callback error_callback,
+                                  void *data, void *vec) {
   uintptr_t base = u->low_pc;
   struct dwarf_buf ranges_buf;
 
@@ -2307,11 +2312,7 @@ static int add_ranges_from_ranges(
 static int add_ranges_from_rnglists(
     struct backtrace_state *state, const struct dwarf_sections *dwarf_sections,
     struct libbacktrace_base_address base_address, int is_bigendian,
-    struct unit *u, const struct pcrange *pcrange,
-    int (*add_range)(struct backtrace_state *state, void *rdata,
-                     uintptr_t lowpc, uintptr_t highpc,
-                     backtrace_error_callback error_callback, void *data,
-                     void *vec),
+    struct unit *u, const struct pcrange *pcrange, add_range_fn add_range,
     void *rdata, backtrace_error_callback error_callback, void *data,
     void *vec) {
   uintptr_t base = u->low_pc;
@@ -2480,12 +2481,7 @@ static int add_ranges(struct backtrace_state *state,
                       const struct dwarf_sections *dwarf_sections,
                       struct libbacktrace_base_address base_address,
                       int is_bigendian, struct unit *u,
-                      const struct pcrange *pcrange,
-                      int (*add_range)(struct backtrace_state *state,
-                                       void *rdata, uintptr_t lowpc,
-                                       uintptr_t highpc,
-                                       backtrace_error_callback error_callback,
-                                       void *data, void *vec),
+                      const struct pcrange *pcrange, add_range_fn add_range,
                       void *rdata, backtrace_error_callback error_callback,
                       void *data, void *vec) {
   if (pcrange->have_lowpc && pcrange->have_highpc) {

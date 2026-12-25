@@ -17,9 +17,7 @@
 static int unknown_fileline(
     struct backtrace_state *state, uintptr_t pc,
     backtrace_full_callback callback,
-    backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data)
-
-{
+    backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
   if (!state->moredata) {
     return callback(data, pc, NULL, 0, NULL);
   }

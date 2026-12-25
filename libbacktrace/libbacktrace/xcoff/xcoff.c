@@ -838,9 +838,7 @@ static int xcoff_lookup_pc(
 
 static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
                           backtrace_full_callback callback,
-                          backtrace_error_callback error_callback, void *data)
-
-{
+                          backtrace_error_callback error_callback, void *data) {
   struct xcoff_fileline_data *fdata;
   int found;
   int ret;

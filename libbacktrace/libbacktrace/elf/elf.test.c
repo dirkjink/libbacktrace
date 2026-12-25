@@ -435,6 +435,21 @@ static void test_errors(const char *path) {
     check_error("no section headers", &result, "no section headers");
   }
 
+  {
+    // Two sections whose ends are 4 GiB apart: with a size_t of 32 bits, the
+    // end of the second one must not become smaller than its start.
+    struct object_file changed = debug;
+    const size_t last =
+        debug.size - ((size_t)2 * SECTION_SIZE) + SECTION_OFFSET;
+
+    object_file_set(&changed, last, 0x80000000, WORD);
+    object_file_set(&changed, last + (SECTION_LENGTH - SECTION_OFFSET),
+                    0x80000010, WORD);
+    result = object_file_pcinfo(&changed, path, TEXT + 4);
+    check_that("debug section behind the end of the file",
+               result.calls == 0 && result.errors == 1);
+  }
+
   // The first section with debug information, behind .text.
   object_file_set(
       &debug, debug.size - (DEBUG_MAX * (size_t)SECTION_SIZE) + SECTION_OFFSET,

@@ -6573,7 +6573,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       if (min_offset == 0 || sections[i].offset < min_offset) {
         min_offset = sections[i].offset;
       }
-      end = (off_t)((size_t)(sections[i].offset) + sections[i].size);
+      end = sections[i].offset + (off_t)sections[i].size;
       if (end > max_offset) {
         max_offset = end;
       }
@@ -6583,7 +6583,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       if (min_offset == 0 || zsections[i].offset < min_offset) {
         min_offset = zsections[i].offset;
       }
-      end = (off_t)((size_t)(zsections[i].offset) + zsections[i].size);
+      end = zsections[i].offset + (off_t)zsections[i].size;
       if (end > max_offset) {
         max_offset = end;
       }

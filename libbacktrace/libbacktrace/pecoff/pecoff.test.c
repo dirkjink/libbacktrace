@@ -209,6 +209,21 @@ static void test_similar_section_name(const char *path) {
   check_frame("section with a similar name", &result, 0, 1, "", 0, "");
 }
 
+// The last DWARF section ends 4 GiB behind the others: with a size_t of 32
+// bits, its end must not become smaller than its start.
+static void test_far_section(const char *path) {
+  struct object_file file = pe_debug_file(1);
+  const size_t header = 0x80 + 4 + 20 + 240 + ((size_t)(DEBUG_MAX - 1) * 40);
+  struct lookup result;
+
+  object_file_set(&file, header + 8, 0x80000010, 4);
+  object_file_set(&file, header + 16, 0x80000010, 4);
+  object_file_set(&file, header + 20, 0x80000000, 4);
+  result = object_file_pcinfo(&file, path, IMAGE_BASE + SECTION + 4);
+  check_that("debug section behind the end of the file",
+             result.calls == 0 && result.errors == 1);
+}
+
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the reader of PE/COFF files on small executables, PE32
   //   and PE32+, that the test writes: symbols, DWARF sections, a section
@@ -236,6 +251,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   }
   object_file_set_flags(FILE_FLAGS_MIN);
   test_similar_section_name(path);
+  test_far_section(path);
   file.size = 0;
   object_file_put_text(&file, "\177ELF", 256);
   result = object_file_syminfo(&file, path, start);

@@ -21,7 +21,7 @@ adds the others.
 | Platform | Architecture | Tested | Object format | Notes |
 | --- | --- | --- | --- | --- |
 | Ubuntu 24.04 LTS (glibc 2.39) | x86-64, i386, arm64 | 24.04.5 | ELF | The reference platform. x86-64 also with `-O0`, link time optimization and the sanitizers |
-| Alpine (musl) | x86-64 | 3.23.8, musl 1.2.5 | ELF | Without the tests that need dwz, which Alpine 3.23 has no package of |
+| Alpine (musl) | x86-64, i386 | 3.23.8, musl 1.2.5 | ELF | Without the tests that need dwz, which Alpine 3.23 has no package of |
 | Windows, MSYS2 UCRT64 | x86-64 | Windows Server 2025 (10.0.26100) | PE/COFF | Debug files found by `.gnu_debuglink` are not supported |
 | Windows, MSYS2 CLANGARM64 | arm64 | Windows 11 (10.0.26200) | PE/COFF | As above |
 | macOS | arm64 | 15.8.3 (not all tests passed) | Mach-O | Not proven yet: in the last run, for commit `c545d3d`, 50 of 52 tests passed. The correction in `816d0b5` has not run, because GitHub had no free runner |

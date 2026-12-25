@@ -413,7 +413,7 @@ unless it changes documentation only:
 | Linux with GCC 13 and 14, Clang 18 and 20 | preset `ci`, with object-testfiles |
 | Linux i386, arm64, `-O0`, LTO | all but the files of other tools; a missing tool is an error. The programs for other systems only with 64 bits |
 | ThreadSanitizer | `libbacktrace.threads.test` |
-| musl | in Alpine, without `dwz` and the programs for other systems of Clang and MinGW |
+| musl | in Alpine, for x86-64 and i386, without `dwz` and the programs for other systems of Clang and MinGW |
 | macOS, Windows (UCRT64, CLANGARM64) | on the real system |
 | presets | `asan`, `shared`, `multi`, `tidy` |
 | rationale | the three statements of each test |

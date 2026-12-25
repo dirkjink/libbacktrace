@@ -218,13 +218,22 @@ jobs:
   # container that is started here, because the checkout and the other steps
   # need tools that Alpine does not have. Alpine has no package of dwz, so
   # the tests that need it are left out. Dependabot does not update the image.
+  # With 32 bits, off_t is larger than size_t, as on the BSDs; the i386 job above
+  # has both in the same size.
   musl:
-    name: Linux (x86-64 musl)
+    name: Linux (${{ matrix.name }} musl)
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: x86-64, platform: linux/amd64 }
+          - { name: i386, platform: linux/386 }
     env:
+      PLATFORM: ${{ matrix.platform }}
       IMAGE: alpine:3.23.8@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
     steps:
       - name: Check out
@@ -234,7 +243,7 @@ jobs:
 
       - name: Configure, build and test
         run: |
-          docker run --rm --volume "$PWD/libbacktrace:/src:ro" "$IMAGE" sh -e -c '
+          docker run --rm --platform "$PLATFORM" --volume "$PWD/libbacktrace:/src:ro" "$IMAGE" sh -e -c '
             apk add --no-cache build-base cmake samurai xz xz-dev zlib-dev zstd-dev
             cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
             cmake --build /build

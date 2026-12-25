@@ -5894,6 +5894,7 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
   uint64_t index_uncompressed_size;
   unsigned char *mem;
   uint16_t *probs;
+  int ok;
   size_t compressed_block_size;
 
   // The format starts with a stream header and ends with a stream
@@ -6057,8 +6058,11 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
 
   // Uncompress the block, which follows the header.
   offset = 12;
-  if (!elf_uncompress_lzma_block(compressed, compressed_size, check, probs, mem,
-                                 index_uncompressed_size, &offset)) {
+  ok = elf_uncompress_lzma_block(compressed, compressed_size, check, probs, mem,
+                                 index_uncompressed_size, &offset);
+  backtrace_free(state, probs, LZMA_PROB_TOTAL_COUNT * sizeof(uint16_t),
+                 error_callback, data);
+  if (!ok) {
     backtrace_free(state, mem, index_uncompressed_size, error_callback, data);
     return 0;
   }

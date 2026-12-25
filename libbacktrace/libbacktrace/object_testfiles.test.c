@@ -180,10 +180,8 @@ int main(int argc, char **argv) {
   //   Each reader gets the files of its format, also some that it cannot use.
   // Success criteria: every lookup gives exactly the symbol, the frames and
   //   the errors of the file .expected, with and without threads. These files
-  //   were compared with llvm-symbolizer and llvm-nm; a comment in them names
-  //   each kind of difference and its reason. One is in many files: without a
-  //   line table, llvm-symbolizer takes a file name from the symbol table, and
-  //   the library reports none.
+  //   were compared with llvm-symbolizer and llvm-nm; the README.md beside
+  //   them and their comments explain the differences.
   // Why it matters: the files that the other tests build in memory show what
   //   we believe compilers and linkers write; these show what they do write.
   if (argc < 4) {

@@ -566,6 +566,38 @@ static void test_loaded_modules(const char *path) {
   object_file_remove(archive_path);
 }
 
+#if BACKTRACE_XCOFF_SIZE == 64
+
+// The debug sections of a member are at the end of all offsets, so that the
+// offset of the member is too much.
+static void test_far_member(const char *path) {
+  const struct object_file program = xcoff_file();
+  struct object_file module = xcoff_debug_file();
+  struct object_file archive;
+  struct lookup result;
+  char archive_path[4200];
+
+  absolute_path(archive_path, sizeof archive_path, path, ".a");
+  object_file_set(&module, FLAGS_OFFSET, F_SHROBJ, 2);
+  for (size_t i = 1; i <= 5; ++i) {
+    const size_t header = 24 + (i * 72);
+    object_file_set(&module, header + 24, 8, 8);
+    object_file_set(&module, header + 32, INT64_MAX - 0xf, 8);
+  }
+  archive = archive_file(&module, 0);
+  object_file_write(&archive, archive_path);
+  load_module(archive_path, "shr.o", MODULE_START);
+  result = object_file_pcinfo(&program, path, MODULE_START + TEXT_OFFSET + 4);
+  check_that("sections of a member behind the last offset",
+             result.errors == 1 &&
+                 strcmp(result.message, "XCOFF section out of range") == 0 &&
+                 result.frames[0].file[0] == '\0');
+  loaded_size = 0;
+  object_file_remove(archive_path);
+}
+
+#endif  // BACKTRACE_XCOFF_SIZE == 64
+
 // Archives with one wrong field, and one that is missing.
 static void test_damaged_archives(const char *path) {
   enum { FIRST_OFFSET = 68, HEADER = 128, NEXT = 20, NAME_LENGTH = 108 };
@@ -650,6 +682,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   test_modules(path);
   test_loaded_modules(path);
   test_damaged_archives(path);
+#if BACKTRACE_XCOFF_SIZE == 64
+  test_far_member(path);
+#endif
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_damage(path);
 #endif

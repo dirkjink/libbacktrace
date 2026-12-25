@@ -1304,7 +1304,10 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     if ((sects[i].s_flags & 0xffff) != STYP_DWARF || sects[i].s_size == 0) {
       continue;
     }
-    if (!backtrace_is_file_range(sects[i].s_scnptr, sects[i].s_size)) {
+    // In an archive, the member starts at OFFSET.
+    if (!backtrace_is_file_range(sects[i].s_scnptr, sects[i].s_size) ||
+        !backtrace_is_file_range((uint64_t)offset + sects[i].s_scnptr,
+                                 sects[i].s_size)) {
       error_callback(data, "XCOFF section out of range", 0);
       goto fail;
     }

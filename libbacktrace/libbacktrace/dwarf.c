@@ -4164,9 +4164,10 @@ static int read_function_entry(struct backtrace_state *state,
 }
 
 // Read function name information for a compilation unit.  We look
-// through the whole unit looking for function tags.
+// through the whole unit looking for function tags.  Returns 1 on success, 0
+// if there was an error, so that there are no functions.
 
-static void read_function_info(
+static int read_function_info(
     struct backtrace_state *state, struct dwarf_data *ddata,
     const struct line_header *lhdr, backtrace_error_callback error_callback,
     void *data, struct unit *u, struct function_vector *fvec,
@@ -4198,7 +4199,7 @@ static void read_function_info(
   }
 
   if (pfvec->count == 0) {
-    return;
+    return 1;
   }
 
   // Allocate a trailing entry, but don't include it in
@@ -4217,7 +4218,7 @@ static void read_function_info(
 
   if (fvec == NULL) {
     if (!backtrace_vector_release(state, &lvec.vec, error_callback, data)) {
-      return;
+      return 0;
     }
     addrs = (struct function_addrs *)pfvec->vec.base;
   } else {
@@ -4236,7 +4237,7 @@ static void read_function_info(
 
   *ret_addrs = addrs;
   *ret_addrs_count = addrs_count;
-  return;
+  return 1;
 
 fail:
   // FVEC must not take the functions along to the next unit.
@@ -4247,6 +4248,7 @@ fail:
     fvec->vec.size = 0;
     fvec->count = 0;
   }
+  return 0;
 }
 
 // See if PC is inlined in FUNCTION.  If it is, print out the inlined
@@ -4344,14 +4346,15 @@ static const struct unit_code *load_unit_code(struct backtrace_state *state,
 }
 
 // Read the lines and functions of U.  Returns &unusable_unit_code if that
-// fails, or if there are none.
+// fails, or if there are none.  Sets *IS_COMPLETE to whether nothing failed.
 
 static const struct unit_code *read_unit_code(
     struct backtrace_state *state, struct dwarf_data *ddata, struct unit *u,
-    backtrace_error_callback error_callback, void *data) {
+    backtrace_error_callback error_callback, void *data, int *is_complete) {
   struct unit_code *code;
   struct line_header lhdr;
 
+  *is_complete = 0;
   code = ((struct unit_code *)backtrace_alloc(state, sizeof *code,
                                               error_callback, data));
   if (code == NULL) {
@@ -4365,9 +4368,10 @@ static const struct unit_code *read_unit_code(
   }
 
   // If not threaded, reuse DDATA->FVEC for better memory consumption.
-  read_function_info(state, ddata, &lhdr, error_callback, data, u,
-                     state->threaded ? NULL : &ddata->fvec,
-                     &code->function_addrs, &code->function_addrs_count);
+  *is_complete =
+      read_function_info(state, ddata, &lhdr, error_callback, data, u,
+                         state->threaded ? NULL : &ddata->fvec,
+                         &code->function_addrs, &code->function_addrs_count);
   free_line_header(state, &lhdr, error_callback, data);
   return code;
 }
@@ -4510,18 +4514,23 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
 
   new_data = 0;
   if (code == NULL) {
+    int is_complete;
+
     // We have never read the line information for this unit.  Read
     // it now.
-    code = read_unit_code(state, ddata, u, error_callback, data);
+    code = read_unit_code(state, ddata, u, error_callback, data, &is_complete);
     new_data = 1;
 
     // If another thread is simultaneously writing, it presumably read the same
     // information, and we don't care which one we wind up with; we just leak
-    // the other one.
+    // the other one.  But if something failed here, for example because
+    // memory ran out, keep what another thread has read.
     if (!state->threaded) {
       u->code = code;
-    } else {
+    } else if (is_complete) {
       backtrace_atomic_store_pointer(&u->code, code);
+    } else if (!__sync_bool_compare_and_swap(&u->code, NULL, code)) {
+      code = load_unit_code(state, u);
     }
   }
 

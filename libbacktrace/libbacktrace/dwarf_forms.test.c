@@ -670,6 +670,67 @@ static void test_failing_allocations(void) {
   check_that("failing allocations are reported", all_reported);
 }
 
+// An error callback in place of a second thread: when an allocation of the
+// first lookup fails, the other one reads the same unit without a failure.
+struct second_thread {
+  struct backtrace_state *dwarf_state;
+  struct lookup result;
+  int has_run;
+};
+
+static void on_error_look_up(void *data, const char *message ATTRIBUTE_UNUSED,
+                             int errnum ATTRIBUTE_UNUSED) {
+  struct second_thread *second = data;
+
+  if (!second->has_run) {
+    second->has_run = 1;
+    (void)backtrace_pcinfo(second->dwarf_state, INLINED, lookup_on_frame,
+                           lookup_on_error, &second->result);
+  }
+}
+
+static int ignore_frame(void *data ATTRIBUTE_UNUSED,
+                        uintptr_t pc ATTRIBUTE_UNUSED,
+                        const char *filename ATTRIBUTE_UNUSED,
+                        int line ATTRIBUTE_UNUSED,
+                        const char *function ATTRIBUTE_UNUSED) {
+  return 0;
+}
+
+static void test_failure_of_one_thread(void) {
+  static struct dwarf_unit_sections sections;
+  const struct unit_options options = plain_unit(4, START);
+  struct second_thread second;
+  int runs = 0;
+
+  memset(&sections, 0, sizeof sections);
+  (void)add_unit(&sections, &options);
+  do {
+    struct lookup result;
+
+    memset(&second, 0, sizeof second);
+    memset(&result, 0, sizeof result);
+    second.dwarf_state =
+        read_units(&sections, NULL, 0, BACKTRACE_FLAG_THREADED, &result);
+    if (second.dwarf_state == NULL) {
+      check_that("read the units", 0);
+      return;
+    }
+    set_fail_only_at_alloc(get_nr_allocs() + (uint64_t)runs + 1);
+    (void)backtrace_pcinfo(second.dwarf_state, INLINED, ignore_frame,
+                           on_error_look_up, &second);
+    set_fail_at_alloc(0);
+    if (second.has_run) {
+      ++runs;
+      check_inlined_line("the thread without a failure", &second.result);
+    }
+    (void)backtrace_pcinfo(second.dwarf_state, INLINED, lookup_on_frame,
+                           lookup_on_error, &result);
+    check_inlined_line("lookup after the failure of one thread", &result);
+  } while (second.has_run);
+  check_that("allocations have failed", runs > 0);
+}
+
 #endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
@@ -683,11 +744,15 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   //   each allocation failing in turn.
   // Success criteria: every lookup gives the file, line and function that the
   //   unit describes, inlined functions included; damaged units end without
-  //   a crash; a failing allocation is reported.
+  //   a crash; a failing allocation is reported, and does not take away what
+  //   another thread has read.
   // Why it matters: a compiler produces few of these forms, so the
   //   backtrace of a real program does not cover them.
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_failing_allocations();
+#  if BACKTRACE_SUPPORTS_THREADS
+  test_failure_of_one_thread();
+#  endif
 #endif
   test_versions();
   test_line_table_format();

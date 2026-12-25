@@ -314,6 +314,14 @@ void object_file_fail_allocations(const struct object_file *file,
   check_that("failing allocations are reported", passed);
 }
 
+uint64_t object_file_kept_blocks(const struct object_file *file,
+                                 const char *path, uintptr_t address) {
+  const uint64_t before = get_nr_live_allocs();
+
+  (void)object_file_pcinfo(file, path, address);
+  return get_nr_live_allocs() - before;
+}
+
 #endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
 
 void check_that(const char *test, int passed) {

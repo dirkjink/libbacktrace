@@ -840,6 +840,11 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     backtrace_release_view(state, &syms_view, error_callback, data);
     syms_view_valid = 0;
   }
+  // Without symbols, only the names of the sections were in the string table.
+  if (str_view_valid) {
+    backtrace_release_view(state, &str_view, error_callback, data);
+    str_view_valid = 0;
+  }
 
   // Read all the debug sections in a single view, since they are
   // probably adjacent in the file.  We never release this view.

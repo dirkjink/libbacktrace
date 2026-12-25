@@ -106,6 +106,11 @@ extern int fails_well(const struct lookup *result, const struct lookup *full,
 extern void object_file_fail_allocations(const struct object_file *file,
                                          const char *path, uintptr_t address);
 
+// How many blocks of memory the lookup of a line of ADDRESS in FILE leaves, in
+// such a library: views of the file count, and the state is always one.
+extern uint64_t object_file_kept_blocks(const struct object_file *file,
+                                        const char *path, uintptr_t address);
+
 // Count a failure and print TEST, unless RESULT is the symbol NAME (or no
 // symbol, if NAME is NULL) with VALUE and without an error.
 extern void check_symbol(const char *test, const struct lookup *result,

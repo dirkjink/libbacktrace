@@ -196,6 +196,18 @@ static void test_damage(const char *path) {
   }
 }
 
+// Section names in the string table, but neither symbols nor DWARF: the state
+// has nothing to keep.
+static void test_unused_string_table(const char *path) {
+  struct object_file file = pe_debug_file(1);
+
+  for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
+    object_file_set(&file, 0x80 + 4 + 20 + 240 + (i * 40) + 8, 0, 4);
+  }
+  check_that("nothing is kept of a file without symbols and DWARF",
+             object_file_kept_blocks(&file, path, IMAGE_BASE + SECTION) == 1);
+}
+
 #endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
 
 // The name of a DWARF section, cut off after the 8 bytes of a section header.
@@ -289,6 +301,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   check_error("foreign file", &result, "not COFF");
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_damage(path);
+  test_unused_string_table(path);
 #endif
 
 #ifdef HAVE_WINDOWS_H

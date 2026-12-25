@@ -21,16 +21,20 @@
 
 extern void *instrumented_malloc(size_t size);
 extern void *instrumented_realloc(void *ptr, size_t size);
+extern void instrumented_free(void *ptr);
 
 #define malloc instrumented_malloc
 #define realloc instrumented_realloc
+#define free instrumented_free
 // The same code with the functions replaced.
 // NOLINTNEXTLINE(bugprone-suspicious-include)
 #include <libbacktrace/alloc.c>
 #undef malloc
 #undef realloc
+#undef free
 
 static uint64_t nr_allocs = 0;
+static uint64_t nr_live_allocs = 0;
 static uint64_t fail_at_alloc = 0;
 static int fail_once = 0;
 
@@ -55,12 +59,14 @@ void *instrumented_malloc(size_t size) {
   res = malloc(size);
   if (res != NULL) {
     nr_allocs++;
+    nr_live_allocs++;
   }
 
   return res;
 }
 
 void *instrumented_realloc(void *ptr, size_t size) {
+  const int is_new = ptr == NULL;
   void *res;
 
   if (fails()) {
@@ -70,14 +76,26 @@ void *instrumented_realloc(void *ptr, size_t size) {
   res = realloc(ptr, size);
   if (res != NULL) {
     nr_allocs++;
+    if (is_new) {
+      nr_live_allocs++;
+    }
   }
 
   return res;
 }
 
+void instrumented_free(void *ptr) {
+  if (ptr != NULL) {
+    nr_live_allocs--;
+  }
+  free(ptr);
+}
+
 int at_fail_alloc_p(void) { return fail_at_alloc == nr_allocs + 1; }
 
 uint64_t get_nr_allocs(void) { return nr_allocs; }
+
+uint64_t get_nr_live_allocs(void) { return nr_live_allocs; }
 
 void set_fail_at_alloc(uint64_t nr) {
   fail_at_alloc = nr;

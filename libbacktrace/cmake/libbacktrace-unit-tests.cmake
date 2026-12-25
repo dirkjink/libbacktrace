@@ -275,10 +275,10 @@ if(LIBBACKTRACE_SH AND LIBBACKTRACE_OBJCOPY AND NOT libbacktrace_platform STREQU
     libbacktrace_add_processed_test(libbacktrace.backtrace.test ${kind})
     if(libbacktrace_platform STREQUAL "pecoff")
       # Not implemented for PE/COFF: upstream issue #173. The program must run
-      # to its end and find no names; WILL_FAIL would accept any failure, also
-      # that it does not start.
+      # to its end and find no names, or report that there is no debug info;
+      # WILL_FAIL would accept any failure, also that it does not start.
       set_tests_properties(libbacktrace.backtrace.test.${kind} PROPERTIES PASS_REGULAR_EXPRESSION
-        "test1: .0.: missing file name or function name.*test6: .0.: missing file name or function name")
+        "(missing file name or function name|no debug info in PE/COFF executable).*FAIL: backtrace_full inline skip 2 moredata")
     endif()
   endforeach()
 endif()

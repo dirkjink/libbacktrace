@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
 #include <libbacktrace/testing/dwarf_unit.h>
 #include <libbacktrace/testing/object_file.h>
 #include <libbacktrace/testing/testlib.h>
@@ -284,6 +285,57 @@ static void test_lines(const char *path) {
   check_frame("behind the functions", &result, 0, 1, "", 0, "");
 }
 
+// Add FILE to MODULES_STATE, as the reader does on AIX for each module that is
+// loaded.
+static void add_module(struct backtrace_state *modules_state,
+                       const struct object_file *file, const char *path,
+                       struct lookup *result) {
+  fileline fileline_fn = NULL;
+  int descriptor;
+
+  object_file_write(file, path);
+  descriptor = backtrace_open(path, lookup_on_error, result, NULL);
+  check_that("add a module",
+             descriptor >= 0 &&
+                 backtrace_initialize(modules_state, path, descriptor,
+                                      lookup_on_error, result, &fileline_fn));
+  modules_state->fileline_fn = fileline_fn;
+  object_file_remove(path);
+}
+
+// One module with the line numbers of XCOFF, and one with DWARF that is
+// 0x1000 bytes behind it.
+static void test_modules(const char *path) {
+  const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
+  const struct object_file lines = xcoff_lines_file();
+  struct object_file dwarf = xcoff_debug_file();
+  struct backtrace_state *modules_state;
+  struct lookup result;
+  const size_t section_offset =
+      (IS_64 ? 24 : 20) + 8 + (3 * (size_t)(IS_64 ? 8 : 4));
+
+  object_file_set(&dwarf, section_offset, TEXT_OFFSET + 0x1000, IS_64 ? 8 : 4);
+  memset(&result, 0, sizeof result);
+  modules_state = backtrace_create_state(path, 0, lookup_on_error, &result);
+  if (modules_state == NULL) {
+    check_that("create a state", 0);
+    return;
+  }
+  add_module(modules_state, &lines, path, &result);
+  add_module(modules_state, &dwarf, path, &result);
+  (void)backtrace_pcinfo(modules_state, text + 0x14, lookup_on_frame,
+                         lookup_on_error, &result);
+  check_frame("module with XCOFF lines", &result, 0, 1, "main.c", 10, "first");
+  result.calls = 0;
+  (void)backtrace_pcinfo(modules_state, text + 0x1004, lookup_on_frame,
+                         lookup_on_error, &result);
+  check_plain_line("module with DWARF", &result);
+  result.calls = 0;
+  (void)backtrace_pcinfo(modules_state, text + 0x2000, lookup_on_frame,
+                         lookup_on_error, &result);
+  check_frame("in neither module", &result, 0, 1, "", 0, "");
+}
+
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
 
 static void test_damage(const char *path) {
@@ -302,7 +354,8 @@ static void test_damage(const char *path) {
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the reader of XCOFF files on small executables that the
   //   test writes: symbols, DWARF sections, the line numbers of XCOFF, and a
-  //   file in another format. The variants "alloc" cut the files off or
+  //   file in another format; and two modules, one with DWARF, one with the
+  //   line numbers of XCOFF. The variants "alloc" cut the files off or
   //   change them at each byte, and make each allocation fail in turn.
   // Success criteria: an address inside a function gives its name without
   //   the period of the file, its start and size, or its file and line; an
@@ -319,6 +372,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     test_lines(path);
   }
   object_file_set_flags(0);
+  test_modules(path);
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_damage(path);
 #endif

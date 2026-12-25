@@ -1441,7 +1441,7 @@ static int function_addrs_compare(const void *v1, const void *v2) {
 // allocate an entra entry at the end of the vector, so that this
 // routine can safely look at the next entry.  Note that if there are
 // multiple ranges containing PC, which one will be returned is
-// unpredictable.  We compensate for that in dwarf_fileline.
+// unpredictable.  We compensate for that in dwarf_lookup_pc.
 
 static int function_addrs_search(const void *vkey, const void *ventry) {
   const uintptr_t *key = (const uintptr_t *)vkey;
@@ -1527,7 +1527,7 @@ static int unit_addrs_compare(const void *v1, const void *v2) {
 // an entry entry at the end of the vector, so that this routine can
 // safely look at the next entry.  Note that if there are multiple
 // ranges containing PC, which one will be returned is unpredictable.
-// We compensate for that in dwarf_fileline.
+// We compensate for that in dwarf_lookup_pc.
 
 static int unit_addrs_search(const void *vkey, const void *ventry) {
   const uintptr_t *key = (const uintptr_t *)vkey;
@@ -4591,9 +4591,10 @@ static const char *dwarf_symname(struct backtrace_state *state, uintptr_t pc) {
 // Return the file/line information for a PC using the DWARF mapping
 // we built earlier.
 
-static int dwarf_fileline(struct backtrace_state *state, uintptr_t pc,
-                          backtrace_full_callback callback,
-                          backtrace_error_callback error_callback, void *data) {
+int backtrace_dwarf_fileline(struct backtrace_state *state, uintptr_t pc,
+                             backtrace_full_callback callback,
+                             backtrace_error_callback error_callback,
+                             void *data) {
   struct dwarf_data *ddata;
   int found;
   int ret;
@@ -4761,7 +4762,7 @@ int backtrace_dwarf_add(struct backtrace_state *state,
     }
   }
 
-  *fileline_fn = dwarf_fileline;
+  *fileline_fn = backtrace_dwarf_fileline;
 
   return 1;
 }

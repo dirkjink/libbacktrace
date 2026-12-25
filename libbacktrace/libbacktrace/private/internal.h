@@ -97,8 +97,11 @@ struct backtrace_state {
   void *lock;
   // The function that returns file/line information.
   fileline fileline_fn;
-  // The data to pass to FILELINE_FN.
+  // The data to pass to FILELINE_FN: the modules with DWARF.
   void *fileline_data;
+  // The modules with only the line numbers of XCOFF.  They are in a list of
+  // their own because their data has another type.
+  void *xcoff_fileline_data;
   // The function that returns symbol information.
   syminfo syminfo_fn;
   // The data to pass to SYMINFO_FN.
@@ -317,6 +320,15 @@ extern int backtrace_dwarf_add(struct backtrace_state *state,
                                backtrace_error_callback error_callback,
                                void *data, fileline *fileline_fn,
                                struct dwarf_data **fileline_entry);
+
+// Return file/line information from the DWARF modules in STATE, or the
+// name from the symbol table for a PC in none of them.  This is the
+// function that backtrace_dwarf_add returns.
+
+extern int backtrace_dwarf_fileline(struct backtrace_state *state, uintptr_t pc,
+                                    backtrace_full_callback callback,
+                                    backtrace_error_callback error_callback,
+                                    void *data);
 
 // A data structure to pass to backtrace_syminfo_to_full.
 

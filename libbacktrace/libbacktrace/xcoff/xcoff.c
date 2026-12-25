@@ -785,7 +785,7 @@ static int xcoff_lookup_pc(
 }
 
 // Return the file/line information for a PC using the XCOFF lineno
-// mapping we built earlier.
+// mapping we built earlier, or the DWARF of another module.
 
 static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
                           backtrace_full_callback callback,
@@ -797,7 +797,7 @@ static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
   int ret;
 
   if (!state->threaded) {
-    for (fdata = (struct xcoff_fileline_data *)state->fileline_data;
+    for (fdata = (struct xcoff_fileline_data *)state->xcoff_fileline_data;
          fdata != NULL; fdata = fdata->next) {
       ret = xcoff_lookup_pc(state, fdata, pc, callback, error_callback, data,
                             &found);
@@ -808,7 +808,7 @@ static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
   } else {
     struct xcoff_fileline_data **pp;
 
-    pp = (struct xcoff_fileline_data **)(void *)&state->fileline_data;
+    pp = (struct xcoff_fileline_data **)(void *)&state->xcoff_fileline_data;
     while (1) {
       fdata = backtrace_atomic_load_pointer(pp);
       if (fdata == NULL) {
@@ -827,15 +827,9 @@ static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
 
   // Libraries that were opened with dlopen since the start are not seen.
 
-  if (!state->moredata) {
-    return callback(data, pc, NULL, 0, NULL);
-  }
-  struct backtrace_moredata md;
-
-  memset(&md, 0, sizeof md);
-  md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-  md.backtrace_data = data;
-  return callback((void *)&md, pc, NULL, 0, NULL);
+  // The other modules may have DWARF.  This also reports a PC that is in
+  // none of them.
+  return backtrace_dwarf_fileline(state, pc, callback, error_callback, data);
 }
 
 // Initialize the function vector info for xcoff_fileline.
@@ -1012,7 +1006,8 @@ static int xcoff_initialize_fileline(
   if (!state->threaded) {
     struct xcoff_fileline_data **pp;
 
-    for (pp = (struct xcoff_fileline_data **)(void *)&state->fileline_data;
+    for (pp =
+             (struct xcoff_fileline_data **)(void *)&state->xcoff_fileline_data;
          *pp != NULL; pp = &(*pp)->next) {
       ;
     }
@@ -1021,7 +1016,7 @@ static int xcoff_initialize_fileline(
     while (1) {
       struct xcoff_fileline_data **pp;
 
-      pp = (struct xcoff_fileline_data **)(void *)&state->fileline_data;
+      pp = (struct xcoff_fileline_data **)(void *)&state->xcoff_fileline_data;
 
       while (1) {
         struct xcoff_fileline_data *p;
@@ -1295,6 +1290,8 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
       }
     }
 
+    fileline dwarf_fileline_fn;
+
     memset(&dwarf_sections, 0, sizeof dwarf_sections);
 
     dwarf_sections.data[DEBUG_INFO] = dwsect[DEBUG_INFO].data;
@@ -1311,13 +1308,17 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     if (!backtrace_dwarf_add(state, base_address, &dwarf_sections,
                              1,     // big endian
                              NULL,  // altlink
-                             error_callback, data, fileline_fn,
+                             error_callback, data, &dwarf_fileline_fn,
                              NULL /* returned fileline_entry */)) {
       goto fail;
     }
     // The state refers to the view now.
     dwarf_view_valid = 0;
     has_dwarf = 1;
+    // xcoff_fileline asks the DWARF reader too.
+    if (*fileline_fn != xcoff_fileline) {
+      *fileline_fn = dwarf_fileline_fn;
+    }
   }
 
   // Read the XCOFF line number entries if DWARF sections not found.

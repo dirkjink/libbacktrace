@@ -96,9 +96,12 @@ specification, and why:
 - Includes always as `<libbacktrace/private/internal.h>`, never with `""`
   ([CODE-9](https://dirkjink.github.io/cmake-canonical/spec/code/#code-9), [CODE-10](https://dirkjink.github.io/cmake-canonical/spec/code/#code-10)).
 - clang-format decides the formatting ([CODE-12](https://dirkjink.github.io/cmake-canonical/spec/code/#code-12), [CODE-38](https://dirkjink.github.io/cmake-canonical/spec/code/#code-38)).
-- Names: `lower_case`, macros `UPPER_CASE`; public functions and types
-  start with `backtrace_`, new macros with `LIBBACKTRACE_`; file-local
-  functions are `static` ([CODE-20](https://dirkjink.github.io/cmake-canonical/spec/code/#code-20), [CODE-21](https://dirkjink.github.io/cmake-canonical/spec/code/#code-21)).
+- Names: `lower_case`, macros and enumerators `UPPER_CASE`. Public names, and
+  functions that several source files share, start with `backtrace_`, public
+  enumerators with `BACKTRACE_`, new public macros with `LIBBACKTRACE_`.
+  Shared internal functions are declared in `private/`; what one file uses
+  alone is `static` ([CODE-20](https://dirkjink.github.io/cmake-canonical/spec/code/#code-20), [CODE-21](https://dirkjink.github.io/cmake-canonical/spec/code/#code-21),
+  [CODE-39](https://dirkjink.github.io/cmake-canonical/spec/code/#code-39), [CODE-40](https://dirkjink.github.io/cmake-canonical/spec/code/#code-40)).
 - `NULL`, and `bool` from `<stdbool.h>` in new code; the existing interfaces
   use `int` for truth values ([CODE-33](https://dirkjink.github.io/cmake-canonical/spec/code/#code-33)).
 - US English; comments say why and use `//`; the public API is documented

@@ -266,7 +266,7 @@ static const char *const dwarf_section_names[DEBUG_MAX] = {
 static int macho_add(struct backtrace_state *state, const char *filename,
                      int descriptor, off_t offset,
                      const unsigned char *match_uuid,
-                     struct libbacktrace_base_address base_address,
+                     struct backtrace_base_address base_address,
                      int skip_symtab, backtrace_error_callback error_callback,
                      void *data, fileline *fileline_fn, int *found_sym);
 
@@ -445,7 +445,7 @@ static int macho_defined_symbol(uint8_t type) {
 // Add symbol table information for a Mach-O file.
 
 static int macho_add_symtab(struct backtrace_state *state, int descriptor,
-                            struct libbacktrace_base_address base_address,
+                            struct backtrace_base_address base_address,
                             int is_64, off_t symoff, unsigned int nsyms,
                             off_t stroff, unsigned int strsize,
                             backtrace_error_callback error_callback,
@@ -557,7 +557,7 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
       ++name;
     }
     macho_symbols[j].name = name;
-    macho_symbols[j].address = libbacktrace_add_base(value, base_address);
+    macho_symbols[j].address = backtrace_add_base(value, base_address);
     ++j;
   }
 
@@ -695,7 +695,7 @@ static void macho_syminfo(
 static int macho_add_fat(struct backtrace_state *state, const char *filename,
                          int descriptor, int swapped, off_t offset,
                          const unsigned char *match_uuid,
-                         struct libbacktrace_base_address base_address,
+                         struct backtrace_base_address base_address,
                          int skip_symtab, uint32_t nfat_arch, int is_64,
                          backtrace_error_callback error_callback, void *data,
                          fileline *fileline_fn, int *found_sym) {
@@ -795,7 +795,7 @@ fail:
 // 0 on failure.
 
 static int macho_add_dsym(struct backtrace_state *state, const char *filename,
-                          struct libbacktrace_base_address base_address,
+                          struct backtrace_base_address base_address,
                           const unsigned char *uuid,
                           backtrace_error_callback error_callback, void *data,
                           fileline *fileline_fn) {
@@ -924,7 +924,7 @@ static size_t macho_command_size(uint32_t cmd) {
 static int macho_add(struct backtrace_state *state, const char *filename,
                      int descriptor, off_t offset,
                      const unsigned char *match_uuid,
-                     struct libbacktrace_base_address base_address,
+                     struct backtrace_base_address base_address,
                      int skip_symtab, backtrace_error_callback error_callback,
                      void *data, fileline *fileline_fn, int *found_sym) {
   struct backtrace_view header_view;
@@ -1182,7 +1182,7 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
   // unloaded in between.  docs/usage.md asks the program not to do that.
   c = _dyld_image_count();
   for (i = 0; i < c; ++i) {
-    struct libbacktrace_base_address base_address;
+    struct backtrace_base_address base_address;
     const char *name;
     int d;
     fileline mff;
@@ -1241,7 +1241,7 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
                          backtrace_error_callback error_callback, void *data,
                          fileline *fileline_fn) {
   fileline macho_fileline_fn;
-  struct libbacktrace_base_address zero_base_address;
+  struct backtrace_base_address zero_base_address;
   int found_sym;
 
   macho_fileline_fn = macho_nodebug;

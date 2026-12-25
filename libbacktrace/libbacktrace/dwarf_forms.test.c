@@ -26,7 +26,7 @@ static struct backtrace_state *read_units(
     const struct dwarf_unit_sections *alternate, int is_big, int flags,
     struct lookup *result) {
   const struct dwarf_unit_sections *const all[] = {alternate, sections};
-  struct libbacktrace_base_address base_address;
+  struct backtrace_base_address base_address;
   struct dwarf_data *alternate_data = NULL;
   struct backtrace_state *dwarf_state;
   fileline fileline_fn = NULL;
@@ -416,7 +416,7 @@ static void test_decl_line(void) {
 static void look_up_copy(const struct dwarf_unit_sections *sections) {
   // Copies of the exact size, so that the address sanitizer notices a read
   // beyond them.
-  struct libbacktrace_base_address base_address;
+  struct backtrace_base_address base_address;
   struct dwarf_sections data;
   unsigned char *copies[DEBUG_MAX];
   struct lookup result;

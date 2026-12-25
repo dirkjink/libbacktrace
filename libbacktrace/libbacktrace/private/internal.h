@@ -296,24 +296,24 @@ struct dwarf_data;
 #    include <sys/link.h>
 #  endif
 
-#  define libbacktrace_using_fdpic() (1)
+#  define backtrace_using_fdpic() (1)
 
-struct libbacktrace_base_address {
+struct backtrace_base_address {
   struct elf32_fdpic_loadaddr m;
 };
 
-#  define libbacktrace_add_base(pc, base) \
+#  define backtrace_add_base(pc, base) \
     ((uintptr_t)(__RELOC_POINTER((pc), (base).m)))
 
 #else  // not LIBBACKTRACE_IS(ABI_FDPIC)
 
-#  define libbacktrace_using_fdpic() (0)
+#  define backtrace_using_fdpic() (0)
 
-struct libbacktrace_base_address {
+struct backtrace_base_address {
   uintptr_t m;
 };
 
-#  define libbacktrace_add_base(pc, base) ((pc) + (base).m)
+#  define backtrace_add_base(pc, base) ((pc) + (base).m)
 
 #endif  // not LIBBACKTRACE_IS(ABI_FDPIC)
 
@@ -321,7 +321,7 @@ struct libbacktrace_base_address {
 // at its start, where the header is, and with an end that off_t can hold.
 // The readers calculate with both before they read the section.
 
-static inline int libbacktrace_is_file_range(uint64_t offset, uint64_t size) {
+static inline int backtrace_is_file_range(uint64_t offset, uint64_t size) {
   const uint64_t max = sizeof(off_t) < sizeof(int64_t) ? INT32_MAX : INT64_MAX;
 
   return offset != 0 && offset <= max && size <= max - offset;
@@ -330,7 +330,7 @@ static inline int libbacktrace_is_file_range(uint64_t offset, uint64_t size) {
 // Add file/line information for a DWARF module.
 
 extern int backtrace_dwarf_add(struct backtrace_state *state,
-                               struct libbacktrace_base_address base_address,
+                               struct backtrace_base_address base_address,
                                const struct dwarf_sections *dwarf_sections,
                                int is_bigendian,
                                struct dwarf_data *fileline_altlink,

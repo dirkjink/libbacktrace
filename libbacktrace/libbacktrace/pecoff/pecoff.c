@@ -331,9 +331,8 @@ static int coff_is_function_symbol(const b_coff_internal_symbol *isym) {
 // Initialize the symbol table info for coff_syminfo.
 
 static int coff_initialize_syminfo(
-    struct backtrace_state *state,
-    struct libbacktrace_base_address base_address, int is_64,
-    const b_coff_section_header *sects, size_t sects_num,
+    struct backtrace_state *state, struct backtrace_base_address base_address,
+    int is_64, const b_coff_section_header *sects, size_t sects_num,
     const b_coff_external_symbol *syms, size_t syms_size,
     const unsigned char *strtab, size_t strtab_size,
     backtrace_error_callback error_callback, void *data,
@@ -436,7 +435,7 @@ static int coff_initialize_syminfo(
       secnum = (int16_t)coff_read2(asym->section_number);
 
       coff_sym->name = name;
-      coff_sym->address = libbacktrace_add_base(
+      coff_sym->address = backtrace_add_base(
           (coff_read4(asym->value) + sects[secnum - 1].virtual_address),
           base_address);
       coff_sym++;
@@ -459,7 +458,7 @@ static int coff_initialize_syminfo(
     }
   }
   coff_sym->name = NULL;
-  coff_sym->address = libbacktrace_add_base(image_end, base_address);
+  coff_sym->address = backtrace_add_base(image_end, base_address);
 
   backtrace_qsort(coff_symbols, coff_symbol_count, sizeof(struct coff_symbol),
                   coff_symbol_compare);
@@ -619,9 +618,9 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   struct backtrace_view debug_view;
   int debug_view_valid;
   int is_64;
-  struct libbacktrace_base_address image_base;
-  struct libbacktrace_base_address module_base;
-  struct libbacktrace_base_address base_address;
+  struct backtrace_base_address image_base;
+  struct backtrace_base_address module_base;
+  struct backtrace_base_address base_address;
   struct dwarf_sections dwarf_sections;
 
   *found_sym = 0;
@@ -785,8 +784,8 @@ static int coff_add(struct backtrace_state *state, int descriptor,
                                ? s->virtual_size
                                : s->size_of_raw_data;
         if (sections[j].size != 0 &&
-            !libbacktrace_is_file_range(s->pointer_to_raw_data,
-                                        sections[j].size)) {
+            !backtrace_is_file_range(s->pointer_to_raw_data,
+                                     sections[j].size)) {
           error_callback(data, "COFF debug section out of range", 0);
           goto fail;
         }

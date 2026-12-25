@@ -703,7 +703,7 @@ struct dwarf_data {
   // The data for .gnu_debugaltlink.
   struct dwarf_data *altlink;
   // The base address mapping for this file.
-  struct libbacktrace_base_address base_address;
+  struct backtrace_base_address base_address;
   // A sorted list of address ranges.
   struct unit_addrs *addrs;
   // Number of address ranges in list.
@@ -1675,8 +1675,7 @@ static int is_discarded_address(uint64_t address, int size) {
 // is dropped.
 
 static int resolve_unit_addrs_overlap(
-    struct backtrace_state *state,
-    struct libbacktrace_base_address base_address,
+    struct backtrace_state *state, struct backtrace_base_address base_address,
     backtrace_error_callback error_callback, void *data,
     struct unit_addrs_vector *addrs_vec) {
   struct unit_addrs *addrs;
@@ -1691,7 +1690,7 @@ static int resolve_unit_addrs_overlap(
 
   addrs = (struct unit_addrs *)addrs_vec->vec.base;
   count = addrs_vec->count;
-  zero = libbacktrace_add_base((uintptr_t)0, base_address);
+  zero = backtrace_add_base((uintptr_t)0, base_address);
 
   // Drop empty and inverted ranges.  There is an extra entry at the
   // end of the vector, which moves along.
@@ -2215,7 +2214,7 @@ static void update_pcrange(const struct attr *attr, const struct attr_val *val,
 
 static int add_low_high_range(struct backtrace_state *state,
                               const struct dwarf_sections *dwarf_sections,
-                              struct libbacktrace_base_address base_address,
+                              struct backtrace_base_address base_address,
                               int is_bigendian, struct unit *u,
                               const struct pcrange *pcrange,
                               add_range_fn add_range, void *rdata,
@@ -2247,8 +2246,8 @@ static int add_low_high_range(struct backtrace_state *state,
 
   // Add in the base address of the module when recording PC values,
   // so that we can look up the PC directly.
-  lowpc = libbacktrace_add_base(lowpc, base_address);
-  highpc = libbacktrace_add_base(highpc, base_address);
+  lowpc = backtrace_add_base(lowpc, base_address);
+  highpc = backtrace_add_base(highpc, base_address);
 
   return add_range(state, rdata, lowpc, highpc, error_callback, data, vec);
 }
@@ -2258,7 +2257,7 @@ static int add_low_high_range(struct backtrace_state *state,
 
 static int add_ranges_from_ranges(struct backtrace_state *state,
                                   const struct dwarf_sections *dwarf_sections,
-                                  struct libbacktrace_base_address base_address,
+                                  struct backtrace_base_address base_address,
                                   int is_bigendian, struct unit *u,
                                   const struct pcrange *pcrange,
                                   add_range_fn add_range, void *rdata,
@@ -2299,8 +2298,8 @@ static int add_ranges_from_ranges(struct backtrace_state *state,
       uintptr_t rl;
       uintptr_t rh;
 
-      rl = libbacktrace_add_base((uintptr_t)low + base, base_address);
-      rh = libbacktrace_add_base((uintptr_t)high + base, base_address);
+      rl = backtrace_add_base((uintptr_t)low + base, base_address);
+      rh = backtrace_add_base((uintptr_t)high + base, base_address);
       if (!add_range(state, rdata, rl, rh, error_callback, data, vec)) {
         return 0;
       }
@@ -2317,12 +2316,14 @@ static int add_ranges_from_ranges(struct backtrace_state *state,
 // Call ADD_RANGE for each range read from .debug_rnglists, as used in
 // DWARF version 5.
 
-static int add_ranges_from_rnglists(
-    struct backtrace_state *state, const struct dwarf_sections *dwarf_sections,
-    struct libbacktrace_base_address base_address, int is_bigendian,
-    struct unit *u, const struct pcrange *pcrange, add_range_fn add_range,
-    void *rdata, backtrace_error_callback error_callback, void *data,
-    void *vec) {
+static int add_ranges_from_rnglists(struct backtrace_state *state,
+                                    const struct dwarf_sections *dwarf_sections,
+                                    struct backtrace_base_address base_address,
+                                    int is_bigendian, struct unit *u,
+                                    const struct pcrange *pcrange,
+                                    add_range_fn add_range, void *rdata,
+                                    backtrace_error_callback error_callback,
+                                    void *data, void *vec) {
   uintptr_t base = u->low_pc;
   uint64_t offset;
   struct dwarf_buf rnglists_buf;
@@ -2393,9 +2394,9 @@ static int add_ranges_from_rnglists(
                                 &high)) {
           return 0;
         }
-        if (!add_range(state, rdata, libbacktrace_add_base(low, base_address),
-                       libbacktrace_add_base(high, base_address),
-                       error_callback, data, vec)) {
+        if (!add_range(state, rdata, backtrace_add_base(low, base_address),
+                       backtrace_add_base(high, base_address), error_callback,
+                       data, vec)) {
           return 0;
         }
       } break;
@@ -2412,7 +2413,7 @@ static int add_ranges_from_rnglists(
           return 0;
         }
         length = read_uleb128(&rnglists_buf);
-        low = libbacktrace_add_base(low, base_address);
+        low = backtrace_add_base(low, base_address);
         if (!add_range(state, rdata, low, low + length, error_callback, data,
                        vec)) {
           return 0;
@@ -2426,8 +2427,8 @@ static int add_ranges_from_rnglists(
         low = read_uleb128(&rnglists_buf);
         high = read_uleb128(&rnglists_buf);
         if (!add_range(state, rdata,
-                       libbacktrace_add_base(low + base, base_address),
-                       libbacktrace_add_base(high + base, base_address),
+                       backtrace_add_base(low + base, base_address),
+                       backtrace_add_base(high + base, base_address),
                        error_callback, data, vec)) {
           return 0;
         }
@@ -2443,9 +2444,9 @@ static int add_ranges_from_rnglists(
 
         low = (uintptr_t)read_address(&rnglists_buf, u->addrsize);
         high = (uintptr_t)read_address(&rnglists_buf, u->addrsize);
-        if (!add_range(state, rdata, libbacktrace_add_base(low, base_address),
-                       libbacktrace_add_base(high, base_address),
-                       error_callback, data, vec)) {
+        if (!add_range(state, rdata, backtrace_add_base(low, base_address),
+                       backtrace_add_base(high, base_address), error_callback,
+                       data, vec)) {
           return 0;
         }
       } break;
@@ -2456,7 +2457,7 @@ static int add_ranges_from_rnglists(
 
         low = (uintptr_t)read_address(&rnglists_buf, u->addrsize);
         length = (uintptr_t)read_uleb128(&rnglists_buf);
-        low = libbacktrace_add_base(low, base_address);
+        low = backtrace_add_base(low, base_address);
         if (!add_range(state, rdata, low, low + length, error_callback, data,
                        vec)) {
           return 0;
@@ -2484,7 +2485,7 @@ static int add_ranges_from_rnglists(
 
 static int add_ranges(struct backtrace_state *state,
                       const struct dwarf_sections *dwarf_sections,
-                      struct libbacktrace_base_address base_address,
+                      struct backtrace_base_address base_address,
                       int is_bigendian, struct unit *u,
                       const struct pcrange *pcrange, add_range_fn add_range,
                       void *rdata, backtrace_error_callback error_callback,
@@ -2514,15 +2515,12 @@ static int add_ranges(struct backtrace_state *state,
 // UNIT_BUF and adding values to U.  Returns 1 if all data could be
 // read, 0 if there is some error.
 
-static int find_address_ranges(struct backtrace_state *state,
-                               struct libbacktrace_base_address base_address,
-                               struct dwarf_buf *unit_buf,
-                               const struct dwarf_sections *dwarf_sections,
-                               int is_bigendian, struct dwarf_data *altlink,
-                               backtrace_error_callback error_callback,
-                               void *data, struct unit *u,
-                               struct unit_addrs_vector *addrs,
-                               enum dwarf_tag *unit_tag, int depth) {
+static int find_address_ranges(
+    struct backtrace_state *state, struct backtrace_base_address base_address,
+    struct dwarf_buf *unit_buf, const struct dwarf_sections *dwarf_sections,
+    int is_bigendian, struct dwarf_data *altlink,
+    backtrace_error_callback error_callback, void *data, struct unit *u,
+    struct unit_addrs_vector *addrs, enum dwarf_tag *unit_tag, int depth) {
   if (depth >= DWARF_MAX_DEPTH) {
     dwarf_buf_error(unit_buf, "DWARF entries nested too deeply", 0);
     return 0;
@@ -2694,7 +2692,7 @@ static int find_address_ranges(struct backtrace_state *state,
 // on success, 0 on failure.
 
 static int build_address_map(struct backtrace_state *state,
-                             struct libbacktrace_base_address base_address,
+                             struct backtrace_base_address base_address,
                              const struct dwarf_sections *dwarf_sections,
                              int is_bigendian, struct dwarf_data *altlink,
                              backtrace_error_callback error_callback,
@@ -2897,7 +2895,7 @@ static int add_line(struct backtrace_state *state, struct dwarf_data *ddata,
 
   // Add in the base address here, so that we can look up the PC
   // directly.
-  pc = libbacktrace_add_base(pc, ddata->base_address);
+  pc = backtrace_add_base(pc, ddata->base_address);
 
   // If we are adding the same mapping, ignore it.  This can happen
   // when using discriminators.
@@ -4681,8 +4679,7 @@ int backtrace_dwarf_fileline(struct backtrace_state *state, uintptr_t pc,
 // file.  Return NULL on failure.
 
 static struct dwarf_data *build_dwarf_data(
-    struct backtrace_state *state,
-    struct libbacktrace_base_address base_address,
+    struct backtrace_state *state, struct backtrace_base_address base_address,
     const struct dwarf_sections *dwarf_sections, int is_bigendian,
     struct dwarf_data *altlink, backtrace_error_callback error_callback,
     void *data) {
@@ -4747,7 +4744,7 @@ static void end_strings_in_section(struct dwarf_sections *sections, int index) {
 // on failure.
 
 int backtrace_dwarf_add(struct backtrace_state *state,
-                        struct libbacktrace_base_address base_address,
+                        struct backtrace_base_address base_address,
                         const struct dwarf_sections *dwarf_sections,
                         int is_bigendian, struct dwarf_data *fileline_altlink,
                         backtrace_error_callback error_callback, void *data,

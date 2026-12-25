@@ -63,7 +63,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     left -= length;
   }
 
-  struct libbacktrace_base_address base_address;
+  struct backtrace_base_address base_address;
   memset(&base_address, 0, sizeof base_address);
   fileline fileline_fn = NULL;
   if (backtrace_dwarf_add(state, base_address, &sections,

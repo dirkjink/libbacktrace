@@ -435,7 +435,8 @@ void print_line(const char *path, uintptr_t address) {
 - **The file must fit the library:** the object file format it was built for
   (see `LIBBACKTRACE_PLATFORM` in the README), the byte order of the host and,
   with ELF and XCOFF, the size of its addresses. Of a universal Mach-O file, the
-  library reads the part for its own processor.
+  library reads the first part for its own processor. For a running program it
+  reads the part that is loaded, for example arm64e rather than arm64.
 
 A state cannot be freed. A tool that opens very many files needs more memory
 with each one.

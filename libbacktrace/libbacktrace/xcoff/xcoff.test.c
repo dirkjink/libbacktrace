@@ -293,7 +293,7 @@ enum {
   FLAGS_OFFSET = 18,  // In both file headers.
 };
 
-static void test_symbols(const char *path) {
+static void test_symbols(const char *path, int flags) {
   const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
   struct object_file file = xcoff_file();
   struct lookup result;
@@ -310,8 +310,13 @@ static void test_symbols(const char *path) {
               "first");
 
   object_file_set(&file, FLAGS_OFFSET, F_SHROBJ, 2);
-  result = object_file_syminfo(&file, path, text);
-  check_error("shared object as program", &result, "is a shared object");
+  result = object_file_syminfo(&file, path, text + 0x18);
+  if ((flags & BACKTRACE_FLAG_FILE_ONLY) == 0) {
+    check_error("shared object as program", &result, "is a shared object");
+  } else {
+    check_symbol("shared object as a single file", &result, "first",
+                 text + 0x10);
+  }
   object_file_set(&file, FLAGS_OFFSET, 0, 2);
   object_file_set(&file, 2, 0, 2);  // Number of sections.
   result = object_file_syminfo(&file, path, text);
@@ -406,6 +411,37 @@ static void test_lines(const char *path) {
   check_frame("number of lines in another section", &result, 0, 1, "main.c", 12,
               "first");
 #endif
+}
+
+// Programs and shared objects whose text is not at the usual address of AIX,
+// as single files: their addresses count.
+static void test_other_address(const char *path) {
+  const size_t word = IS_64 ? 8 : 4;
+  const size_t section = IS_64 ? 24 : 20;
+  // The functions of the files below stay at their addresses. With another
+  // offset in the file, a loaded program would have others.
+  const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
+  struct object_file files[] = {xcoff_file(), xcoff_lines_file(ONE_INCLUDE, 10),
+                                xcoff_debug_file()};
+
+  object_file_set_flags(BACKTRACE_FLAG_FILE_ONLY);
+  for (int is_shared = 0; is_shared <= 1; ++is_shared) {
+    struct lookup result;
+
+    for (size_t i = 0; i < sizeof files / sizeof files[0]; ++i) {
+      object_file_set(&files[i], FLAGS_OFFSET, is_shared ? F_SHROBJ : 0, 2);
+      object_file_set(&files[i], section + 8 + (3 * word), TEXT_OFFSET + 0x1000,
+                      word);
+    }
+    result = object_file_syminfo(&files[0], path, text + 0x18);
+    check_symbol("symbol at another address", &result, "first", text + 0x10);
+    result = object_file_pcinfo(&files[1], path, text + 0x1c);
+    check_frame("line at another address", &result, 0, 1, "main.c", 12,
+                "first");
+    result = object_file_pcinfo(&files[2], path, text + 4);
+    check_plain_line("line of DWARF at another address", &result);
+  }
+  object_file_set_flags(0);
 }
 
 // Add FILE to MODULES_STATE, as the reader does on AIX for each module that is
@@ -725,7 +761,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   line numbers of XCOFF; and loaded modules, also in an archive, that a
   //   replacement of loadquery() names, and archives with a wrong field. The
   //   variants "alloc" cut the files off or change them at each byte, and make
-  //   each allocation fail in turn.
+  //   each allocation fail in turn. Single files are also shared objects, and
+  //   have their text at an unusual address.
   // Success criteria: an address inside a function gives its name without
   //   the period of the file, its start and size, or its file and line; an
   //   address behind its end and a variable give no name; what is missing
@@ -738,12 +775,13 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   object_file_path(path, sizeof path, argv[0]);
   for (int flags = 0; flags <= FILE_FLAGS_MAX; ++flags) {
     object_file_set_flags(flags);
-    test_symbols(path);
+    test_symbols(path, flags);
     test_lines(path);
     test_damaged_first_line(path);
     test_late_first_entry(path);
   }
   object_file_set_flags(0);
+  test_other_address(path);
   test_modules(path);
   test_loaded_modules(path);
   test_damaged_archives(path);

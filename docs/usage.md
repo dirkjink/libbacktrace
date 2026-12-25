@@ -425,7 +425,8 @@ void print_line(const char *path, uintptr_t address) {
 ```
 
 - **The addresses are those in the file**, as `nm` and `addr2line` show them. For
-  Windows programs they include the preferred image base.
+  Windows programs they include the preferred image base. Programs and shared
+  objects can be read alike, but no members of an archive (`.a`), as AIX has them.
 - **Only this file is read**, together with its separate debug information. The
   modules of the running program do not count, and a missing file is an error.
 - **The path is required.** With `NULL`, `backtrace_create_state()` fails.

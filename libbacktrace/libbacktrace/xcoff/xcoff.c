@@ -1167,8 +1167,8 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     goto fail;
   }
 
-  // Verify object is of expected type.
-  if ((exe && (fhdr.f_flags & F_SHROBJ)) ||
+  // Verify object is of expected type.  A single file can be of either.
+  if ((exe && !state->file_only && (fhdr.f_flags & F_SHROBJ)) ||
       (!exe && !(fhdr.f_flags & F_SHROBJ))) {
     if (exe) {
       error_callback(data, "executable file is a shared object", 0);
@@ -1211,8 +1211,11 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   // On AIX, virtual address is either fixed for executable
   // or given by ldinfo.  This address will include the XCOFF
   // headers.
-  base_address.m = ((exe ? XCOFF_AIX_TEXTBASE : base_address.m) +
-                    stext->s_scnptr - stext->s_paddr);
+  // A single file is not loaded: its addresses count as they are.
+  if (!state->file_only) {
+    base_address.m = ((exe ? XCOFF_AIX_TEXTBASE : base_address.m) +
+                      stext->s_scnptr - stext->s_paddr);
+  }
 
   lnnoptr = stext->s_lnnoptr;
   nlnno = stext->s_nlnno;

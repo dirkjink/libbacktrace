@@ -4822,13 +4822,9 @@ static int elf_uncompress_zdebug(struct backtrace_state *state,
     sz = (sz << 8) | compressed[i + 4];
   }
 
-  if (*uncompressed != NULL && *uncompressed_size >= sz) {
-    po = *uncompressed;
-  } else {
-    po = (unsigned char *)backtrace_alloc(state, sz, error_callback, data);
-    if (po == NULL) {
-      return 0;
-    }
+  po = (unsigned char *)backtrace_alloc(state, sz, error_callback, data);
+  if (po == NULL) {
+    return 0;
   }
 
   if (!elf_zlib_inflate(compressed + 12, compressed_size - 12, zdebug_table, po,
@@ -4859,8 +4855,6 @@ static int elf_uncompress_chdr(struct backtrace_state *state,
                                void *data, unsigned char **uncompressed,
                                size_t *uncompressed_size) {
   b_elf_chdr chdr;
-  char *alc;
-  size_t alc_len;
   unsigned char *po;
 
   *uncompressed = NULL;
@@ -4876,17 +4870,10 @@ static int elf_uncompress_chdr(struct backtrace_state *state,
   // https://github.com/ianlancetaylor/libbacktrace/pull/120.
   memcpy(&chdr, compressed, sizeof(b_elf_chdr));
 
-  alc = NULL;
-  alc_len = 0;
-  if (*uncompressed != NULL && *uncompressed_size >= chdr.ch_size) {
-    po = *uncompressed;
-  } else {
-    alc_len = chdr.ch_size;
-    alc = backtrace_alloc(state, alc_len, error_callback, data);
-    if (alc == NULL) {
-      return 0;
-    }
-    po = (unsigned char *)alc;
+  po = (unsigned char *)backtrace_alloc(state, chdr.ch_size, error_callback,
+                                        data);
+  if (po == NULL) {
+    return 0;
   }
 
   switch (chdr.ch_type) {
@@ -4918,9 +4905,7 @@ static int elf_uncompress_chdr(struct backtrace_state *state,
   return 1;
 
 skip:
-  if (alc != NULL && alc_len > 0) {
-    backtrace_free(state, alc, alc_len, error_callback, data);
-  }
+  backtrace_free(state, po, chdr.ch_size, error_callback, data);
   return 1;
 }
 

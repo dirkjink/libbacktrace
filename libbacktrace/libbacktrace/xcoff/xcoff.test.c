@@ -208,13 +208,14 @@ static void put_line_entry(struct object_file *file, uint64_t address,
 
 // An executable with the line numbers of XCOFF instead of DWARF: "first" at
 // 0x10 in "main.c" starts at line 10; "second" at 0x40 has lines from the
-// include file "inc.h".
-static struct object_file xcoff_lines_file(void) {
+// include file "inc.h". With TWO_INCLUDES, the last line of "first" is from
+// "one.h", which the symbols name behind "inc.h".
+static struct object_file xcoff_lines_file(int two_includes) {
   const size_t entry = IS_64 ? 12 : 6;
   const size_t lines = (IS_64 ? 24 : 20) + (IS_64 ? 72 : 40);
   const size_t symbols = lines + (6 * entry);
   const uint64_t text = TEXT_BASE + TEXT_OFFSET;
-  const size_t count = 7;
+  const size_t count = two_includes ? 9 : 7;
   struct object_file file = {.size = 0};
   size_t aux;
 
@@ -232,17 +233,22 @@ static struct object_file xcoff_lines_file(void) {
   memcpy(file.data + aux, "main.c", 6);
   (void)put_line_symbol(&file, lines + (4 * entry), 25, 0, 108);  // C_BINCL
   (void)put_line_symbol(&file, lines + (5 * entry), 25, 0, 109);  // C_EINCL
+  if (two_includes) {
+    (void)put_line_symbol(&file, lines + (2 * entry), 35, 0, 108);
+    (void)put_line_symbol(&file, lines + (2 * entry), 35, 0, 109);
+  }
   put_function(&file, text + 0x10, 10, lines);
   put_first_line(&file, 31, 10);
   put_function(&file, text + 0x40, 17, lines + (3 * entry));
   put_first_line(&file, 31, 30);
 
-  object_file_put(&file, 35, 4);
+  object_file_put(&file, 41, 4);
   object_file_put_text(&file, ".file", 6);    // 4
   object_file_put_text(&file, ".first", 7);   // 10
   object_file_put_text(&file, ".second", 8);  // 17
   object_file_put_text(&file, "inc.h", 6);    // 25
   object_file_put_text(&file, ".bf", 4);      // 31
+  object_file_put_text(&file, "one.h", 6);    // 35
   return file;
 }
 
@@ -293,7 +299,7 @@ static void test_lines(const char *path) {
   result = object_file_syminfo(&file, path, text);
   check_error("no symbol table", &result, "no symbol table in XCOFF");
 
-  file = xcoff_lines_file();
+  file = xcoff_lines_file(0);
   result = object_file_pcinfo(&file, path, text + 0x14);
   check_frame("first line", &result, 0, 1, "main.c", 10, "first");
   result = object_file_pcinfo(&file, path, text + 0x1c);
@@ -309,6 +315,16 @@ static void test_lines(const char *path) {
   check_frame("line of an include file", &result, 0, 1, "inc.h", 7, "second");
   result = object_file_pcinfo(&file, path, text + 0x80);
   check_frame("behind the functions", &result, 0, 1, "", 0, "");
+
+  file = xcoff_lines_file(1);
+  result = object_file_pcinfo(&file, path, text + 0x14);
+  check_frame("before the include file", &result, 0, 1, "main.c", 10, "first");
+  result = object_file_pcinfo(&file, path, text + 0x1c);
+  check_frame("line of the second include file", &result, 0, 1, "one.h", 3,
+              "first");
+  result = object_file_pcinfo(&file, path, text + 0x4c);
+  check_frame("line of the first include file", &result, 0, 1, "inc.h", 7,
+              "second");
 }
 
 // Add FILE to MODULES_STATE, as the reader does on AIX for each module that is
@@ -333,7 +349,7 @@ static void add_module(struct backtrace_state *modules_state,
 // 0x1000 bytes behind it.
 static void test_modules(const char *path) {
   const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
-  const struct object_file lines = xcoff_lines_file();
+  const struct object_file lines = xcoff_lines_file(0);
   struct object_file dwarf = xcoff_debug_file();
   struct backtrace_state *modules_state;
   struct lookup result;
@@ -447,19 +463,12 @@ static struct object_file archive_file(const struct object_file *content,
   return file;
 }
 
-// A program with symbols, a shared object and a member of an archive.
-static void test_loaded_modules(const char *path) {
-  const uintptr_t second_start = MODULE_START + 0x10000;
-  const struct object_file program = xcoff_file();
-  struct object_file module = xcoff_debug_file();
-  struct object_file archive;
-  struct lookup result;
+// The absolute name of PATH<suffix>: only names that start with a slash count.
+static void absolute_path(char *absolute, size_t size, const char *path,
+                          const char *suffix) {
   char buffer[2048];
   char *directory = buffer;
-  char module_path[4200];
-  char archive_path[4200];
 
-  // Only names that start with a slash count.
   if (getcwd(buffer, sizeof buffer) == NULL) {
     perror("getcwd");
     exit(EXIT_FAILURE);
@@ -473,8 +482,21 @@ static void test_loaded_modules(const char *path) {
       }
     }
   }
-  (void)snprintf(module_path, sizeof module_path, "%s/%s.so", directory, path);
-  (void)snprintf(archive_path, sizeof archive_path, "%s/%s.a", directory, path);
+  (void)snprintf(absolute, size, "%s/%s%s", directory, path, suffix);
+}
+
+// A program with symbols, a shared object and a member of an archive.
+static void test_loaded_modules(const char *path) {
+  const uintptr_t second_start = MODULE_START + 0x10000;
+  const struct object_file program = xcoff_file();
+  struct object_file module = xcoff_debug_file();
+  struct object_file archive;
+  struct lookup result;
+  char module_path[4200];
+  char archive_path[4200];
+
+  absolute_path(module_path, sizeof module_path, path, ".so");
+  absolute_path(archive_path, sizeof archive_path, path, ".a");
   object_file_set(&module, FLAGS_OFFSET, F_SHROBJ, 2);
   archive = archive_file(&module, 0);
   object_file_write(&module, module_path);
@@ -503,12 +525,52 @@ static void test_loaded_modules(const char *path) {
   object_file_remove(archive_path);
 }
 
+// Archives with one wrong field, and one that is missing.
+static void test_damaged_archives(const char *path) {
+  enum { FIRST_OFFSET = 68, HEADER = 128, NEXT = 20, NAME_LENGTH = 108 };
+  static const struct {
+    const char *test;
+    size_t offset;
+    const char *text;
+    int errors;
+  } cases[] = {{"no archive", 0, "<other>\n", 0},
+               {"offset of the first member", FIRST_OFFSET, "x", 0},
+               {"first member behind the end", FIRST_OFFSET, "99999999", 1},
+               {"length of a name", HEADER + NAME_LENGTH, "x", 0},
+               {"offset of the next member", HEADER + NEXT, "x", 0}};
+  const struct object_file program = xcoff_file();
+  const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
+  struct object_file module = xcoff_debug_file();
+  struct lookup result;
+  char archive_path[4200];
+
+  absolute_path(archive_path, sizeof archive_path, path, ".a");
+  object_file_set(&module, FLAGS_OFFSET, F_SHROBJ, 2);
+  load_module(archive_path, "shr.o", MODULE_START);
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+    struct object_file archive = archive_file(&module, 0);
+
+    memcpy(archive.data + cases[i].offset, cases[i].text,
+           strlen(cases[i].text));
+    object_file_write(&archive, archive_path);
+    result = object_file_syminfo(&program, path, text + 0x18);
+    check_that(cases[i].test, result.errors == cases[i].errors &&
+                                  strcmp(result.name, "first") == 0);
+    result = object_file_pcinfo(&program, path, MODULE_START + TEXT_OFFSET + 4);
+    check_that(cases[i].test, result.frames[0].file[0] == '\0');
+  }
+  object_file_remove(archive_path);
+  result = object_file_syminfo(&program, path, text + 0x18);
+  check_symbol("missing archive", &result, "first", text + 0x10);
+  loaded_size = 0;
+}
+
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
 
 static void test_damage(const char *path) {
   const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
   const struct object_file files[] = {xcoff_file(), xcoff_debug_file(),
-                                      xcoff_lines_file()};
+                                      xcoff_lines_file(1)};
 
   for (size_t i = 0; i < sizeof files / sizeof files[0]; ++i) {
     object_file_fail_allocations(&files[i], path, text + 0x18);
@@ -523,8 +585,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   test writes: symbols, DWARF sections, the line numbers of XCOFF, and a
   //   file in another format; and two modules, one with DWARF, one with the
   //   line numbers of XCOFF; and loaded modules, also in an archive, that a
-  //   replacement of loadquery() names. The variants "alloc" cut the files
-  //   off or change them at each byte, and make each allocation fail in turn.
+  //   replacement of loadquery() names, and archives with a wrong field. The
+  //   variants "alloc" cut the files off or change them at each byte, and make
+  //   each allocation fail in turn.
   // Success criteria: an address inside a function gives its name without
   //   the period of the file, its start and size, or its file and line; an
   //   address behind its end and a variable give no name; what is missing
@@ -543,6 +606,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   object_file_set_flags(0);
   test_modules(path);
   test_loaded_modules(path);
+  test_damaged_archives(path);
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_damage(path);
 #endif

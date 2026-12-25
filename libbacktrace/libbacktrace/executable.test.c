@@ -1,0 +1,196 @@
+// SPDX-FileCopyrightText: 2026 dirkjink
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+#include <libbacktrace/backtrace.h>
+#include <libbacktrace/backtrace_supported.h>
+#include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
+#include <libbacktrace/private/platform_config.h>
+#include <libbacktrace/testing/object_file.h>
+#include <libbacktrace/testing/testlib.h>
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+enum { DESCRIPTOR = 1000, NAMES_MAX = 16, ADDRESS = 0x1000 };
+
+// The file that exists, if any, and whether opening the first one fails for
+// another reason than that it does not exist.
+static const char *existing;
+static int is_forbidden;
+
+// The names that the library asked for.
+static char names[NAMES_MAX][256];
+static int names_count;
+
+static int fake_open(const char *filename,
+                     backtrace_error_callback error_callback, void *data,
+                     int *does_not_exist) {
+  if (names_count < NAMES_MAX) {
+    (void)snprintf(names[names_count], sizeof names[0], "%s", filename);
+    ++names_count;
+  }
+  *does_not_exist = 0;
+  if (is_forbidden) {
+    error_callback(data, filename, EACCES);
+    return -1;
+  }
+  if (existing != NULL && strcmp(filename, existing) == 0) {
+    return DESCRIPTOR;
+  }
+  *does_not_exist = 1;
+  return -1;
+}
+
+static int fake_fileline(
+    struct backtrace_state *file_state ATTRIBUTE_UNUSED, uintptr_t pc,
+    backtrace_full_callback callback,
+    backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
+  return callback(data, pc, "found.c", 1, "found");
+}
+
+static int fake_initialize(
+    struct backtrace_state *file_state ATTRIBUTE_UNUSED, const char *filename,
+    int descriptor, backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
+    void *data ATTRIBUTE_UNUSED, fileline *fileline_fn) {
+  check_that("the file that was opened is read",
+             descriptor == DESCRIPTOR && strcmp(filename, existing) == 0);
+  *fileline_fn = fake_fileline;
+  return 1;
+}
+
+// All headers are included above, so that only the code calls the replacements.
+#define backtrace_open fake_open
+#define backtrace_initialize fake_initialize
+// The same code with the functions replaced.
+// NOLINTNEXTLINE(bugprone-suspicious-include)
+#include <libbacktrace/fileline.c>
+#undef backtrace_open
+#undef backtrace_initialize
+
+// Look an address up in a new state for the program FILENAME.
+static struct lookup look_up(const char *filename, int threaded) {
+  struct lookup result;
+  struct backtrace_state *file_state;
+
+  memset(&result, 0, sizeof result);
+  names_count = 0;
+  file_state =
+      backtrace_create_state(filename, threaded, lookup_on_error, &result);
+  if (file_state == NULL) {
+    check_that("create a state", 0);
+    return result;
+  }
+  (void)backtrace_pcinfo(file_state, ADDRESS, lookup_on_frame, lookup_on_error,
+                         &result);
+  return result;
+}
+
+// The position of NAME among the names that were asked for, or -1.
+static int position_of(const char *name) {
+  for (int i = 0; i < names_count; ++i) {
+    if (strcmp(names[i], name) == 0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+static void test_search(int threaded) {
+  char object_name[64];
+  struct lookup result;
+
+  (void)snprintf(object_name, sizeof object_name, "/proc/%ld/object/a.out",
+                 (long)getpid());
+
+  existing = NULL;
+  result = look_up("missing", threaded);
+  check_error("no file, with a name", &result, "missing");
+  check_that("the given name comes first", position_of("missing") == 0);
+  check_that(
+      "then the names of Linux, FreeBSD and Solaris",
+      position_of("/proc/self/exe") > 0 &&
+          position_of("/proc/curproc/file") > position_of("/proc/self/exe") &&
+          position_of(object_name) > position_of("/proc/curproc/file"));
+
+  result = look_up(NULL, threaded);
+  check_error("no file, without a name", &result,
+              "could not find executable to open");
+
+  existing = object_name;
+  result = look_up("missing", threaded);
+  check_frame("a later name exists", &result, 0, 1, "found.c", 1, "found");
+  check_that("the search ends there",
+             position_of(object_name) == names_count - 1);
+
+  is_forbidden = 1;
+  result = look_up("forbidden", threaded);
+  check_error("a file that cannot be opened", &result, "forbidden");
+  check_that("no other file is tried", names_count == 1);
+  is_forbidden = 0;
+}
+
+static void failing_syminfo(
+    struct backtrace_state *file_state ATTRIBUTE_UNUSED,
+    uintptr_t pc ATTRIBUTE_UNUSED,
+    backtrace_syminfo_callback callback ATTRIBUTE_UNUSED,
+    backtrace_error_callback error_callback, void *data) {
+  error_callback(data, "symbol lookup failed", 0);
+}
+
+static void no_symbols(struct backtrace_state *file_state ATTRIBUTE_UNUSED,
+                       uintptr_t pc ATTRIBUTE_UNUSED,
+                       backtrace_syminfo_callback callback ATTRIBUTE_UNUSED,
+                       backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
+                       void *data ATTRIBUTE_UNUSED) {
+  check_that("the function for no symbols is not called", 0);
+}
+
+static void test_symbol_errors(int threaded) {
+  struct lookup result;
+  struct backtrace_state *file_state;
+
+  memset(&result, 0, sizeof result);
+  file_state = backtrace_create_state(NULL, threaded, lookup_on_error, &result);
+  if (file_state == NULL) {
+    check_that("create a state", 0);
+    return;
+  }
+  file_state->syminfo_fn = failing_syminfo;
+  (void)backtrace_symbol_fileline(file_state, ADDRESS, no_symbols, "no data",
+                                  lookup_on_frame, lookup_on_error, &result);
+  check_error("error of the symbol table", &result, "symbol lookup failed");
+
+  memset(&result, 0, sizeof result);
+  file_state->syminfo_fn = no_symbols;
+  (void)backtrace_symbol_fileline(file_state, ADDRESS, no_symbols, "no data",
+                                  lookup_on_frame, lookup_on_error, &result);
+  check_error("no symbol table", &result, "no data");
+}
+
+int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
+  // What is tested: the search for the file of the program, with a function
+  //   in place of backtrace_open() that decides which files exist; and an
+  //   error of the symbol table during a lookup of a line.
+  // Success criteria: the given name is tried first, then those of the
+  //   systems, until one exists; if none does, one error names the file; a
+  //   file that exists but cannot be opened ends the search with its error.
+  //   An error of the symbol table reaches the caller, with the data of the
+  //   caller.
+  // Why it matters: on Linux /proc/self/exe always exists, so no other test
+  //   gets further; without it, as in some containers, a program must get an
+  //   error and not wrong names.
+  for (int threaded = 0; threaded <= BACKTRACE_SUPPORTS_THREADS; ++threaded) {
+    test_search(threaded);
+    test_symbol_errors(threaded);
+  }
+  return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}

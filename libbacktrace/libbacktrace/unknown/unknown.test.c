@@ -10,7 +10,7 @@
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the lookup functions of a library that knows no object
-  //   file format.
+  //   file format, with every flag of the state.
   // Success criteria: backtrace_syminfo() reports one error that names the
   //   reason; backtrace_pcinfo() calls back once, without a file, a line
   //   or a function name, and without an error.
@@ -23,10 +23,13 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   object_file_path(path, sizeof path, argv[0]);
   object_file_pad(&file, 256);
 
-  result = object_file_syminfo(&file, path, 0x1000);
-  check_error("syminfo", &result, "unknown executable format");
-  result = object_file_pcinfo(&file, path, 0x1000);
-  check_frame("pcinfo", &result, 0, 1, "", 0, "");
+  for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
+    object_file_set_flags(flags);
+    result = object_file_syminfo(&file, path, 0x1000);
+    check_error("syminfo", &result, "unknown executable format");
+    result = object_file_pcinfo(&file, path, 0x1000);
+    check_frame("pcinfo", &result, 0, 1, "", 0, "");
+  }
 
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

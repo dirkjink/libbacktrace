@@ -231,14 +231,17 @@ static void put_low_high(struct builder *b, uint64_t low, uint64_t size) {
 static void put_ranges_v4(struct builder *b, uint64_t low, uint64_t size) {
   struct object_file *ranges = section(b, DEBUG_RANGES);
   const size_t width = b->options->address_size;
+  uint64_t offset = 0;
 
   put_attribute(b, AT_RANGES, FORM_SEC_OFFSET, ranges->size);
   if (b->options->ranges != RANGES_UNIT_BASE) {
+    // Not the start of the unit, so that a reader that ignores it is wrong.
+    offset = 0x10;
     object_file_put(ranges, UINT64_MAX, width);  // A base address follows.
-    object_file_put(ranges, low, width);
+    object_file_put(ranges, low - offset, width);
   }
-  object_file_put(ranges, 0, width);
-  object_file_put(ranges, size, width);
+  object_file_put(ranges, offset, width);
+  object_file_put(ranges, offset + size, width);
   object_file_put(ranges, 0, width);
   object_file_put(ranges, 0, width);
 }

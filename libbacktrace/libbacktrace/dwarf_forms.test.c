@@ -117,6 +117,108 @@ static void test_line_table_format(void) {
   }
 }
 
+// Small processors have such addresses.
+static void test_address_sizes(void) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options;
+  struct lookup result;
+
+  for (int version = 2; version <= 5; ++version) {
+    options = plain_unit(version, START);
+    options.address_size = 2;
+    check_unit("addresses of 2 bytes", &options, version & 1);
+    options.ranges = version < 5 ? RANGES_V4 : RANGE_START_END;
+    check_unit("range list with addresses of 2 bytes", &options, 0);
+
+    options = plain_unit(version, 0x10);
+    options.address_size = 1;
+    options.size = 0x40;
+    for (int i = 0; i < 2; ++i) {
+      memset(&sections, 0, sizeof sections);
+      (void)add_unit(&sections, &options);
+      result = look_up(&sections, NULL, 0, 0x14);
+      check_plain_line("addresses of 1 byte", &result);
+      result = look_up(&sections, NULL, 0, 0x34);
+      check_inlined_line("addresses of 1 byte", &result);
+      options.ranges = version < 5 ? RANGES_V4 : RANGE_START_END;
+    }
+
+    options = plain_unit(version, START);
+    options.address_size = 3;
+    memset(&sections, 0, sizeof sections);
+    (void)add_unit(&sections, &options);
+    result = look_up(&sections, NULL, 0, START + 4);
+    check_that(
+        "addresses of 3 bytes",
+        result.errors > 0 && strstr(result.message, "address size") != NULL);
+  }
+}
+
+// Numbers of variable length with more than 64 bits, in the abbreviations: a
+// name of an attribute, and a value of FORM_IMPLICIT_CONST.
+static void test_long_numbers(void) {
+  static const struct {
+    const char *message;
+    unsigned form;
+  } cases[] = {{"LEB128 overflows", 0},
+               {"signed LEB128 overflows", FORM_IMPLICIT_CONST}};
+  static struct dwarf_unit_sections sections;
+
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+    const struct unit_options options = plain_unit(5, START);
+    struct object_file *abbrev = &sections.data[DEBUG_ABBREV];
+    struct lookup result;
+
+    memset(&sections, 0, sizeof sections);
+    (void)add_unit(&sections, &options);
+    abbrev->size = 0;
+    object_file_put(abbrev, 1, 1);     // number
+    object_file_put(abbrev, 0x11, 1);  // DW_TAG_compile_unit
+    object_file_put(abbrev, 0, 1);     // no children
+    if (cases[i].form != 0) {
+      object_file_put(abbrev, 0x03, 1);  // DW_AT_name
+      object_file_put(abbrev, cases[i].form, 1);
+    }
+    for (int j = 0; j < 12; ++j) {
+      object_file_put(abbrev, 0x80, 1);
+    }
+    object_file_put(abbrev, 0, 8);
+    result = look_up(&sections, NULL, 0, START + 4);
+    check_that("number with more than 64 bits",
+               result.errors > 0 && strncmp(result.message, cases[i].message,
+                                            strlen(cases[i].message)) == 0);
+  }
+}
+
+// References to a type unit and to an offset that no unit has.
+static void test_missing_references(void) {
+  static struct dwarf_unit_sections sections;
+  static struct dwarf_unit_sections alternate;
+
+  for (int i = 0; i < 2; ++i) {
+    struct unit_options options = plain_unit(4, START + 0x1000);
+    struct lookup result;
+
+    memset(&sections, 0, sizeof sections);
+    memset(&alternate, 0, sizeof alternate);
+    (void)add_unit(&alternate, &options);
+    options.start = START;
+    options.alternate = &alternate;
+    options.alternate_inner = 0x100000;
+    options.reference_form = i == 0 ? FORM_REF_SIG8 : FORM_GNU_REF_ALT;
+    (void)add_unit(&sections, &options);
+    result = look_up(&sections, &alternate, 0, INLINED);
+    check_that(
+        "the inlined function has no name",
+        result.errors == 0 && result.calls > 0 &&
+            strcmp(result.frames[0].file, "/build/include/inline.h") == 0 &&
+            result.frames[0].line == 5 &&
+            strcmp(result.frames[0].function, "inner") != 0);
+    result = look_up(&sections, &alternate, 0, START + 4);
+    check_plain_line("next to a missing reference", &result);
+  }
+}
+
 static void test_forms(void) {
   static const unsigned references[] = {FORM_REF1,      FORM_REF2,
                                         FORM_REF4,      FORM_REF8,
@@ -527,7 +629,8 @@ static void test_failing_allocations(void) {
 int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   // What is tested: the DWARF reader on units that the test builds: versions
   //   2 to 5, 32-bit and 64-bit DWARF, also a 64-bit unit with a 32-bit line
-  //   table, both byte orders, every form of a string, an address, a
+  //   table, both byte orders, addresses of 1, 2 and 3 bytes, numbers and
+  //   references that lead nowhere, every form of a string, an address, a
   //   reference and a range list, names in another file, units inside each
   //   other, and the flags of the state. Then the same units cut off or
   //   changed at each byte, and, in the variant "alloc", with each allocation
@@ -542,7 +645,10 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
 #endif
   test_versions();
   test_line_table_format();
+  test_address_sizes();
+  test_long_numbers();
   test_forms();
+  test_missing_references();
   test_alternate_file();
   test_nested_units();
   test_type_unit();

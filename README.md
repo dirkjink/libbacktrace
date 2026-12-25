@@ -138,10 +138,10 @@ All three branches are permanent.
 |---|---|---|
 | `master` | The modernized project, with the bug fixes of `upstream-fixes`; main branch of this fork | CMake, new |
 | [`upstream-master`](https://github.com/dirkjink/libbacktrace/tree/upstream-master) | Unmodified copy of the upstream `master` branch; points to its head | Original |
-| [`upstream-fixes`](https://github.com/dirkjink/libbacktrace/tree/upstream-fixes) | Upstream plus reviewed bug fixes, described in its [BRANCH.md](https://github.com/dirkjink/libbacktrace/blob/upstream-fixes/BRANCH.md) | Original |
+| [`upstream-fixes`](https://github.com/dirkjink/libbacktrace/tree/upstream-fixes) | Upstream plus reviewed bug fixes; closed, new fixes are made only on `master`. Described in its [BRANCH.md](https://github.com/dirkjink/libbacktrace/blob/upstream-fixes/BRANCH.md) | Original |
 
 - For the original, unmodified library, use upstream itself or `upstream-master`.
-- For the original build system with additional bug fixes, use `upstream-fixes`.
+- For the original build system with additional bug fixes, use `upstream-fixes`. It gets no new fixes since 2026-12-25.
 - For the modernized project, use `master`.
 
 Copies of the documents of `upstream-fixes` are in [docs/upstream](docs/upstream/upstream-fixes.md): the fixes, and the

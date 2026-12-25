@@ -666,7 +666,8 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     memcpy(&fhdr, (const unsigned char *)fhdr_view.data + 4, sizeof fhdr);
   } else {
     memcpy(&fhdr, fhdr_view.data, sizeof fhdr);
-    // TODO: test fhdr.machine for coff but non-PE platforms.
+    // A COFF file without the header of PE starts with the machine, and no
+    // machine is known here: such files are not supported.
     magic_ok = 0;
   }
   backtrace_release_view(state, &fhdr_view, error_callback, data);

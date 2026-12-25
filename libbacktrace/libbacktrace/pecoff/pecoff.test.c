@@ -157,6 +157,10 @@ static void test_files(const char *path) {
                  start + 0x40);
     result = object_file_syminfo(&file, path, start);
     check_symbol("before the first function", &result, NULL, 0);
+    result = object_file_syminfo(&file, path, start + 0xff);
+    check_symbol("end of the image", &result, "second_function", start + 0x40);
+    result = object_file_syminfo(&file, path, start + 0x100);
+    check_symbol("behind the image", &result, NULL, 0);
     result = object_file_pcinfo(&file, path, start + 0x10);
     check_error("no debug information", &result, "no debug info in PE/COFF");
 
@@ -197,7 +201,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   at each byte, and makes each allocation fail in turn.
   // Success criteria: an address inside a function gives its name and its
   //   start, image base and section included, or its file and line; a leading
-  //   underscore is removed in PE32 only; a variable does not count; what is
+  //   underscore is removed in PE32 only; a variable and an address behind
+  //   the image do not count; what is
   //   missing gives one error that says so; a damaged file ends without a
   //   crash.
   // Why it matters: it shows on every system that the directory pecoff/

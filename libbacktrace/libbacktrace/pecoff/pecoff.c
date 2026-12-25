@@ -347,6 +347,7 @@ static int coff_initialize_syminfo(
   struct coff_symbol *coff_symbols;
   struct coff_symbol *coff_sym;
   char *coff_str;
+  uint32_t image_end;
   size_t i;
 
   syms_count = syms_size / SYM_SZ;
@@ -445,9 +446,21 @@ static int coff_initialize_syminfo(
     i += asym->number_of_aux_symbols;
   }
 
-  // End of symbols marker.
+  // End of symbols marker.  COFF symbols have no size, so the last one goes
+  // up to the end of the image: what is behind it belongs to another module.
+  image_end = 0;
+  for (i = 0; i < sects_num; ++i) {
+    const uint32_t size = sects[i].virtual_size != 0
+                              ? sects[i].virtual_size
+                              : sects[i].size_of_raw_data;
+    const uint32_t end = sects[i].virtual_address + size;
+
+    if (end > image_end) {
+      image_end = end;
+    }
+  }
   coff_sym->name = NULL;
-  coff_sym->address = (uintptr_t)-1;
+  coff_sym->address = libbacktrace_add_base(image_end, base_address);
 
   backtrace_qsort(coff_symbols, coff_symbol_count, sizeof(struct coff_symbol),
                   coff_symbol_compare);

@@ -404,6 +404,60 @@ static void test_compressed(const char *path) {
   }
 }
 
+#if !LIBBACKTRACE_IS(DOS_PATHS)
+
+// The number that object_file_set() has written.
+static size_t get_number(const struct object_file *file, size_t offset,
+                         size_t width) {
+  size_t value = 0;
+
+  for (size_t i = 0; i < width; ++i) {
+    const size_t at = LIBBACKTRACE_IS(ORDER_BIG) ? i : width - 1 - i;
+    value = value << 8 | file->data[offset + at];
+  }
+  return value;
+}
+
+// The first debug section is so far behind the others that the reader takes
+// each one alone. The file has a hole in between, which Windows would fill.
+static void test_distant_sections(const char *path) {
+  static const char *const tests[] = {"distant section",
+                                      "distant section, zlib-gabi",
+                                      "distant section, zlib-gnu"};
+  enum { DISTANT = 0x20010000, INDEX = 2 };  // 0 is empty, 1 is .text.
+
+  for (size_t i = 0; i < sizeof tests / sizeof tests[0]; ++i) {
+    struct object_file file =
+        i == 0 ? debug_file() : compressed_file(i == 2, 5);
+    const size_t count = get_number(&file, HEADER_COUNT, 2);
+    const size_t header = file.size - ((count - INDEX) * SECTION_SIZE);
+    // The sections are in the order of their headers, with .text empty.
+    const size_t offset = 64;
+    const size_t size = get_number(&file, header + SECTION_LENGTH, WORD);
+    unsigned char content[sizeof file.data];
+    struct lookup result;
+    FILE *stream;
+
+    memcpy(content, file.data + offset, size);
+    memset(file.data + offset, 0xff, size);
+    object_file_set(&file, header + SECTION_OFFSET, DISTANT, WORD);
+    object_file_write(&file, path);
+    stream = fopen(path, "r+b");
+    if (stream == NULL || fseek(stream, DISTANT, SEEK_SET) != 0 ||
+        fwrite(content, 1, size, stream) != size || fclose(stream) != 0) {
+      perror(path);
+      exit(EXIT_FAILURE);
+    }
+    result = path_pcinfo(path, TEXT + 4);
+    check_plain_line(tests[i], &result);
+    result = path_pcinfo(path, TEXT + 0x24);
+    check_inlined_line(tests[i], &result);
+    object_file_remove(path);
+  }
+}
+
+#endif  // !LIBBACKTRACE_IS(DOS_PATHS)
+
 // A compressed section that the reader cannot use counts as empty: the
 // program has no debug information then, and nothing else happens.
 static void test_unusable_compression(const char *path) {
@@ -1179,7 +1233,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   numbers, function descriptors, debug files found by .gnu_debuglink,
   //   .gnu_debugaltlink and build ID, .gnu_debugdata, a program with a loaded
   //   module, a program that the system lists by a name, a single file
-  //   without the loaded modules, and files with one
+  //   without the loaded modules, debug sections that are more than 512 MiB
+  //   apart, and files with one
   //   wrong field. The variants "alloc" cut the files off or change them at
   //   each byte, and make each allocation fail in turn.
   // Success criteria: an address inside a function gives its name, start and
@@ -1200,6 +1255,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     check_unusable_dwarf(path);
     test_compressed(path);
     test_unusable_compression(path);
+#if !LIBBACKTRACE_IS(DOS_PATHS)
+    test_distant_sections(path);
+#endif
   }
   for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
     test_file_only(path, flags);

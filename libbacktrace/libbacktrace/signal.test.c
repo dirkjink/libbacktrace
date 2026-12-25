@@ -59,6 +59,19 @@ static void check_interrupted(const char *test, const struct info *all,
   int failed = 0;
 
   if (i + 1 >= count) {
+    for (size_t frame = 0; frame < count; ++frame) {
+      fprintf(stderr, "%s:%d: %s\n",
+              all[frame].filename == NULL ? "?" : all[frame].filename,
+              all[frame].lineno,
+              all[frame].function == NULL ? "?" : all[frame].function);
+    }
+#ifdef HAVE_MACH_O_DYLD_H
+    // The unwinder belongs to the system.
+    if (i == count) {
+      printf("UNSUPPORTED: %s: the unwinder ends at the handler\n", test);
+      return;
+    }
+#endif
     fprintf(stderr, "%s: no frame of interrupted() and its caller\n", test);
     failed = 1;
   } else {

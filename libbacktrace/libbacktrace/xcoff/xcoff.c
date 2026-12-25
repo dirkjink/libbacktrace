@@ -811,11 +811,11 @@ static int xcoff_lookup_pc(
         sizeof(struct xcoff_incl), xcoff_incl_search));
     if (bincl != NULL && bincl->filename != NULL &&
         strcmp(incl->filename, bincl->filename) == 0) {
-      lnno += (uint32_t)(fn->lnno - 1);
+      lnno += (uint32_t)fn->lnno - 1;
     }
     filename = incl->filename;
   } else {
-    lnno += (uint32_t)(fn->lnno - 1);
+    lnno += (uint32_t)fn->lnno - 1;
   }
 
   function = fn->name;

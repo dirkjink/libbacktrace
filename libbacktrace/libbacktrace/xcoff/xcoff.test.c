@@ -197,7 +197,12 @@ static void put_function(struct object_file *file, uint64_t address,
 static void put_first_line(struct object_file *file, uint32_t name,
                            uint32_t line) {
   const size_t aux = put_line_symbol(file, 0, name, 0, 101);  // C_FCN
-  object_file_set(file, aux + (IS_64 ? 0 : 4), line, IS_64 ? 4 : 2);
+  if (IS_64) {
+    object_file_set(file, aux, line, 4);
+  } else {
+    object_file_set(file, aux + 2, line >> 16, 2);
+    object_file_set(file, aux + 4, line & 0xffff, 2);
+  }
 }
 
 static void put_line_entry(struct object_file *file, uint64_t address,
@@ -207,10 +212,11 @@ static void put_line_entry(struct object_file *file, uint64_t address,
 }
 
 // An executable with the line numbers of XCOFF instead of DWARF: "first" at
-// 0x10 in "main.c" starts at line 10; "second" at 0x40 has lines from the
+// 0x10 in "main.c" starts at FIRST_LINE; "second" at 0x40 has lines from the
 // include file "inc.h". With TWO_INCLUDES, the last line of "first" is from
 // "one.h", which the symbols name behind "inc.h".
-static struct object_file xcoff_lines_file(int two_includes) {
+static struct object_file xcoff_lines_file(int two_includes,
+                                           uint32_t first_line) {
   const size_t entry = IS_64 ? 12 : 6;
   const size_t lines = (IS_64 ? 24 : 20) + (IS_64 ? 72 : 40);
   const size_t symbols = lines + (6 * entry);
@@ -238,7 +244,7 @@ static struct object_file xcoff_lines_file(int two_includes) {
     (void)put_line_symbol(&file, lines + (2 * entry), 35, 0, 109);
   }
   put_function(&file, text + 0x10, 10, lines);
-  put_first_line(&file, 31, 10);
+  put_first_line(&file, 31, first_line);
   put_function(&file, text + 0x40, 17, lines + (3 * entry));
   put_first_line(&file, 31, 30);
 
@@ -287,6 +293,17 @@ static void test_symbols(const char *path) {
   check_error("foreign file", &result, "not XCOFF");
 }
 
+// The largest negative number as first line of a function.
+static void test_damaged_first_line(const char *path) {
+  const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
+  const struct object_file file = xcoff_lines_file(0, UINT32_C(0x80000000));
+  const struct lookup result = object_file_pcinfo(&file, path, text + 0x14);
+
+  check_that("damaged first line",
+             result.calls == 1 && result.errors == 0 &&
+                 strcmp(result.frames[0].file, "main.c") == 0);
+}
+
 static void test_lines(const char *path) {
   const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
   struct object_file file = xcoff_debug_file();
@@ -299,7 +316,7 @@ static void test_lines(const char *path) {
   result = object_file_syminfo(&file, path, text);
   check_error("no symbol table", &result, "no symbol table in XCOFF");
 
-  file = xcoff_lines_file(0);
+  file = xcoff_lines_file(0, 10);
   result = object_file_pcinfo(&file, path, text + 0x14);
   check_frame("first line", &result, 0, 1, "main.c", 10, "first");
   result = object_file_pcinfo(&file, path, text + 0x1c);
@@ -316,7 +333,7 @@ static void test_lines(const char *path) {
   result = object_file_pcinfo(&file, path, text + 0x80);
   check_frame("behind the functions", &result, 0, 1, "", 0, "");
 
-  file = xcoff_lines_file(1);
+  file = xcoff_lines_file(1, 10);
   result = object_file_pcinfo(&file, path, text + 0x14);
   check_frame("before the include file", &result, 0, 1, "main.c", 10, "first");
   result = object_file_pcinfo(&file, path, text + 0x1c);
@@ -349,7 +366,7 @@ static void add_module(struct backtrace_state *modules_state,
 // 0x1000 bytes behind it.
 static void test_modules(const char *path) {
   const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
-  const struct object_file lines = xcoff_lines_file(0);
+  const struct object_file lines = xcoff_lines_file(0, 10);
   struct object_file dwarf = xcoff_debug_file();
   struct backtrace_state *modules_state;
   struct lookup result;
@@ -576,7 +593,7 @@ static void test_damaged_archives(const char *path) {
 static void test_damage(const char *path) {
   const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
   const struct object_file files[] = {xcoff_file(), xcoff_debug_file(),
-                                      xcoff_lines_file(1)};
+                                      xcoff_lines_file(1, 10)};
 
   for (size_t i = 0; i < sizeof files / sizeof files[0]; ++i) {
     object_file_fail_allocations(&files[i], path, text + 0x18);
@@ -608,6 +625,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     object_file_set_flags(flags);
     test_symbols(path);
     test_lines(path);
+    test_damaged_first_line(path);
   }
   object_file_set_flags(0);
   test_modules(path);

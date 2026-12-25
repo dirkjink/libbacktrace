@@ -476,7 +476,7 @@ static void xcoff_add_syminfo_data(struct backtrace_state *state,
 // Return the symbol name and value for an ADDR.
 
 static void xcoff_syminfo(
-    struct backtrace_state *state ATTRIBUTE_UNUSED, uintptr_t addr,
+    struct backtrace_state *state, uintptr_t addr,
     backtrace_syminfo_callback callback,
     backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
   struct xcoff_syminfo_data *edata;

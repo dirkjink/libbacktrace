@@ -67,7 +67,7 @@ int f3(int f1line, int f2line) {
   return failures;
 }
 
-int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
+int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: a backtrace through a source file in another
   //   directory while the allocator is locked.
   // Success criteria: each frame has the right file, line and function,

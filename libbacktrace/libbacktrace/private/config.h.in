@@ -24,7 +24,7 @@
 #cmakedefine HAVE_LINK_H 1
 #cmakedefine HAVE_MACH_O_DYLD_H 1
 #cmakedefine HAVE_SYS_LINK_H 1
-#cmakedefine HAVE_TLHELP32_H 1
+#cmakedefine HAVE_PSAPI_H 1
 #cmakedefine HAVE_WINDOWS_H 1
 
 // Functions and variables. HAVE_DECL_* is always defined, to 0 or 1.

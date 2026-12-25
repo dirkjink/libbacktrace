@@ -27,16 +27,10 @@
 
 #  include <windows.h>
 
-#  ifdef HAVE_TLHELP32_H
-#    include <tlhelp32.h>
-
-#    ifdef UNICODE
-// If UNICODE is defined, all the symbols are replaced by a macro to use the
-// wide variant. But we need the ansi variant, so undef the macros.
-#      undef MODULEENTRY32
-#      undef Module32First
-#      undef Module32Next
-#    endif
+#  ifdef HAVE_PSAPI_H
+// The functions of kernel32.dll, without another library.
+#    define PSAPI_VERSION 2
+#    include <psapi.h>
 #  endif
 
 #  if LIBBACKTRACE_IS(CPU_ARM)
@@ -942,7 +936,7 @@ fail:
   return 0;
 }
 
-#ifdef HAVE_TLHELP32_H
+#ifdef HAVE_PSAPI_H
 
 // A module that was read, or whose file could not be read.
 
@@ -1079,30 +1073,44 @@ static void coff_add_modules(struct backtrace_state *state,
                              backtrace_error_callback error_callback,
                              void *data, fileline *fileline_fn,
                              int *found_sym) {
-  HANDLE snapshot;
-  MODULEENTRY32 entry;
-  BOOL ok;
+  HMODULE *modules;
+  DWORD size;
+  DWORD needed;
+  DWORD i;
+  int failures;
 
-  do {
-    snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 0);
-  } while (snapshot == INVALID_HANDLE_VALUE &&
-           GetLastError() == ERROR_BAD_LENGTH);
-  if (snapshot == INVALID_HANDLE_VALUE) {
-    return;
-  }
-
-  entry.dwSize = sizeof(MODULEENTRY32);
-  for (ok = Module32First(snapshot, &entry); ok;
-       ok = Module32Next(snapshot, &entry)) {
-    if (entry.hModule != NULL) {
-      // The file of the caller can have another spelling of the path.
-      coff_add_module(state, follower, entry.hModule,
-                      (uintptr_t)entry.hModule == main_handle, error_callback,
-                      data, fileline_fn, found_sym);
+  // CreateToolhelp32Snapshot would leave out a DLL whose path is longer than
+  // MAX_PATH.
+  size = 256 * sizeof *modules;
+  failures = 0;
+  while (1) {
+    modules = (HMODULE *)backtrace_alloc(state, size, error_callback, data);
+    if (modules == NULL) {
+      return;
     }
+    needed = 0;
+    if (!EnumProcessModules(GetCurrentProcess(), modules, size, &needed)) {
+      // The list may have changed while it was read.
+      if (++failures == 10) {
+        backtrace_free(state, modules, size, error_callback, data);
+        return;
+      }
+      needed = size;
+    } else if (needed <= size) {
+      break;
+    }
+    backtrace_free(state, modules, size, error_callback, data);
+    size = needed;
   }
 
-  CloseHandle(snapshot);
+  for (i = 0; i < needed / sizeof *modules; ++i) {
+    // The file of the caller can have another spelling of the path.
+    coff_add_module(state, follower, modules[i],
+                    (uintptr_t)modules[i] == main_handle, error_callback, data,
+                    fileline_fn, found_sym);
+  }
+
+  backtrace_free(state, modules, size, error_callback, data);
 }
 
 // Error callback for coff_update.  A lookup does not fail because of a DLL
@@ -1280,7 +1288,7 @@ __attribute__((destructor)) static void unregister_dll_notifications(void) {
   }
 }
 
-#else  // !defined(HAVE_TLHELP32_H)
+#else  // !defined(HAVE_PSAPI_H)
 
 // Only the program itself is read.
 
@@ -1288,7 +1296,7 @@ static int coff_update(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   return 0;
 }
 
-#endif  // !defined(HAVE_TLHELP32_H)
+#endif  // !defined(HAVE_PSAPI_H)
 
 #ifdef HAVE_WINDOWS_H
 // Return the handle of the loaded module whose file is FILENAME, which is a
@@ -1343,7 +1351,7 @@ int backtrace_initialize(struct backtrace_state *state,
     return 0;
   }
 
-#ifdef HAVE_TLHELP32_H
+#ifdef HAVE_PSAPI_H
   if (!state->file_only) {
     struct coff_follower *follower = NULL;
 
@@ -1358,11 +1366,11 @@ int backtrace_initialize(struct backtrace_state *state,
     coff_add_modules(state, follower, module_handle, error_callback, data,
                      &coff_fileline_fn, &found_sym);
   }
-#endif  // defined(HAVE_TLHELP32_H)
+#endif  // defined(HAVE_PSAPI_H)
 
   *fileline_fn = backtrace_publish(state, found_sym, coff_syminfo, coff_nosyms,
                                    coff_fileline_fn, coff_nodebug);
-#ifdef HAVE_TLHELP32_H
+#ifdef HAVE_PSAPI_H
   if (state->threaded &&
       backtrace_atomic_load_pointer(&state->follower) != NULL) {
     *fileline_fn = coff_follow_fileline;

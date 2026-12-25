@@ -208,9 +208,10 @@ void backtrace_free(struct backtrace_state *state, void *mem, size_t size,
 
 // Grow VEC by SIZE bytes.
 
-void *backtrace_vector_grow(struct backtrace_state *state, size_t size,
-                            backtrace_error_callback error_callback, void *data,
-                            struct backtrace_vector *vec) {
+void *backtrace_vector_grow(struct backtrace_state *state,
+                            struct backtrace_vector *vec, size_t size,
+                            backtrace_error_callback error_callback,
+                            void *data) {
   void *ret;
 
   if (size > vec->alc) {

@@ -933,8 +933,8 @@ static int xcoff_initialize_fileline(
         }
         end = asym->n_value;
         incl = ((struct xcoff_incl *)backtrace_vector_grow(
-            state, sizeof(struct xcoff_incl), error_callback, data,
-            &fdata->incl_vec.vec));
+            state, &fdata->incl_vec.vec, sizeof(struct xcoff_incl),
+            error_callback, data));
         if (incl != NULL) {
           incl->filename = xcoff_keep_name(
               state, xcoff_symname(asym, strtab, strtab_size, buf), buf,
@@ -1016,8 +1016,8 @@ static int xcoff_initialize_fileline(
         lnno = aux->x_block.x_lnno;
 #endif
         fn = ((struct xcoff_func *)backtrace_vector_grow(
-            state, sizeof(struct xcoff_func), error_callback, data,
-            &fdata->func_vec.vec));
+            state, &fdata->func_vec.vec, sizeof(struct xcoff_func),
+            error_callback, data));
         if (fn == NULL) {
           break;
         }

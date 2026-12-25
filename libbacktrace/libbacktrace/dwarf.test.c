@@ -33,7 +33,7 @@ static int test1(void) {
 
   memset(&vec, 0, sizeof vec);
 
-  backtrace_vector_grow(state, 100, error_callback, NULL, &vec);
+  backtrace_vector_grow(state, &vec, 100, error_callback, NULL);
   vec.alc += vec.size;
   vec.size = 0;
 

@@ -1507,7 +1507,7 @@ static int add_unit_addr(struct backtrace_state *state, void *rdata,
   }
 
   p = ((struct unit_addrs *)backtrace_vector_grow(
-      state, sizeof(struct unit_addrs), error_callback, data, &vec->vec));
+      state, &vec->vec, sizeof(struct unit_addrs), error_callback, data));
   if (p == NULL) {
     return 0;
   }
@@ -1580,7 +1580,7 @@ static int append_unit_addrs(struct backtrace_state *state,
   struct unit_addrs *p;
 
   p = ((struct unit_addrs *)backtrace_vector_grow(
-      state, sizeof(struct unit_addrs), error_callback, data, &vec->vec));
+      state, &vec->vec, sizeof(struct unit_addrs), error_callback, data));
   if (p == NULL) {
     return 0;
   }
@@ -2067,8 +2067,9 @@ static int read_abbrevs_cached(struct backtrace_state *state,
     return 0;
   }
 
-  if (backtrace_vector_grow(state, sizeof(struct abbrevs_cache_entry),
-                            error_callback, data, &cache->vec) == NULL) {
+  if (backtrace_vector_grow(state, &cache->vec,
+                            sizeof(struct abbrevs_cache_entry), error_callback,
+                            data) == NULL) {
     free_abbrevs(state, &parsed, error_callback, data);
     return 0;
   }
@@ -2766,8 +2767,8 @@ static int build_address_map(struct backtrace_state *state,
       }
     }
 
-    pu = ((struct unit **)backtrace_vector_grow(state, sizeof(struct unit *),
-                                                error_callback, data, &units));
+    pu = ((struct unit **)backtrace_vector_grow(
+        state, &units, sizeof(struct unit *), error_callback, data));
     if (pu == NULL) {
       goto fail;
     }
@@ -2851,7 +2852,7 @@ static int build_address_map(struct backtrace_state *state,
 
   // Add a trailing addrs entry, but don't include it in addrs->count.
   pa = ((struct unit_addrs *)backtrace_vector_grow(
-      state, sizeof(struct unit_addrs), error_callback, data, &addrs->vec));
+      state, &addrs->vec, sizeof(struct unit_addrs), error_callback, data));
   if (pa == NULL) {
     goto fail;
   }
@@ -2913,8 +2914,8 @@ static int add_line(struct backtrace_state *state, struct dwarf_data *ddata,
     }
   }
 
-  ln = ((struct line *)backtrace_vector_grow(state, sizeof(struct line),
-                                             error_callback, data, &vec->vec));
+  ln = ((struct line *)backtrace_vector_grow(
+      state, &vec->vec, sizeof(struct line), error_callback, data));
   if (ln == NULL) {
     return 0;
   }
@@ -3664,8 +3665,8 @@ static int read_line_info(struct backtrace_state *state,
   }
 
   // Allocate one extra entry at the end.
-  ln = ((struct line *)backtrace_vector_grow(state, sizeof(struct line),
-                                             error_callback, data, &vec.vec));
+  ln = ((struct line *)backtrace_vector_grow(
+      state, &vec.vec, sizeof(struct line), error_callback, data));
   if (ln == NULL) {
     goto fail;
   }
@@ -3930,7 +3931,7 @@ static int add_function_range(struct backtrace_state *state, void *rdata,
   }
 
   p = ((struct function_addrs *)backtrace_vector_grow(
-      state, sizeof(struct function_addrs), error_callback, data, &vec->vec));
+      state, &vec->vec, sizeof(struct function_addrs), error_callback, data));
   if (p == NULL) {
     return 0;
   }
@@ -4160,8 +4161,8 @@ static int read_function_entry(struct backtrace_state *state,
           // Allocate a trailing entry, but don't include it
           // in fvec.count.
           p = ((struct function_addrs *)backtrace_vector_grow(
-              state, sizeof(struct function_addrs), error_callback, data,
-              &fvec.vec));
+              state, &fvec.vec, sizeof(struct function_addrs), error_callback,
+              data));
           if (p == NULL) {
             return 0;
           }
@@ -4235,7 +4236,7 @@ static void read_function_info(
   // Allocate a trailing entry, but don't include it in
   // pfvec->count.
   p = ((struct function_addrs *)backtrace_vector_grow(
-      state, sizeof(struct function_addrs), error_callback, data, &pfvec->vec));
+      state, &pfvec->vec, sizeof(struct function_addrs), error_callback, data));
   if (p == NULL) {
     goto fail;
   }

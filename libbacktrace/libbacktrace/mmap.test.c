@@ -55,8 +55,8 @@ static void test_vector(struct backtrace_state *test_state) {
   for (int round = 0; round < 2; ++round) {
     // After finishing, the vector goes on behind the old content.
     for (size_t i = 0; i < 10000; ++i) {
-      uint32_t *p = backtrace_vector_grow(test_state, sizeof *p,
-                                          error_callback_create, NULL, &vector);
+      uint32_t *p = backtrace_vector_grow(test_state, &vector, sizeof *p,
+                                          error_callback_create, NULL);
       if (p == NULL) {
         check_that("grow a vector", 0);
         return;

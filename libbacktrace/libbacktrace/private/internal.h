@@ -199,9 +199,10 @@ struct backtrace_vector {
 // bytes.  Note that this may move the entire vector to a new memory
 // location.  Returns NULL on failure.
 
-extern void *backtrace_vector_grow(struct backtrace_state *state, size_t size,
+extern void *backtrace_vector_grow(struct backtrace_state *state,
+                                   struct backtrace_vector *vec, size_t size,
                                    backtrace_error_callback error_callback,
-                                   void *data, struct backtrace_vector *vec);
+                                   void *data);
 
 // Finish the current allocation on VEC.  Prepare to start a new
 // allocation.  The finished allocation will never be freed.  Returns

@@ -1164,6 +1164,9 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   // Verify object is of expected type.
   if ((exe && (fhdr.f_flags & F_SHROBJ)) ||
       (!exe && !(fhdr.f_flags & F_SHROBJ))) {
+    if (exe) {
+      error_callback(data, "executable file is a shared object", 0);
+    }
     goto fail;
   }
 
@@ -1187,6 +1190,9 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     }
   }
   if (i == fhdr.f_nscns) {
+    if (exe) {
+      error_callback(data, "no text section in XCOFF executable", 0);
+    }
     goto fail;
   }
 

@@ -246,6 +246,11 @@ static struct object_file xcoff_lines_file(void) {
   return file;
 }
 
+enum {
+  F_SHROBJ = 0x2000,
+  FLAGS_OFFSET = 18,  // In both file headers.
+};
+
 static void test_symbols(const char *path) {
   const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
   struct object_file file = xcoff_file();
@@ -261,6 +266,14 @@ static void test_symbols(const char *path) {
   result = object_file_pcinfo(&file, path, text + 0x10);
   check_frame("only the symbol without debug information", &result, 0, 1, "", 0,
               "first");
+
+  object_file_set(&file, FLAGS_OFFSET, F_SHROBJ, 2);
+  result = object_file_syminfo(&file, path, text);
+  check_error("shared object as program", &result, "is a shared object");
+  object_file_set(&file, FLAGS_OFFSET, 0, 2);
+  object_file_set(&file, 2, 0, 2);  // Number of sections.
+  result = object_file_syminfo(&file, path, text);
+  check_error("no text section", &result, "no text section");
 
   file.size = 0;
   object_file_put_text(&file, "\177ELF", 256);
@@ -349,11 +362,7 @@ static void test_modules(const char *path) {
   check_frame("in neither module", &result, 0, 1, "", 0, "");
 }
 
-enum {
-  MODULE_START = 0x7000000,
-  F_SHROBJ = 0x2000,
-  FLAGS_OFFSET = 18,  // In both file headers.
-};
+enum { MODULE_START = 0x7000000 };
 
 // The loaded modules: ld_info structures one after the other.
 static union {

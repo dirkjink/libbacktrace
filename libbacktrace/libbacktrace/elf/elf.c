@@ -6233,6 +6233,11 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   }
 
   if (shnum == 0 || shstrndx == 0) {
+    // Without section headers there is nothing to read.  That is the end only
+    // for the executable.
+    if (exe) {
+      error_callback(data, "no section headers in ELF executable", 0);
+    }
     goto fail;
   }
 

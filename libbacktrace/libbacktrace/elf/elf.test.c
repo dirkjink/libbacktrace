@@ -371,6 +371,15 @@ static void test_errors(const char *path) {
   check_changed("file too short", &file, path, symtab + SECTION_OFFSET, 0x10000,
                 WORD);
 
+  {
+    struct object_file changed = file;
+
+    object_file_set(&changed, HEADER_COUNT, 0, 2);
+    object_file_set(&changed, HEADER_SECTIONS, 0, WORD);
+    result = object_file_syminfo(&changed, path, TEXT + 0x18);
+    check_error("no section headers", &result, "no section headers");
+  }
+
   // The first section with debug information, behind .text.
   object_file_set(
       &debug, debug.size - (DEBUG_MAX * (size_t)SECTION_SIZE) + SECTION_OFFSET,

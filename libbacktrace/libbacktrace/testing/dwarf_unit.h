@@ -108,6 +108,8 @@ struct unit_options {
   // Line 13 is in "/build/include/defined.c", which the line program defines.
   // From version 5 on, the opcode does not exist any more.
   int with_defined_file;
+  // This many rows of the line table are at the start; line 10 is the last.
+  int first_rows;
 };
 
 struct dwarf_unit_sections {

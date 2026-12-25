@@ -434,6 +434,7 @@ static void test_damage(void) {
 
 extern uint64_t get_nr_allocs(void);
 extern void set_fail_at_alloc(uint64_t nr);
+extern void set_fail_only_at_alloc(uint64_t nr);
 
 static void test_failing_allocations(void) {
   static struct dwarf_unit_sections sections;
@@ -442,28 +443,32 @@ static void test_failing_allocations(void) {
   for (int version = 4; version <= 5; ++version) {
     struct unit_options options = plain_unit(version, START);
     struct lookup result;
+    struct lookup full;
     uint64_t first;
     uint64_t count;
 
     memset(&sections, 0, sizeof sections);
+    // The table of the lines is full before the line of the lookup.
+    options.first_rows = 32;
     options.size = 0x1000;
     (void)add_unit(&sections, &options);
     options.start = START + 0x400;
     options.size = 0x100;
     (void)add_unit(&sections, &options);
     first = get_nr_allocs();
-    result = look_up(&sections, NULL, 0, INLINED);
-    check_inlined_line("no failing allocation", &result);
+    full = look_up(&sections, NULL, 0, INLINED);
+    check_inlined_line("no failing allocation", &full);
     count = get_nr_allocs() - first;
     for (uint64_t i = 1; i <= count; ++i) {
       set_fail_at_alloc(get_nr_allocs() + i);
       result = look_up(&sections, NULL, 0, INLINED);
       set_fail_at_alloc(0);
-      if (result.errors == 0) {
-        fprintf(stderr, "allocation %llu fails without an error\n",
-                (unsigned long long)i);
-        all_reported = 0;
-      }
+      all_reported &= fails_well(&result, &full, i);
+
+      set_fail_only_at_alloc(get_nr_allocs() + i);
+      result = look_up(&sections, NULL, 0, INLINED);
+      set_fail_at_alloc(0);
+      all_reported &= fails_well(&result, &full, i);
     }
   }
   check_that("failing allocations are reported", all_reported);

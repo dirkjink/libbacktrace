@@ -243,19 +243,61 @@ void object_file_damage(const struct object_file *file, const char *path,
 
 extern uint64_t get_nr_allocs(void);
 extern void set_fail_at_alloc(uint64_t nr);
+extern void set_fail_only_at_alloc(uint64_t nr);
+
+// Whether RESULT has nothing that FULL has not. After a failure, names, lines
+// and frames may be missing, but not wrong.
+static int is_part_of(const struct lookup *result, const struct lookup *full) {
+  if (result->has_name &&
+      (strcmp(result->name, full->name) != 0 || result->value != full->value)) {
+    return 0;
+  }
+  for (int i = 0; i < result->calls && i < MAX_FRAMES; ++i) {
+    int known_line = result->frames[i].file[0] == '\0';
+    int known_function = result->frames[i].function[0] == '\0';
+
+    for (int j = 0; j < full->calls && j < MAX_FRAMES; ++j) {
+      known_line |= strcmp(result->frames[i].file, full->frames[j].file) == 0 &&
+                    (result->frames[i].line == full->frames[j].line ||
+                     result->frames[i].line == 0);
+      known_function |=
+          strcmp(result->frames[i].function, full->frames[j].function) == 0;
+    }
+    if (!known_line || !known_function) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+int fails_well(const struct lookup *result, const struct lookup *full,
+               uint64_t number) {
+  if (result->errors == 0) {
+    fprintf(stderr, "allocation %llu fails without an error\n",
+            (unsigned long long)number);
+    return 0;
+  }
+  if (!is_part_of(result, full)) {
+    fprintf(stderr, "allocation %llu fails with a wrong result\n",
+            (unsigned long long)number);
+    return 0;
+  }
+  return 1;
+}
 
 void object_file_fail_allocations(const struct object_file *file,
                                   const char *path, uintptr_t address) {
-  int all_reported = 1;
+  int passed = 1;
 
   object_file_write(file, path);
   for (int is_line = 0; is_line <= 1; ++is_line) {
     struct lookup (*look_up)(const char *, uintptr_t) =
         is_line ? path_pcinfo : path_syminfo;
     const uint64_t first = get_nr_allocs();
+    struct lookup full;
     uint64_t count;
 
-    (void)look_up(path, address);
+    full = look_up(path, address);
     count = get_nr_allocs() - first;
     for (uint64_t i = 1; i <= count; ++i) {
       struct lookup result;
@@ -263,15 +305,16 @@ void object_file_fail_allocations(const struct object_file *file,
       set_fail_at_alloc(get_nr_allocs() + i);
       result = look_up(path, address);
       set_fail_at_alloc(0);
-      if (result.errors == 0) {
-        fprintf(stderr, "allocation %llu fails without an error\n",
-                (unsigned long long)i);
-        all_reported = 0;
-      }
+      passed &= fails_well(&result, &full, i);
+
+      set_fail_only_at_alloc(get_nr_allocs() + i);
+      result = look_up(path, address);
+      set_fail_at_alloc(0);
+      passed &= fails_well(&result, &full, i);
     }
   }
   object_file_remove(path);
-  check_that("failing allocations are reported", all_reported);
+  check_that("failing allocations are reported", passed);
 }
 
 #endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)

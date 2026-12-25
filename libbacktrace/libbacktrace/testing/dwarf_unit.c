@@ -493,7 +493,10 @@ static void put_line_table(struct builder *b) {
   if (options->with_unused) {
     put_unused_opcodes(line);
   }
-  put_row(line, 1, 0, 9);      // line 10
+  put_row(line, 1, 0, 9);  // line 10
+  for (int i = 1; i < options->first_rows; ++i) {
+    put_row(line, 1, 0, i == 1 ? 2 - options->first_rows : 1);
+  }
   put_row(line, 2, 0x20, -5);  // line 5
   if (options->with_defined_file) {
     static const char define[] =

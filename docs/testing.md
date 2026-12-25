@@ -107,7 +107,7 @@ Several kinds of tests share the work:
 | [Own program](#own-program) | the test program itself | the whole path, from the call to the line | the system of the build |
 | [Crafted files](#crafted) | small files that the test writes | each branch of a reader, also for damaged files | every system |
 | [Programs for other systems](#foreign-programs) | one program, built by several compilers | that the readers understand today's compilers | 64-bit Linux |
-| [Files of other tools](#object-testfiles) | files that other people built | that they understand tools that are not at hand | 64-bit little-endian, not macOS or Windows |
+| [Files of other tools](#object-testfiles) | files that other people built | that they understand tools that are not at hand | 64-bit little-endian |
 | [Parts of the library](#parts) | data in memory | sorting, allocation, decompression, DWARF | every system |
 | [Fuzzing](#fuzzing) | arbitrary bytes | that no input leads to a crash or an endless loop | ELF systems |
 | [Functional tests](#functional) | an installed library | that a user can link and call it | the system of the build |

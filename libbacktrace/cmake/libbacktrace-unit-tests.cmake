@@ -176,12 +176,10 @@ endforeach()
 # The files of https://github.com/gimli-rs/object-testfiles are not copied
 # here, because that repository has no license; what the library has to report for them is
 # in tests/data/object-testfiles/. The readers use the byte order and the pointers of the host:
-# little-endian and 64 bits fit all of these files. On Windows and macOS the
-# readers take the loaded modules, not the given file.
+# little-endian and 64 bits fit all of these files.
 if(LIBBACKTRACE_OBJECT_TESTFILES_DIR)
-  if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_C_BYTE_ORDER STREQUAL "LITTLE_ENDIAN" OR APPLE OR WIN32 OR CYGWIN)
-    message(FATAL_ERROR "LIBBACKTRACE_OBJECT_TESTFILES_DIR needs a 64-bit little-endian target "
-                        "other than macOS and Windows.")
+  if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_C_BYTE_ORDER STREQUAL "LITTLE_ENDIAN")
+    message(FATAL_ERROR "LIBBACKTRACE_OBJECT_TESTFILES_DIR needs a 64-bit little-endian target.")
   endif()
   if(NOT EXISTS "${LIBBACKTRACE_OBJECT_TESTFILES_DIR}/elf/base")
     message(FATAL_ERROR "LIBBACKTRACE_OBJECT_TESTFILES_DIR: no object-testfiles in "
@@ -265,6 +263,13 @@ if(LIBBACKTRACE_OBJECT_TESTFILES_DIR)
   set(libbacktrace_testfiles_xcoff_64
     xcoff/base.xcoff
   )
+  if(WIN32 OR CYGWIN)
+    # The results differ there: C:\ is the start of an absolute path, and an
+    # offset behind the end of all files is another error.
+    list(REMOVE_ITEM libbacktrace_testfiles_pecoff pe/base-gnu.exe)
+    list(REMOVE_ITEM libbacktrace_testfiles_elf_32
+      elf/yara-fuzzing/crash-f1fd008da535b110853885221ebfaac3f262a1c1e280f10929f7b353c44996c8)
+  endif()
   foreach(format IN ITEMS elf_32 elf_64 macho pecoff xcoff_32 xcoff_64)
     libbacktrace_add_unit_test(libbacktrace/object_testfiles.test.c VARIANT ${format} NO_TEST
       LIBRARY libbacktrace_crafted_${format})

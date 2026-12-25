@@ -276,7 +276,11 @@ static void test_samples(struct backtrace_state *state) {
       fprintf(stderr, "test %s: uncompress failed\n", tests[i].name);
       ++failures;
     } else {
-      if (uncompressed_len != v) {
+      // Without a result, the function returns 1 and leaves the variables.
+      if (uncompressed == NULL) {
+        fprintf(stderr, "test %s: no result\n", tests[i].name);
+        ++failures;
+      } else if (uncompressed_len != v) {
         fprintf(stderr, "test %s: got uncompressed length %zu, want %zu\n",
                 tests[i].name, uncompressed_len, v);
         ++failures;

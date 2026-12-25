@@ -54,6 +54,65 @@ static void check_skip(struct backtrace_state *flags_state, int flags,
   }
 }
 
+// The addresses of a stack.
+struct addresses {
+  int count;
+  uintptr_t pcs[64];
+};
+
+static int on_stack_address(void *data, uintptr_t pc) {
+  struct addresses *addresses = data;
+
+  if (addresses->count < 64) {
+    addresses->pcs[addresses->count] = pc;
+    ++addresses->count;
+  }
+  return 0;
+}
+
+// Every backtrace starts at the same call, so the stack is the same, too.
+static __attribute__((noinline)) void collect(
+    struct backtrace_state *flags_state, int skip,
+    struct addresses *addresses) {
+  addresses->count = 0;
+  // Something to do after the call: a call at the end would become a jump, and
+  // this function would not be on the stack.
+  if (backtrace_simple(flags_state, skip, on_stack_address,
+                       error_callback_create, addresses) != 0) {
+    check_that("no address ends the backtrace", 0);
+  }
+}
+
+static void check_simple_skip(struct backtrace_state *flags_state, int flags) {
+  static struct addresses stacks[4];
+  struct lookup result;
+
+  // With volatile, the loop keeps a single call of collect().
+  for (volatile int skip = 0; skip < 4; ++skip) {
+    collect(flags_state, skip, &stacks[skip]);
+  }
+  check_that("the stack has a few frames", stacks[0].count > 3);
+  memset(&result, 0, sizeof result);
+  (void)backtrace_pcinfo(flags_state, stacks[0].pcs[0],
+                         (flags & BACKTRACE_FLAG_MOREDATA) != 0
+                             ? on_moredata_frame
+                             : lookup_on_frame,
+                         lookup_on_error, &result);
+  check_that(
+      "the first frame is the caller of backtrace_simple",
+      result.calls == 1 && strcmp(result.frames[0].function, "collect") == 0);
+  for (int skip = 1; skip < 4 && skip < stacks[0].count; ++skip) {
+    // Of a deep stack, only the first part is there.
+    const int count = stacks[0].count - skip;
+
+    check_that("backtrace_simple skips exactly as many frames",
+               stacks[skip].count >= count &&
+                   (stacks[0].count == 64 || stacks[skip].count == count) &&
+                   memcmp(stacks[skip].pcs, stacks[0].pcs + skip,
+                          (size_t)count * sizeof(uintptr_t)) == 0);
+  }
+}
+
 static void check_print(struct backtrace_state *flags_state) {
   FILE *stream = tmpfile();
 
@@ -151,11 +210,13 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   with every flag of the state; and frames without debug information and
   //   with an error among those to skip. In the variant "alloc" also without
   //   any memory to allocate.
-  // Success criteria: with -1 there are frames; if more frames are skipped
-  //   than there are, one error says so, and backtrace_print() prints none.
-  //   A frame without debug information is skipped like any other; an error is
-  //   reported although the frame is to be skipped. Without memory there are
-  //   the same frames, with their addresses only.
+  // Success criteria: with -1 there are frames; with 0 the first one is the
+  //   caller, and with 1 to 3 the stack is the same without its first frames;
+  //   if more frames are skipped than there are, one error says so, and
+  //   backtrace_print() prints none. A frame without debug information is
+  //   skipped like any other; an error is reported although the frame is to be
+  //   skipped. Without memory there are the same frames, with their addresses
+  //   only.
   // Why it matters: the functions promise to call at least one of the
   //   callbacks; a caller that waits for one must not wait for ever.
 #if BACKTRACE_SUPPORTED
@@ -168,6 +229,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     for (size_t i = 0; i < sizeof skips / sizeof skips[0]; ++i) {
       check_skip(flags_state, flags, skips[i]);
     }
+    check_simple_skip(flags_state, flags);
     check_print(flags_state);
     check_errors(flags);
 #  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
@@ -177,6 +239,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 #else
   (void)argv;
   (void)check_skip;
+  (void)check_simple_skip;
   (void)check_print;
   (void)check_errors;
 #endif

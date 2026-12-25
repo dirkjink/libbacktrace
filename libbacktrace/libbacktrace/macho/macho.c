@@ -484,7 +484,7 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
 
   if (!backtrace_get_view(state, descriptor, stroff, strsize, error_callback,
                           data, &str_view)) {
-    return 0;
+    goto fail;
   }
   str_view_valid = 1;
   if (strsize > 0 && ((const char *)str_view.data)[strsize - 1] != '\0') {
@@ -736,6 +736,7 @@ static int macho_add_fat(struct backtrace_state *state, const char *filename,
                           error_callback, data, &arch_view)) {
     goto fail;
   }
+  arch_view_valid = 1;
 
   for (i = 0; i < nfat_arch; ++i) {
     uint32_t fcputype;
@@ -887,7 +888,7 @@ fail:
     backtrace_free(state, dsym, dsymlen, error_callback, data);
   }
   if (diralc != NULL) {
-    backtrace_free(state, diralc, dirnamelen, error_callback, data);
+    backtrace_free(state, diralc, dirnamelen + 1, error_callback, data);
   }
   return 0;
 }

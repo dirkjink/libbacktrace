@@ -1055,6 +1055,9 @@ static int xcoff_initialize_fileline(
   return 1;
 
 fail:
+  backtrace_vector_free(state, &fdata->func_vec.vec, error_callback, data);
+  backtrace_vector_free(state, &fdata->incl_vec.vec, error_callback, data);
+  backtrace_free(state, fdata, sizeof *fdata, error_callback, data);
   return 0;
 }
 
@@ -1356,6 +1359,9 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
       // The state refers to the view now.
       linenos_view_valid = 0;
       *fileline_fn = xcoff_fileline;
+    } else {
+      backtrace_release_view(state, &linenos_view, error_callback, data);
+      linenos_view_valid = 0;
     }
   }
 
@@ -1518,11 +1524,13 @@ static void xcoff_add_shared_libs(struct backtrace_state *state,
   buf = NULL;
   buflen = 512;
   do {
-    buf = realloc(buf, buflen);
-    if (buf == NULL) {
+    void *new_buf = realloc(buf, buflen);
+
+    if (new_buf == NULL) {
       ret = -1;
       break;
     }
+    buf = new_buf;
     ret = loadquery(L_GETINFO, buf, buflen);
     if (ret == 0) {
       break;

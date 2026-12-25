@@ -486,6 +486,16 @@ static void test_debuglink(const char *path) {
   object_file_write(&debug, debug_path);
   result = object_file_pcinfo(&program, path, TEXT + 4);
   check_plain_line("debug file in .debug", &result);
+  {
+    const struct object_file old = symbols_file();
+    char old_path[4200];
+
+    (void)snprintf(old_path, sizeof old_path, "%s.debug", path);
+    object_file_write(&old, old_path);
+    result = object_file_pcinfo(&program, path, TEXT + 4);
+    check_plain_line("debug file in .debug behind an old one", &result);
+    object_file_remove(old_path);
+  }
   object_file_remove(debug_path);
 }
 

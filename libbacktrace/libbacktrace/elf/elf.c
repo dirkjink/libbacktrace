@@ -902,13 +902,14 @@ static int elf_open_debugfile_by_buildid(
 // Try to open a file whose name is PREFIX (length PREFIX_LEN)
 // concatenated with PREFIX2 (length PREFIX2_LEN) concatenated with
 // DEBUGLINK_NAME.  REF_FILENAME is the file that contains the
-// debuglink; it is never opened as its own debug file.  Returns an open
+// debuglink; it is never opened as its own debug file.  If DEBUGLINK_CRC
+// is not 0, a file with another checksum does not count.  Returns an open
 // file descriptor, or -1.
 
 static int elf_try_debugfile(struct backtrace_state *state, const char *prefix,
                              size_t prefix_len, const char *prefix2,
                              size_t prefix2_len, const char *debuglink_name,
-                             const char *ref_filename,
+                             uint32_t debuglink_crc, const char *ref_filename,
                              backtrace_error_callback error_callback,
                              void *data) {
   size_t debuglink_len;
@@ -940,16 +941,22 @@ static int elf_try_debugfile(struct backtrace_state *state, const char *prefix,
 
   backtrace_free(state, try, try_len, error_callback, data);
 
+  if (ret >= 0 && debuglink_crc != 0 &&
+      elf_crc32_file(state, ret, error_callback, data) != debuglink_crc) {
+    backtrace_close(ret, error_callback, data);
+    return -1;
+  }
+
   return ret;
 }
 
-// Find a separate debug info file, using the debuglink section data
+// Open a separate debug info file, using the debuglink section data
 // to find it.  Returns an open file descriptor, or -1.
 
-static int elf_find_debugfile_by_debuglink(
+static int elf_open_debugfile_by_debuglink(
     struct backtrace_state *state, const char *filename,
-    const char *debuglink_name, backtrace_error_callback error_callback,
-    void *data) {
+    const char *debuglink_name, uint32_t debuglink_crc,
+    backtrace_error_callback error_callback, void *data) {
   int ret;
   char *alc;
   size_t alc_len;
@@ -1021,7 +1028,7 @@ static int elf_find_debugfile_by_debuglink(
 
   ddescriptor =
       elf_try_debugfile(state, prefix, prefix_len, "", 0, debuglink_name,
-                        filename, error_callback, data);
+                        debuglink_crc, filename, error_callback, data);
   if (ddescriptor >= 0) {
     ret = ddescriptor;
     goto done;
@@ -1029,9 +1036,9 @@ static int elf_find_debugfile_by_debuglink(
 
   // Look for DEBUGLINK_NAME in a .debug subdirectory of FILENAME.
 
-  ddescriptor =
-      elf_try_debugfile(state, prefix, prefix_len, ".debug/", strlen(".debug/"),
-                        debuglink_name, filename, error_callback, data);
+  ddescriptor = elf_try_debugfile(
+      state, prefix, prefix_len, ".debug/", strlen(".debug/"), debuglink_name,
+      debuglink_crc, filename, error_callback, data);
   if (ddescriptor >= 0) {
     ret = ddescriptor;
     goto done;
@@ -1041,7 +1048,7 @@ static int elf_find_debugfile_by_debuglink(
 
   ddescriptor = elf_try_debugfile(
       state, "/usr/lib/debug/", strlen("/usr/lib/debug/"), prefix, prefix_len,
-      debuglink_name, filename, error_callback, data);
+      debuglink_name, debuglink_crc, filename, error_callback, data);
   if (ddescriptor >= 0) {
     ret = ddescriptor;
   }
@@ -1051,34 +1058,6 @@ done:
     backtrace_free(state, alc, alc_len, error_callback, data);
   }
   return ret;
-}
-
-// Open a separate debug info file, using the debuglink section data
-// to find it.  Returns an open file descriptor, or -1.
-
-static int elf_open_debugfile_by_debuglink(
-    struct backtrace_state *state, const char *filename,
-    const char *debuglink_name, uint32_t debuglink_crc,
-    backtrace_error_callback error_callback, void *data) {
-  int ddescriptor;
-
-  ddescriptor = elf_find_debugfile_by_debuglink(state, filename, debuglink_name,
-                                                error_callback, data);
-  if (ddescriptor < 0) {
-    return -1;
-  }
-
-  if (debuglink_crc != 0) {
-    uint32_t got_crc;
-
-    got_crc = elf_crc32_file(state, ddescriptor, error_callback, data);
-    if (got_crc != debuglink_crc) {
-      backtrace_close(ddescriptor, error_callback, data);
-      return -1;
-    }
-  }
-
-  return ddescriptor;
 }
 
 // A function useful for setting a breakpoint for an inflation failure

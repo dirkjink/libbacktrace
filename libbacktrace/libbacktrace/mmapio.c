@@ -23,8 +23,8 @@ extern int getpagesize(void);
 #  define MAP_FAILED ((void *)-1)
 #endif
 
-// This file implements file views and memory allocation when mmap is
-// available.
+// This file implements file views when mmap is available; mmap.c implements
+// memory allocation.
 
 // Create a view of SIZE bytes from DESCRIPTOR at OFFSET.
 

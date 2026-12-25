@@ -18,7 +18,8 @@
 #  include <sys/ldr.h>
 #endif
 
-// The configure script must tell us whether we are 32-bit or 64-bit
+// The configure checks (cmake/libbacktrace-configure-checks.cmake) must tell
+// us through config.h whether we are 32-bit or 64-bit
 // XCOFF.  We could make this code test and support either possibility,
 // but there is no point.  This code only works for the currently
 // running executable, which means that we know the XCOFF mode at

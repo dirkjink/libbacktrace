@@ -105,7 +105,8 @@ static int dl_iterate_phdr(int (*callback)(struct dl_phdr_info *, size_t,
 
 #endif  // ! defined (HAVE_DL_ITERATE_PHDR)
 
-// The configure script must tell us whether we are 32-bit or 64-bit
+// The configure checks (cmake/libbacktrace-configure-checks.cmake) must tell
+// us through config.h whether we are 32-bit or 64-bit
 // ELF.  We could make this code test and support either possibility,
 // but there is no point.  This code only works for the currently
 // running executable, which means that we know the ELF mode at

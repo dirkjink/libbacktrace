@@ -81,13 +81,32 @@ static void test_vector(struct backtrace_state *test_state) {
                                       error_callback_create, NULL) == 1);
 }
 
+static void on_error(void *data, const char *msg ATTRIBUTE_UNUSED, int errnum) {
+  int *errors = data;
+  *errors += errnum > 0 ? 1 : 100;
+}
+
+// More memory than an address space has.
+static void test_no_memory(struct backtrace_state *test_state) {
+  int errors = 0;
+
+  check_that(
+      "no block of that size",
+      backtrace_alloc(test_state, SIZE_MAX / 2, on_error, &errors) == NULL);
+  check_that("one error with the reason", errors == 1);
+  check_that("no error without a callback",
+             backtrace_alloc(test_state, SIZE_MAX / 2, NULL, &errors) == NULL &&
+                 errors == 1);
+}
+
 int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   // What is tested: the allocator of the library, with and without support
-  //   for threads: blocks from one byte to several pages, and vectors that
-  //   grow, are finished and are released.
+  //   for threads: blocks from one byte to several pages, one that the system
+  //   cannot give, and vectors that grow, are finished and are released.
   // Success criteria: the blocks are aligned and keep what is written to
-  //   them, also when memory is used a second time; a vector keeps its
-  //   content while it moves.
+  //   them, also when memory is used a second time; a failure is reported once
+  //   and does not disturb later calls; a vector keeps its content while it
+  //   moves.
   // Why it matters: the library has its own allocator, so that a signal
   //   handler can use it; a mistake there damages every backtrace.
   for (int flags = 0; flags <= (BACKTRACE_SUPPORTS_THREADS ? 1 : 0); ++flags) {
@@ -96,6 +115,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
     if (test_state == NULL) {
       return EXIT_FAILURE;
     }
+    test_no_memory(test_state);
     test_blocks(test_state);
     test_vector(test_state);
   }

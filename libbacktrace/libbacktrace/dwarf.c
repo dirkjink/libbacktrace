@@ -636,9 +636,16 @@ struct unit {
   // as needed, and therefore require care, as different threads may
   // try to initialize them simultaneously.
 
-  // PC to line number mapping.  This is NULL if the values have not
-  // been read.  This is (struct line *) -1 if there was an error
-  // reading the values.
+  // Lines and functions.  This is NULL if they have not been read, and
+  // &unusable_unit_code if there was an error or there are no lines.
+  const struct unit_code *code;
+};
+
+// The lines and functions of a unit.  A thread fills this in before it stores
+// the pointer in the unit, so that the members always belong together.
+
+struct unit_code {
+  // PC to line number mapping.
   struct line *lines;
   // Number of entries in lines.
   size_t lines_count;
@@ -646,6 +653,8 @@ struct unit {
   struct function_addrs *function_addrs;
   size_t function_addrs_count;
 };
+
+static const struct unit_code unusable_unit_code;
 
 // An address range for a compilation unit.  This maps a PC value to a
 // specific compilation unit.  Note that we invert the representation
@@ -2803,10 +2812,7 @@ static int build_address_map(struct backtrace_state *state,
     u->rnglists_base = 0;
 
     // The actual line number mappings will be read as needed.
-    u->lines = NULL;
-    u->lines_count = 0;
-    u->function_addrs = NULL;
-    u->function_addrs_count = 0;
+    u->code = NULL;
 
     if (!find_address_ranges(state, base_address, &unit_buf, dwarf_sections,
                              is_bigendian, altlink, error_callback, data, u,
@@ -3637,8 +3643,6 @@ static int read_line_info(struct backtrace_state *state,
 fail:
   backtrace_vector_free(state, &vec.vec, error_callback, data);
   free_line_header(state, hdr, error_callback, data);
-  *lines = (struct line *)(uintptr_t)-1;
-  *lines_count = 0;
   return 0;
 }
 
@@ -4319,6 +4323,45 @@ static int report_inlined_functions(struct backtrace_state *state, uintptr_t pc,
   return 0;
 }
 
+// Return the lines and functions of U, or NULL if they have not been read.
+
+static const struct unit_code *load_unit_code(struct backtrace_state *state,
+                                              struct unit *u) {
+  if (!state->threaded) {
+    return u->code;
+  }
+  return backtrace_atomic_load_pointer(&u->code);
+}
+
+// Read the lines and functions of U.  Returns &unusable_unit_code if that
+// fails, or if there are none.
+
+static const struct unit_code *read_unit_code(
+    struct backtrace_state *state, struct dwarf_data *ddata, struct unit *u,
+    backtrace_error_callback error_callback, void *data) {
+  struct unit_code *code;
+  struct line_header lhdr;
+
+  code = ((struct unit_code *)backtrace_alloc(state, sizeof *code,
+                                              error_callback, data));
+  if (code == NULL) {
+    return &unusable_unit_code;
+  }
+  memset(code, 0, sizeof *code);
+  if (!read_line_info(state, ddata, error_callback, data, u, &lhdr,
+                      &code->lines, &code->lines_count)) {
+    backtrace_free(state, code, sizeof *code, error_callback, data);
+    return &unusable_unit_code;
+  }
+
+  // If not threaded, reuse DDATA->FVEC for better memory consumption.
+  read_function_info(state, ddata, &lhdr, error_callback, data, u,
+                     state->threaded ? NULL : &ddata->fvec,
+                     &code->function_addrs, &code->function_addrs_count);
+  free_line_header(state, &lhdr, error_callback, data);
+  return code;
+}
+
 // Look for a PC in the DWARF mapping for one module.  On success,
 // call CALLBACK and return whatever it returns.  On error, call
 // ERROR_CALLBACK and return 0.  Sets *FOUND to 1 if the PC is found,
@@ -4333,7 +4376,7 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
   int found_entry;
   struct unit *u;
   int new_data;
-  struct line *lines;
+  const struct unit_code *code;
   struct line *ln;
   struct function_addrs *p;
   struct function_addrs *fmatch;
@@ -4385,91 +4428,40 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
     return 0;
   }
 
-  // We need the lines, lines_count, function_addrs,
-  // function_addrs_count fields of u.  If they are not set, we need
-  // to set them.  When running in threaded mode, we need to allow for
-  // the possibility that some other thread is setting them
-  // simultaneously.
+  // We need the code field of u.  If it is not set, we need to set it.  When
+  // running in threaded mode, we need to allow for the possibility that some
+  // other thread is setting it simultaneously.
 
   u = entry->u;
-  lines = u->lines;
+  code = load_unit_code(state, u);
 
   // Skip units with no useful line number information by walking
-  // backward.  Useless line number information is marked by setting
-  // lines == -1.
-  while (entry > ddata->addrs && pc >= (entry - 1)->low &&
-         pc < (entry - 1)->high) {
-    if (state->threaded) {
-      lines = (struct line *)backtrace_atomic_load_pointer(&u->lines);
-    }
-
-    if (lines != (struct line *)(uintptr_t)-1) {
-      break;
-    }
-
+  // backward.
+  while (code == &unusable_unit_code && entry > ddata->addrs &&
+         pc >= (entry - 1)->low && pc < (entry - 1)->high) {
     --entry;
-
     u = entry->u;
-    lines = u->lines;
-  }
-
-  if (state->threaded) {
-    lines = backtrace_atomic_load_pointer(&u->lines);
+    code = load_unit_code(state, u);
   }
 
   new_data = 0;
-  if (lines == NULL) {
-    struct function_addrs *function_addrs;
-    size_t function_addrs_count;
-    struct line_header lhdr;
-    size_t count;
-
+  if (code == NULL) {
     // We have never read the line information for this unit.  Read
     // it now.
-
-    function_addrs = NULL;
-    function_addrs_count = 0;
-    if (read_line_info(state, ddata, error_callback, data, entry->u, &lhdr,
-                       &lines, &count)) {
-      struct function_vector *pfvec;
-
-      // If not threaded, reuse DDATA->FVEC for better memory
-      // consumption.
-      if (state->threaded) {
-        pfvec = NULL;
-      } else {
-        pfvec = &ddata->fvec;
-      }
-      read_function_info(state, ddata, &lhdr, error_callback, data, entry->u,
-                         pfvec, &function_addrs, &function_addrs_count);
-      free_line_header(state, &lhdr, error_callback, data);
-    }
+    code = read_unit_code(state, ddata, u, error_callback, data);
     new_data = 1;
 
-    // Atomically store the information we just read into the unit.
-    // If another thread is simultaneously writing, it presumably
-    // read the same information, and we don't care which one we
-    // wind up with; we just leak the other one.  We do have to
-    // write the lines field last, so that the acquire-loads above
-    // ensure that the other fields are set.
-
+    // If another thread is simultaneously writing, it presumably read the same
+    // information, and we don't care which one we wind up with; we just leak
+    // the other one.
     if (!state->threaded) {
-      u->lines_count = count;
-      u->function_addrs = function_addrs;
-      u->function_addrs_count = function_addrs_count;
-      u->lines = lines;
+      u->code = code;
     } else {
-      backtrace_atomic_store_size_t(&u->lines_count, count);
-      backtrace_atomic_store_pointer(&u->function_addrs, function_addrs);
-      backtrace_atomic_store_size_t(&u->function_addrs_count,
-                                    function_addrs_count);
-      backtrace_atomic_store_pointer(&u->lines, lines);
+      backtrace_atomic_store_pointer(&u->code, code);
     }
   }
 
-  // Now all fields of U have been initialized.
-
-  if (lines == (struct line *)(uintptr_t)-1) {
+  if (code == &unusable_unit_code) {
     // If reading the line number information failed in some way,
     // try again to see if there is a better compilation unit for
     // this PC.
@@ -4482,7 +4474,7 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
 
   // Search for PC within this unit.
 
-  ln = (struct line *)bsearch(&pc, lines, entry->u->lines_count,
+  ln = (struct line *)bsearch(&pc, code->lines, code->lines_count,
                               sizeof(struct line), line_search);
   if (ln == NULL) {
     // The PC is between the low_pc and high_pc attributes of the
@@ -4525,13 +4517,13 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
 
   // Search for function name within this unit.
 
-  if (entry->u->function_addrs_count == 0) {
+  if (code->function_addrs_count == 0) {
     return call_callback(state, callback, data, pc, ln->filename, ln->lineno,
                          NULL, (unsigned int)ln->disc, 0);
   }
 
   p = ((struct function_addrs *)bsearch(
-      &pc, entry->u->function_addrs, entry->u->function_addrs_count,
+      &pc, code->function_addrs, code->function_addrs_count,
       sizeof(struct function_addrs), function_addrs_search));
   if (p == NULL) {
     return call_callback(state, callback, data, pc, ln->filename, ln->lineno,
@@ -4552,7 +4544,7 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
       fmatch = p;
       break;
     }
-    if (p == entry->u->function_addrs) {
+    if (p == code->function_addrs) {
       break;
     }
     if ((p - 1)->low < p->low) {

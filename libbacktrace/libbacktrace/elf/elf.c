@@ -5780,7 +5780,7 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
   uint32_t computed_crc;
   uint32_t stream_crc;
   size_t offset;
-  size_t index_size;
+  uint64_t index_size;
   size_t footer_offset;
   size_t index_offset;
   uint64_t index_compressed_size;
@@ -5852,7 +5852,7 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
   // Before that is the size of the index field, which precedes the
   // footer.
   index_size = elf_read_le32(compressed + offset - 4);
-  index_size = (index_size + 1) * 4;
+  index_size = (index_size + 1) * 4;  // In 64 bits: this can't wrap.
   offset -= 4;
 
   // Before that is a footer CRC.
@@ -5871,7 +5871,7 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
   }
 
   footer_offset = offset;
-  offset -= index_size;
+  offset -= (size_t)index_size;
   index_offset = offset;
 
   // The index starts with a zero byte.

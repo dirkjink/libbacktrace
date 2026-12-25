@@ -206,6 +206,15 @@ static const struct lzma_test invalid_tests[] = {
         31,
     },
     {
+        // 32 bits are not enough for its size.
+        "index larger than the data",
+        NULL,
+        0,
+        ("\xfd\x37\x7a\x58\x5a\x00\x00\x01\x69\x22\xde\x36\x87\x2b\xc3\x9f"
+         "\xfc\xff\xff\x3f\x00\x01\x59\x5a"),
+        24,
+    },
+    {
         "number in the index with too many bytes",
         NULL,
         0,

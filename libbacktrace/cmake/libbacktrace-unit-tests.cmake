@@ -219,8 +219,9 @@ libbacktrace_add_unit_test(libbacktrace/symtab.test.c OPTIONS -O)
 libbacktrace_add_unit_test(libbacktrace/alloc.test.c LIBRARY libbacktrace_instrumented_alloc NO_TEST)
 if(LIBBACKTRACE_SH)
   # What is tested: libbacktrace when an allocation fails.
-  # Success criteria: for each allocation of a backtrace that is made to
-  #   fail, the program ends without a crash (tools/run_alloc_test.sh).
+  # Success criteria: for a sample of the allocations of a backtrace, each made
+  #   to fail in a run of its own, the program ends without a crash
+  #   (tools/run_alloc_test.sh, which chooses the sample).
   # Why it matters: backtraces are made when something is wrong already; out
   #   of memory must not turn into a crash or an endless loop.
   add_test(NAME libbacktrace.alloc.test COMMAND ${LIBBACKTRACE_SH}

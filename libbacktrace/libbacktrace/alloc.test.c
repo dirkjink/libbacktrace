@@ -73,7 +73,10 @@ int main(int argc, char **argv) {
   //   allocation fail, n being the argument.
   // Success criteria: the program ends without a crash; without an
   //   argument it reports the number of allocations, which
-  //   tools/run_alloc_test.sh reads to make each of them fail.
+  //   tools/run_alloc_test.sh reads to make a sample of them fail: each
+  //   one up to ten passes in a row, and then in growing steps, because
+  //   all of them would take too long. The tests of the readers do so for
+  //   every allocation, on small files.
   // Why it matters: backtraces are made when something is wrong
   //   already; out of memory must not turn into a crash or an endless
   //   loop.

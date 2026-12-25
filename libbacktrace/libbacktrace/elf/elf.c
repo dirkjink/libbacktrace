@@ -1785,25 +1785,151 @@ static const uint16_t elf_zlib_default_dist_table[0x100] = {
 // Inflate a zlib stream from PIN/SIN to POUT/SOUT.  Return 1 on
 // success, 0 on some error parsing the stream.
 
+// Verify the zlib checksum.  The checksum is in the 4 bytes at
+// CHECKBYTES, and the uncompressed data is at UNCOMPRESSED /
+// UNCOMPRESSED_SIZE.  Returns 1 on success, 0 on failure.
+
+static int elf_zlib_verify_checksum(const unsigned char *checkbytes,
+                                    const unsigned char *uncompressed,
+                                    size_t uncompressed_size) {
+  unsigned int i;
+  unsigned int cksum;
+  const unsigned char *p;
+  uint32_t s1;
+  uint32_t s2;
+  size_t hsz;
+
+  cksum = 0;
+  for (i = 0; i < 4; i++) {
+    cksum = (cksum << 8) | checkbytes[i];
+  }
+
+  s1 = 1;
+  s2 = 0;
+
+  // Minimize modulo operations.
+
+  p = uncompressed;
+  hsz = uncompressed_size;
+  while (hsz >= 5552) {
+    for (i = 0; i < 5552; i += 16) {
+      // Manually unroll loop 16 times.
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+      s1 = s1 + *p++;
+      s2 = s2 + s1;
+    }
+    hsz -= 5552;
+    s1 %= 65521;
+    s2 %= 65521;
+  }
+
+  while (hsz >= 16) {
+    // Manually unroll loop 16 times.
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+
+    hsz -= 16;
+  }
+
+  for (i = 0; i < hsz; ++i) {
+    s1 = s1 + *p++;
+    s2 = s2 + s1;
+  }
+
+  s1 %= 65521;
+  s2 %= 65521;
+
+  if (unlikely((s2 << 16) + s1 != cksum)) {
+    elf_uncompress_failed();
+    return 0;
+  }
+
+  return 1;
+}
+
 static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
                             uint16_t *zdebug_table, unsigned char *pout,
                             size_t sout) {
-  unsigned char *porigout;
   const unsigned char *pinend;
   unsigned char *poutend;
 
   // We can apparently see multiple zlib streams concatenated
   // together, so keep going as long as there is something to read.
-  // The last 4 bytes are the checksum.
-  porigout = pout;
   pinend = pin + sin;
   poutend = pout + sout;
-  while ((pinend - pin) > 4) {
+  do {
+    // The output of this stream, which is also as far as it can refer back.
+    const unsigned char *const porigout = pout;
     uint64_t val;
     unsigned int bits;
     int last;
 
-    // Read the two byte zlib header.
+    // Read the two byte zlib header.  The last 4 bytes of a stream are the
+    // checksum.
+
+    if (unlikely(pinend - pin <= 4)) {
+      elf_uncompress_failed();
+      return 0;
+    }
 
     if (unlikely((pin[0] & 0xf) != 8))  // 8 is zlib encoding.
     {
@@ -2435,7 +2561,21 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
         }
       }
     }
-  }
+
+    // If we've read ahead more than a byte, back up to the checksum.
+    while (bits >= 8) {
+      --pin;
+      bits -= 8;
+    }
+    if (unlikely(pinend - pin < 4)) {
+      elf_uncompress_failed();
+      return 0;
+    }
+    if (!elf_zlib_verify_checksum(pin, porigout, (size_t)(pout - porigout))) {
+      return 0;
+    }
+    pin += 4;
+  } while (pin < pinend);
 
   // We should have filled the output buffer.
   if (unlikely(pout != poutend)) {
@@ -2443,142 +2583,6 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
     return 0;
   }
 
-  return 1;
-}
-
-// Verify the zlib checksum.  The checksum is in the 4 bytes at
-// CHECKBYTES, and the uncompressed data is at UNCOMPRESSED /
-// UNCOMPRESSED_SIZE.  Returns 1 on success, 0 on failure.
-
-static int elf_zlib_verify_checksum(const unsigned char *checkbytes,
-                                    const unsigned char *uncompressed,
-                                    size_t uncompressed_size) {
-  unsigned int i;
-  unsigned int cksum;
-  const unsigned char *p;
-  uint32_t s1;
-  uint32_t s2;
-  size_t hsz;
-
-  cksum = 0;
-  for (i = 0; i < 4; i++) {
-    cksum = (cksum << 8) | checkbytes[i];
-  }
-
-  s1 = 1;
-  s2 = 0;
-
-  // Minimize modulo operations.
-
-  p = uncompressed;
-  hsz = uncompressed_size;
-  while (hsz >= 5552) {
-    for (i = 0; i < 5552; i += 16) {
-      // Manually unroll loop 16 times.
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-      s1 = s1 + *p++;
-      s2 = s2 + s1;
-    }
-    hsz -= 5552;
-    s1 %= 65521;
-    s2 %= 65521;
-  }
-
-  while (hsz >= 16) {
-    // Manually unroll loop 16 times.
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-
-    hsz -= 16;
-  }
-
-  for (i = 0; i < hsz; ++i) {
-    s1 = s1 + *p++;
-    s2 = s2 + s1;
-  }
-
-  s1 %= 65521;
-  s2 %= 65521;
-
-  if (unlikely((s2 << 16) + s1 != cksum)) {
-    elf_uncompress_failed();
-    return 0;
-  }
-
-  return 1;
-}
-
-// Inflate a zlib stream from PIN/SIN to POUT/SOUT, and verify the
-// checksum.  Return 1 on success, 0 on error.
-
-static int elf_zlib_inflate_and_verify(const unsigned char *pin, size_t sin,
-                                       uint16_t *zdebug_table,
-                                       unsigned char *pout, size_t sout) {
-  if (!elf_zlib_inflate(pin, sin, zdebug_table, pout, sout)) {
-    return 0;
-  }
-  if (!elf_zlib_verify_checksum(pin + sin - 4, pout, sout)) {
-    return 0;
-  }
   return 1;
 }
 
@@ -4821,8 +4825,8 @@ static int elf_uncompress_zdebug(struct backtrace_state *state,
     }
   }
 
-  if (!elf_zlib_inflate_and_verify(compressed + 12, compressed_size - 12,
-                                   zdebug_table, po, sz)) {
+  if (!elf_zlib_inflate(compressed + 12, compressed_size - 12, zdebug_table, po,
+                        sz)) {
     backtrace_free(state, po, sz, error_callback, data);
     return 1;
   }
@@ -4881,9 +4885,9 @@ static int elf_uncompress_chdr(struct backtrace_state *state,
 
   switch (chdr.ch_type) {
     case ELFCOMPRESS_ZLIB:
-      if (!elf_zlib_inflate_and_verify(compressed + sizeof(b_elf_chdr),
-                                       compressed_size - sizeof(b_elf_chdr),
-                                       zdebug_table, po, chdr.ch_size)) {
+      if (!elf_zlib_inflate(compressed + sizeof(b_elf_chdr),
+                            compressed_size - sizeof(b_elf_chdr), zdebug_table,
+                            po, chdr.ch_size)) {
         goto skip;
       }
       break;

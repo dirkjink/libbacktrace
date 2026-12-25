@@ -6962,9 +6962,11 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
                          int descriptor,
                          backtrace_error_callback error_callback, void *data,
                          fileline *fileline_fn) {
-  int ret;
-  int found_sym;
-  int found_dwarf;
+  // -1: the address of the executable is not known yet.  With fdpic it never
+  // is before dl_iterate_phdr.
+  int ret = -1;
+  int found_sym = 0;
+  int found_dwarf = 0;
   fileline elf_fileline_fn = elf_nodebug;
   struct phdr_data pd;
 

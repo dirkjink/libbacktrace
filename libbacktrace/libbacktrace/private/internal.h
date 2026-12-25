@@ -91,10 +91,14 @@ struct backtrace_state {
   int threaded;
   // Non-zero if passing additional data.
   int moredata;
-  // The master lock for fileline_fn, fileline_data, syminfo_fn,
-  // syminfo_data, fileline_initialization_failed and everything the
-  // data pointers point to.
-  void *lock;
+  // There is no lock for the members from here to
+  // fileline_initialization_failed.  If threaded, they are only accessed
+  // with backtrace_atomic_* and __sync_bool_compare_and_swap: a thread
+  // fills in what it adds completely, and then stores the pointer to it, or
+  // appends it to the end of a list.  An entry stays in its list; what is
+  // added to it later, such as the lines of a unit, is stored the same way.
+  // Threads that initialize at the same time each add their own data.
+  //
   // The function that returns file/line information.
   fileline fileline_fn;
   // The data to pass to FILELINE_FN: the modules with DWARF.

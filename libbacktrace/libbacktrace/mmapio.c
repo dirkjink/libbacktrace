@@ -38,7 +38,11 @@ int backtrace_get_view(struct backtrace_state *state ATTRIBUTE_UNUSED,
   off_t pageoff;
   void *map;
 
-  if ((uint64_t)(size_t)size != size) {
+  pagesize = (size_t)getpagesize();
+  inpage = (unsigned int)((size_t)offset % pagesize);
+
+  // The size must also fit when it is rounded to whole pages below.
+  if (size > SIZE_MAX - inpage - (pagesize - 1)) {
     error_callback(data, "file size too large", 0);
     return 0;
   }
@@ -59,8 +63,6 @@ int backtrace_get_view(struct backtrace_state *state ATTRIBUTE_UNUSED,
     return 0;
   }
 
-  pagesize = (size_t)getpagesize();
-  inpage = (unsigned int)((size_t)offset % pagesize);
   pageoff = offset - inpage;
 
   size += inpage;

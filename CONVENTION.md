@@ -187,6 +187,7 @@ specification, and why:
   SHA ([REPO-1](https://dirkjink.github.io/cmake-canonical/spec/repository/#repo-1)).
 - Linux is the preferred platform; others remain possible
   ([TOOL-2](https://dirkjink.github.io/cmake-canonical/spec/toolset/#tool-2)).
+  [The toolset](docs/TOOLSET.md) lists the versions that were tested.
 - A release is the workspace at a tag `vX.Y.Z`, the same version as the
   top-level `project()` and `vcpkg.json`; packages keep versions of their
   own ([REL-1](https://dirkjink.github.io/cmake-canonical/spec/release/#rel-1) to

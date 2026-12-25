@@ -43,6 +43,35 @@ foreach(tool IN LISTS libbacktrace_test_tools)
     list(APPEND libbacktrace_missing ${tool})
   endif()
 endforeach()
+# Compilers and linkers do not know every form of debug information.
+set(libbacktrace_compressions zlib-gnu zlib-gabi zstd)
+if(libbacktrace_platform_is_native)
+  check_c_compiler_flag(-gdwarf-5 LIBBACKTRACE_HAVE_DWARF5)
+  if(NOT LIBBACKTRACE_HAVE_DWARF5)
+    list(APPEND libbacktrace_missing "DWARF 5")
+  endif()
+endif()
+if(libbacktrace_platform_is_native AND libbacktrace_platform STREQUAL "elf")
+  check_c_compiler_flag(-flto LIBBACKTRACE_HAVE_LTO)
+  if(NOT LIBBACKTRACE_HAVE_LTO)
+    list(APPEND libbacktrace_missing "link time optimization")
+  endif()
+  check_c_compiler_flag(-gdwarf64 LIBBACKTRACE_HAVE_DWARF64)
+  if(NOT LIBBACKTRACE_HAVE_DWARF64)
+    list(APPEND libbacktrace_missing "64-bit DWARF")
+  endif()
+  foreach(format IN LISTS libbacktrace_compressions)
+    string(MAKE_C_IDENTIFIER LIBBACKTRACE_LINKER_COMPRESSES_${format} supported)
+    check_linker_flag(C LINKER:--compress-debug-sections=${format} ${supported})
+    if(NOT ${supported})
+      list(APPEND libbacktrace_missing "a linker that compresses with ${format}")
+    endif()
+  endforeach()
+  check_linker_flag(C LINKER:--build-id LIBBACKTRACE_HAVE_BUILD_ID)
+  if(NOT LIBBACKTRACE_HAVE_BUILD_ID)
+    list(APPEND libbacktrace_missing "a linker with build IDs")
+  endif()
+endif()
 if(libbacktrace_missing)
   list(JOIN libbacktrace_missing ", " libbacktrace_missing)
   if(LIBBACKTRACE_REQUIRE_ALL_TESTS)
@@ -464,7 +493,6 @@ if(LIBBACKTRACE_SH)
   set_tests_properties(libbacktrace.alloc.test PROPERTIES ${libbacktrace_test_properties})
 endif()
 
-check_c_compiler_flag(-gdwarf-5 LIBBACKTRACE_HAVE_DWARF5)
 if(LIBBACKTRACE_HAVE_DWARF5)
   libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT dwarf5 OPTIONS -gdwarf-5)
   libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT dwarf5-alloc
@@ -511,23 +539,20 @@ if(NOT libbacktrace_platform STREQUAL "elf")
 endif()
 
 # --- ELF only -------------------------------------------------------------------------------
-check_c_compiler_flag(-flto LIBBACKTRACE_HAVE_LTO)
 if(LIBBACKTRACE_HAVE_LTO)
   libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT lto OPTIONS -O -flto LINK_OPTIONS -flto)
 endif()
 
 # 64-bit DWARF: with GCC, the line tables come from the assembler, which writes
 # them in the 32-bit format.
-check_c_compiler_flag(-gdwarf64 LIBBACKTRACE_HAVE_DWARF64)
 if(LIBBACKTRACE_HAVE_DWARF5 AND LIBBACKTRACE_HAVE_DWARF64)
   libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT dwarf64
     OPTIONS -gdwarf-5 -gdwarf64)
 endif()
 
 # Compressed debug sections.
-foreach(format IN ITEMS zlib-gnu zlib-gabi zstd)
+foreach(format IN LISTS libbacktrace_compressions)
   string(MAKE_C_IDENTIFIER LIBBACKTRACE_LINKER_COMPRESSES_${format} supported)
-  check_linker_flag(C LINKER:--compress-debug-sections=${format} ${supported})
   if(${supported})
     libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT ${format}
       LINK_OPTIONS LINKER:--compress-debug-sections=${format})
@@ -559,7 +584,6 @@ if(LIBBACKTRACE_XZ AND LIBBACKTRACE_NM)
 endif()
 
 # Debug files found by build ID, in a directory of the build tree.
-check_linker_flag(C LINKER:--build-id LIBBACKTRACE_HAVE_BUILD_ID)
 if(LIBBACKTRACE_HAVE_BUILD_ID AND LIBBACKTRACE_READELF)
   libbacktrace_add_variant(elf_for_test ${libbacktrace_unwind_sources} libbacktrace/elf/elf.c
     ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})

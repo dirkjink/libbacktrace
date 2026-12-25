@@ -116,6 +116,7 @@ function(libbacktrace_add_processed_test target kind)
     COMMAND ${CMAKE_COMMAND} -E env
       OBJCOPY=${LIBBACKTRACE_OBJCOPY} READELF=${LIBBACKTRACE_READELF} NM=${LIBBACKTRACE_NM}
       XZ=${LIBBACKTRACE_XZ} DWZ=${LIBBACKTRACE_DWZ} BUILD_ID_DIR=${libbacktrace_test_build_id_dir}
+      REQUIRE_ALL_TESTS=$<BOOL:${LIBBACKTRACE_REQUIRE_ALL_TESTS}>
       ${LIBBACKTRACE_SH} ${PROJECT_SOURCE_DIR}/tools/process_test_binary.sh
       ${kind} $<TARGET_FILE:${target}> ${output}
     DEPENDS ${target}

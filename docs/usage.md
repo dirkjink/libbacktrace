@@ -436,6 +436,67 @@ On macOS, let no other thread unload a module during the first call that needs
 symbols or line numbers. The system gives the name and the address of a module
 in separate calls, so one module could get the address of another.
 
+## Other tools with similar information
+
+These tools show the same kind of information from outside of the program: the
+stack of a process, or the function, file and line of an address. Use them to
+check a result of the library, or where the program cannot be changed. The
+library is for a program that reports its own stack, also on systems where none
+of the tools is installed.
+
+| Platform | Function, file and line of an address | Stack of a running process | Symbol table |
+| --- | --- | --- | --- |
+| GNU/Linux | `addr2line` (GNU Binutils), `eu-addr2line` (elfutils), `llvm-symbolizer` | `gdb`, `lldb`, `eu-stack` (elfutils), `gstack` (comes with GDB on some distributions) | `nm`, `readelf -s` |
+| macOS | `atos` | `lldb`, `sample` | `nm` |
+| Windows, MinGW programs with DWARF | `addr2line`, `llvm-symbolizer` | `gdb`, `lldb` | `nm` |
+| Windows, programs with PDB files | WinDbg and `cdb`: `ln <address>` | WinDbg and `cdb`: `k` | `dumpbin /symbols` for object files |
+| *BSD | `addr2line`, `llvm-symbolizer` | `lldb` or `gdb` | `nm`, `readelf -s` |
+| AIX | `dbx` | `procstack` (without files and lines), `dbx` | `nm`, `dump -tv` |
+
+On Windows, the kind of debug information decides: the library reads only DWARF,
+as GCC and Clang write it for MinGW, and WinDbg expects PDB files for Windows
+programs.
+
+The usual calls:
+
+```sh
+# GNU/Linux: an address in the file, with inlined functions
+addr2line -Cfipe ./app 0x11b3
+
+# GNU/Linux: an address as the library reports it, while the program runs
+eu-addr2line -f -i -p <pid> 0x654980dca1b3
+
+# GNU/Linux: all stacks of a process
+gdb -p <pid> -batch -ex 'thread apply all bt'
+eu-stack -i -s -p <pid>
+
+# macOS: an address as the library reports it, with the load address
+atos -i -o app.dSYM/Contents/Resources/DWARF/app -l <load address> <address>
+
+# AIX: all stacks of a process
+procstack <pid>
+```
+
+**Mind the kind of address.** The library reports addresses in memory.
+`addr2line` and `llvm-symbolizer` expect the address in the file. For a
+position-independent program, a shared library or a DLL, the two differ by the
+place where the system loaded the module; on GNU/Linux, `/proc/<pid>/maps` shows
+it. `backtrace_syminfo()` helps as well: the distance of an address from the
+start of its symbol is the same in memory and in the file.
+
+Two more differences explain results that do not match:
+
+- For a caller, `backtrace_full()` and `backtrace_simple()` report the last byte
+  of the call. The stack of a debugger shows the address behind it, where
+  execution continues, so it is greater by one.
+- Debuggers can find debug information that the library does not read, for
+  example `.dwo` files, or download it with debuginfod.
+
+The calls for GNU/Linux, and `addr2line` with a MinGW program, were tried out.
+The options of `atos`, `procstack` and the `addr2line` of FreeBSD come from their
+manual pages. The other entries for macOS, Windows, the BSDs and AIX were
+neither run nor looked up for this page; see the manual of the tool.
+
 ## Troubleshooting
 
 | Symptom | Cause and remedy |

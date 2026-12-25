@@ -30,6 +30,9 @@ Not tested: AIX (XCOFF), the BSDs, targets with FDPIC, and big-endian hosts. The
 code supports them, and the tests read small XCOFF and big-endian files on
 Linux, but no program was run there.
 
+Not supported: s390x (IBM Z). There is no code specific to it, it was never
+tested, and no tests are planned.
+
 ## Build tools {#build-tools}
 
 [TOOL-3](https://dirkjink.github.io/cmake-canonical/spec/toolset/#tool-3),

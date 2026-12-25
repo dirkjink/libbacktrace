@@ -315,6 +315,25 @@ static void test_alternate_file(void) {
   }
 }
 
+// The other file has the right build ID, but no unit for the reference.
+static void test_alternate_file_without_units(void) {
+  static struct dwarf_unit_sections sections;
+  static struct dwarf_unit_sections alternate;
+  struct unit_options options = plain_unit(4, START);
+  struct lookup result;
+
+  memset(&sections, 0, sizeof sections);
+  memset(&alternate, 0, sizeof alternate);
+  (void)object_file_put_string(&alternate.data[DEBUG_STR], "text");
+  options.reference_form = FORM_GNU_REF_ALT;
+  options.alternate_inner = 11;
+  (void)add_unit(&sections, &options);
+  result = look_up(&sections, &alternate, 0, INLINED);
+  check_that("reference into a file without units",
+             result.calls == 1 && result.frames[0].line == 5 &&
+                 strcmp(result.frames[0].function, "outer") == 0);
+}
+
 static void test_nested_units(void) {
   static struct dwarf_unit_sections sections;
   struct unit_options options = plain_unit(4, START);
@@ -678,6 +697,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   test_forms();
   test_missing_references();
   test_alternate_file();
+  test_alternate_file_without_units();
   test_nested_units();
   test_type_unit();
   test_discarded_function();

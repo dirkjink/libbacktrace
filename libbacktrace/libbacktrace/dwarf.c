@@ -1443,6 +1443,11 @@ static int units_search(const void *vkey, const void *ventry) {
 static struct unit *find_unit(struct unit **pu, size_t units_count,
                               size_t offset) {
   struct unit **u;
+
+  // PU can be NULL then, which bsearch does not allow.
+  if (units_count == 0) {
+    return NULL;
+  }
   u = bsearch(&offset, pu, units_count, sizeof(struct unit *), units_search);
   return u == NULL ? NULL : *u;
 }

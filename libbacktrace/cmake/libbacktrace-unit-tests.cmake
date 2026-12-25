@@ -11,6 +11,7 @@
 # A test is named like its source (CMK-7), a variant after a further dot:
 # libbacktrace.backtrace.test, libbacktrace.backtrace.test.alloc.
 
+include(CheckLibraryExists)
 include(CheckLinkerFlag)
 
 # --- What tests are left out for ------------------------------------------------------
@@ -71,6 +72,18 @@ if(libbacktrace_platform_is_native AND libbacktrace_platform STREQUAL "elf")
   if(NOT LIBBACKTRACE_HAVE_BUILD_ID)
     list(APPEND libbacktrace_missing "a linker with build IDs")
   endif()
+endif()
+if(libbacktrace_platform STREQUAL "elf")
+  # The tests of the decompressors compare with the original libraries.
+  check_library_exists(z compress "" LIBBACKTRACE_HAVE_ZLIB)
+  check_library_exists(zstd ZSTD_compress "" LIBBACKTRACE_HAVE_ZSTD)
+  check_library_exists(lzma lzma_auto_decoder "" LIBBACKTRACE_HAVE_LIBLZMA)
+  foreach(library IN ITEMS zlib zstd liblzma)
+    string(TOUPPER LIBBACKTRACE_HAVE_${library} found)
+    if(NOT ${found})
+      list(APPEND libbacktrace_missing "the library ${library}")
+    endif()
+  endforeach()
 endif()
 if(libbacktrace_missing)
   list(JOIN libbacktrace_missing ", " libbacktrace_missing)

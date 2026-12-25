@@ -18,12 +18,8 @@ if(NOT libbacktrace_unit_tests)
   return()
 endif()
 
-include(CheckLibraryExists)
-
-# The decompressors, compared with the original libraries where installed.
-check_library_exists(z compress "" LIBBACKTRACE_HAVE_ZLIB)
-check_library_exists(zstd ZSTD_compress "" LIBBACKTRACE_HAVE_ZSTD)
-check_library_exists(lzma lzma_auto_decoder "" LIBBACKTRACE_HAVE_LIBLZMA)
+# The decompressors, compared with the original libraries where installed;
+# cmake/libbacktrace-unit-tests.cmake looks for them.
 foreach(test IN ITEMS "zlib;z;ZLIB" "zstd;zstd;ZSTD" "lzma;lzma;LIBLZMA")
   list(GET test 0 name)
   list(GET test 1 library)

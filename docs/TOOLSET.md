@@ -97,8 +97,9 @@ is an error. The library itself needs none of them.
 | `clang`, `ld64.lld` with `ld.lld`, `llvm-nm`, `llvm-strip`, `dsymutil` (LLVM) | programs for other systems, on 64-bit Linux | 18.1.3, 20.1.2 |
 | `x86_64-w64-mingw32-gcc`, `-nm` and `-strip` | a Windows program of GCC, on 64-bit Linux | 13 |
 
-The development files of zlib, zstd and liblzma are optional too: the tests of
-the decompressors compare with these libraries where they are found.
+The development files of zlib, zstd and liblzma belong to this list too: the tests
+of the decompressors compare with these libraries. They must be those of the target,
+for example `zlib1g-dev:i386` for a 32-bit build.
 
 The tests `libbacktrace.foreign_program.test.*` build one small program for
 Linux (x86-64, arm64, RISC-V, 32-bit x86 and Arm), macOS (x86-64, arm64) and

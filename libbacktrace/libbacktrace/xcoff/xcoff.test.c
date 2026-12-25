@@ -596,7 +596,7 @@ static void test_far_member(const char *path) {
   check_that("sections of a member behind the last offset",
              result.errors == 1 &&
                  strcmp(result.message, "XCOFF section out of range") == 0 &&
-                 result.frames[0].file[0] == '\0');
+                 result.calls == 1 && result.frames[0].file[0] == '\0');
   loaded_size = 0;
   object_file_remove(archive_path);
 }
@@ -635,7 +635,10 @@ static void test_damaged_archives(const char *path) {
     check_that(cases[i].test, result.errors == cases[i].errors &&
                                   strcmp(result.name, "first") == 0);
     result = object_file_pcinfo(&program, path, MODULE_START + TEXT_OFFSET + 4);
-    check_that(cases[i].test, result.frames[0].file[0] == '\0');
+    check_that(cases[i].test, result.errors == cases[i].errors &&
+                                  result.calls == 1 &&
+                                  result.frames[0].file[0] == '\0' &&
+                                  result.frames[0].function[0] == '\0');
   }
   object_file_remove(archive_path);
   result = object_file_syminfo(&program, path, text + 0x18);

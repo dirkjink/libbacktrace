@@ -558,8 +558,7 @@ static void test_file_only(const char *path, int flags) {
   result = object_file_syminfo(&program, path, 0x100000 + TEXT + 0x48);
   check_symbol("not at the address of the program", &result, NULL, 0);
   result = object_file_pcinfo(&program, path, 0x100000 + TEXT + 4);
-  check_that("not the lines of a loaded module",
-             result.frames[0].file[0] == '\0');
+  check_frame("not the lines of a loaded module", &result, 0, 1, "", 0, "");
 #ifdef HAVE_DL_ITERATE_PHDR
   module_path = NULL;
   module_address = 0;
@@ -948,8 +947,9 @@ static void test_debugaltlink(const char *path) {
   add_dwarf(&elf, &sections);
   file = end_file(&elf);
   result = object_file_pcinfo(&file, path, TEXT + 0x24);
-  check_that("other file with another build ID",
-             strcmp(result.frames[0].function, "inner") != 0);
+  // Without the directory and the names, which are in the other file.
+  check_frame("other file with another build ID", &result, 0, 1,
+              "include/inline.h", 5, "");
   link.data[link.size - 1] = 1;
   begin_file(&elf, 0);
   add_dwarf(&elf, &alternate);
@@ -961,8 +961,8 @@ static void test_debugaltlink(const char *path) {
   add_dwarf(&elf, &sections);
   file = end_file(&elf);
   result = object_file_pcinfo(&file, path, TEXT + 0x24);
-  check_that("other file without a build ID",
-             strcmp(result.frames[0].function, "inner") != 0);
+  check_frame("other file without a build ID", &result, 0, 1,
+              "include/inline.h", 5, "");
   // A file that is its own common debug file, by a name that gets longer.
   {
     char self_name[4300];
@@ -987,9 +987,13 @@ static void test_debugaltlink(const char *path) {
   object_file_remove(alternate_path);
 
   link.size = 3;  // A name without its end.
-  file = link_file(".gnu_debugaltlink", PROGBITS, &link);
+  begin_file(&elf, 0);
+  add_section(&elf, ".gnu_debugaltlink", PROGBITS, 0, 0, 0, link.data,
+              link.size);
+  add_plain_unit(&elf);
+  file = end_file(&elf);
   result = object_file_pcinfo(&file, path, TEXT + 4);
-  check_error("name of the other file is cut off", &result, "no debug info");
+  check_plain_line("name of the other file is cut off", &result);
 }
 
 // Symbols at the same address and inside each other.

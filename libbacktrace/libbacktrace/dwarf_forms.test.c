@@ -235,12 +235,8 @@ static void test_missing_references(void) {
     options.reference_form = i == 0 ? FORM_REF_SIG8 : FORM_GNU_REF_ALT;
     (void)add_unit(&sections, &options);
     result = look_up(&sections, &alternate, 0, INLINED);
-    check_that(
-        "the inlined function has no name",
-        result.errors == 0 && result.calls > 0 &&
-            strcmp(result.frames[0].file, "/build/include/inline.h") == 0 &&
-            result.frames[0].line == 5 &&
-            strcmp(result.frames[0].function, "inner") != 0);
+    check_frame("the inlined function has no name", &result, 0, 1,
+                "/build/include/inline.h", 5, "outer");
     result = look_up(&sections, &alternate, 0, START + 4);
     check_plain_line("next to a missing reference", &result);
   }

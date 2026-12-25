@@ -586,6 +586,27 @@ static void test_debugaltlink(const char *path) {
   result = object_file_pcinfo(&file, path, TEXT + 0x24);
   check_that("other file with another build ID",
              strcmp(result.frames[0].function, "inner") != 0);
+  // A file that is its own common debug file, by a name that gets longer.
+  {
+    char self_name[4300];
+    struct object_file self = {.size = 0};
+
+    (void)snprintf(self_name, sizeof self_name, "./%s",
+                   base_name(alternate_path));
+    (void)object_file_put_string(&self, self_name);
+    object_file_put_text(&self, "elftest", 7);
+    object_file_put(&self, 1, 1);
+    begin_file(&elf, 0);
+    add_section(&elf, ".gnu_debugaltlink", PROGBITS, 0, 0, 0, self.data,
+                self.size);
+    add_section(&elf, ".note.gnu.build-id", NOTE, 0, 0, 0, note.data,
+                note.size);
+    add_dwarf(&elf, &alternate);
+    file = end_file(&elf);
+    object_file_write(&file, alternate_path);
+    result = object_file_pcinfo(&file, path, TEXT + 0x1004);
+    check_plain_line("common debug file that refers to itself", &result);
+  }
   object_file_remove(alternate_path);
 
   link.size = 3;  // A name without its end.

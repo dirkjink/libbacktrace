@@ -6600,7 +6600,9 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   }
 
   struct dwarf_data *fileline_altlink = NULL;
-  if (debugaltlink_name != NULL &&
+  // Only the reader of such a file asks for FILELINE_ENTRY.  It must not have
+  // a common file itself: a file that refers to itself would never end.
+  if (fileline_entry == NULL && debugaltlink_name != NULL &&
       elf_open_debugfile_by_debuglink(state, filename, debugaltlink_name, 0,
                                       error_callback, data, &debugfile)) {
     // Without this file the names in it are missing, but the rest is not.

@@ -123,11 +123,11 @@ struct backtrace_state {
 };
 
 // Open a file for reading.  Returns -1 on error.  If DOES_NOT_EXIST
-// is not NULL, *DOES_NOT_EXIST will be set to 0 normally and set to 1
-// if the file does not exist.  If the file does not exist and
-// DOES_NOT_EXIST is not NULL, the function will return -1 and will
-// not call ERROR_CALLBACK.  On other errors, or if DOES_NOT_EXIST is
-// NULL, the function will call ERROR_CALLBACK before returning.
+// is not NULL, *DOES_NOT_EXIST will be set to 0 normally and set to the
+// errno value if the file does not exist or must not be read.  If the file does
+// not exist and DOES_NOT_EXIST is not NULL, the function will return -1 and
+// will not call ERROR_CALLBACK.  On other errors, or if DOES_NOT_EXIST is NULL,
+// the function will call ERROR_CALLBACK before returning.
 extern int backtrace_open(const char *filename,
                           backtrace_error_callback error_callback, void *data,
                           int *does_not_exist);

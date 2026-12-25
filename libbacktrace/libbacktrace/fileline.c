@@ -204,6 +204,7 @@ static int fileline_initialize(struct backtrace_state *state,
   fileline fileline_fn;
   int pass;
   int called_error_callback;
+  int given_errno;
   int descriptor;
   const char *filename;
   char buf[64];
@@ -234,6 +235,7 @@ static int fileline_initialize(struct backtrace_state *state,
 
   descriptor = -1;
   called_error_callback = 0;
+  given_errno = ENOENT;
   // The other names are those of the running program.
   for (pass = 0; pass < (state->file_only ? 1 : 11); ++pass) {
     int does_not_exist;
@@ -307,12 +309,15 @@ static int fileline_initialize(struct backtrace_state *state,
     if (descriptor >= 0) {
       break;
     }
+    if (filename == state->filename) {
+      given_errno = does_not_exist;
+    }
   }
 
   if (descriptor < 0) {
     if (!called_error_callback) {
       if (state->filename != NULL) {
-        error_callback(data, state->filename, ENOENT);
+        error_callback(data, state->filename, given_errno);
       } else {
         error_callback(data, "libbacktrace could not find executable to open",
                        0);

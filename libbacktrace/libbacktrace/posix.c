@@ -55,7 +55,7 @@ static void open_failed(const char *filename,
   if (does_not_exist != NULL &&
       (errno == ENOENT || errno == EACCES ||
        (LIBBACKTRACE_IS(DOS_PATHS) && errno == EINVAL))) {
-    *does_not_exist = 1;
+    *does_not_exist = errno;
   } else {
     error_callback(data, filename, errno);
   }

@@ -1132,6 +1132,17 @@ int backtrace_initialize(struct backtrace_state *state,
     return 0;
   }
 
+#ifdef HAVE_WINDOWS_H
+  // A state for the symbols of a DLL does not follow what the program loads.
+  // Windows calls us in the thread that loads a DLL, so STATE must allow for
+  // threads.  Do this before the modules are listed: another thread can load a
+  // DLL at any time.  One that is loaded in between is read twice, which costs
+  // memory, but it is not missed.
+  if (is_executable && state->threaded) {
+    register_dll_notification(state, error_callback, data);
+  }
+#endif  // defined(HAVE_WINDOWS_H)
+
 #ifdef HAVE_TLHELP32_H
   snapshot = INVALID_HANDLE_VALUE;
   if (!state->file_only) {
@@ -1175,15 +1186,6 @@ int backtrace_initialize(struct backtrace_state *state,
     CloseHandle(snapshot);
   }
 #endif
-
-#ifdef HAVE_WINDOWS_H
-  // A state for the symbols of a DLL does not follow what the program loads.
-  // Windows calls us in the thread that loads a DLL, so STATE must allow for
-  // threads.
-  if (is_executable && state->threaded) {
-    register_dll_notification(state, error_callback, data);
-  }
-#endif  // defined(HAVE_WINDOWS_H)
 
   *fileline_fn = backtrace_publish(state, found_sym, coff_syminfo, coff_nosyms,
                                    coff_fileline_fn, coff_nodebug);

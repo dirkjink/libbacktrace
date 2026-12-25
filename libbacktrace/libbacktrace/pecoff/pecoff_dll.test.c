@@ -48,12 +48,65 @@ static void check_module_function(const char *test,
                        frames.lookup.errors == 0);
 }
 
+struct loading {
+  struct lookup lookup;
+  HMODULE module;
+  int errors;
+};
+
+// The first error is for a module that the library has listed and cannot read.
+static void load_on_error(void *data, const char *message ATTRIBUTE_UNUSED,
+                          int errnum ATTRIBUTE_UNUSED) {
+  struct loading *loading = data;
+
+  if (loading->errors++ == 0) {
+    loading->module = LoadLibraryA(LIBBACKTRACE_TEST_DLL);
+  }
+}
+
+// A DLL is loaded while the first lookup of a state reads the others, as
+// another thread could do it.
+static void test_loading_during_first_lookup(const char *argv0) {
+  struct backtrace_state *module_state;
+  struct loading loading;
+  HMODULE module;
+  char path[1024];
+  char moved_path[1100];
+
+  memset(&loading, 0, sizeof loading);
+  object_file_path(path, sizeof path, argv0);
+  (void)snprintf(moved_path, sizeof moved_path, "%s.moved", path);
+  (void)DeleteFileA(moved_path);
+  if (!CopyFileA(LIBBACKTRACE_TEST_DLL, path, FALSE)) {
+    fprintf(stderr, "CopyFile: error %lu\n", GetLastError());
+    exit(EXIT_FAILURE);
+  }
+  module = LoadLibraryA(path);
+  check_that("load a DLL and rename its file",
+             module != NULL && MoveFileA(path, moved_path));
+  module_state = backtrace_create_state(argv0, BACKTRACE_FLAG_THREADED,
+                                        load_on_error, &loading);
+  (void)backtrace_syminfo(module_state, (uintptr_t)module, lookup_on_symbol,
+                          load_on_error, &loading);
+  check_that("DLL loaded by the error callback",
+             loading.errors > 0 && loading.module != NULL);
+  if (loading.module != NULL) {
+    check_module_function(
+        "DLL loaded during the first lookup", module_state,
+        (uintptr_t)GetProcAddress(loading.module, "loaded_module_function"));
+    (void)FreeLibrary(loading.module);
+  }
+  (void)FreeLibrary(module);
+  (void)DeleteFileA(moved_path);
+}
+
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: addresses in DLLs, from a program without line numbers: in
   //   a DLL of the system, and in one with debug information that is loaded
-  //   after the first lookup of one state and before that of another one.
+  //   after the first lookup of one state, before that of another one, and
+  //   during that of a third one.
   // Success criteria: the function in the DLL with debug information has its
-  //   name, file and line in both states; an address in the DLL of the system
+  //   name, file and line in all states; an address in the DLL of the system
   //   does not get the name of a function of the program.
   // Why it matters: a program and its plugins come from different compilers;
   //   what one module lacks must not hide what another one has, and a wrong
@@ -84,5 +137,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   check_module_function("DLL loaded after the first lookup", early, address);
   late = backtrace_create_state(argv[0], 0, lookup_on_error, &result);
   check_module_function("DLL loaded before the first lookup", late, address);
+  (void)FreeLibrary(module);
+  test_loading_during_first_lookup(argv[0]);
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

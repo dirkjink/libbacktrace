@@ -26,6 +26,8 @@ codespell
 reuse lint                                        # copyright and license of every file
 ```
 
+How the tests work and how to add one: [testing guide](docs/testing.md).
+
 The pull request template lists what a reviewer checks. Every new test
 carries a rationale block ([TEST-7](https://dirkjink.github.io/cmake-canonical/spec/testing/#test-7)); a rule
 that a change sets up or moves goes into the specification, and

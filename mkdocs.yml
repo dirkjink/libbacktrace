@@ -62,6 +62,7 @@ nav:
   - Start:
       - Overview: index.md
       - Usage guide: usage.md
+      - Testing guide: testing.md
       - Toolset: TOOLSET.md
       # SECURITY.md stays in the
       # repository root, where GitHub expects it, and CONVENTION.md beside it.

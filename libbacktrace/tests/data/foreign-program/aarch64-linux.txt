@@ -1,0 +1,183 @@
+[dwarf4-O0]
+0x000000000021022c  plain main.c:32
+0x00000000002104d4  same_name main.c:26
+0x0000000000210538  same_name second.c:13
+0x0000000000210264  middle inlined.h:21 < nested main.c:40
+0x0000000000210278  inner inlined.h:15 < middle inlined.h:22 < nested main.c:40
+0x00000000002102a0  inner inlined.h:15 < twice main.c:47
+0x00000000002102c4  inner inlined.h:15 < twice main.c:49
+0x0000000000210308  inner inlined.h:15 < loop main.c:57
+0x0000000000210510  inner inlined.h:15 < second_file second.c:20
+0x00000000002103bc  rare main.c:65
+0x0000000000210374  split main.c:74
+0x0000000000210390  split main.c:77
+0x00000000002103d8  name_with_more_than_eight_characters main.c:84
+0x00000000002104b0  generated generated.y:501
+0x0000000000210490  start main.c:104
+
+[dwarf4-O2]
+0x0000000000210228  plain main.c:32
+0x0000000000210384  same_name main.c:26
+0x00000000002103c4  same_name second.c:13
+0x0000000000210248  middle inlined.h:21 < nested main.c:40
+0x000000000021024c  inner inlined.h:15 < middle inlined.h:22 < nested main.c:40
+0x000000000021025c  inner inlined.h:15 < twice main.c:47
+0x000000000021026c  inner inlined.h:15 < twice main.c:49
+0x0000000000210290  inner inlined.h:15 < loop main.c:57
+0x00000000002103ac  inner inlined.h:15 < second_file second.c:20
+0x0000000000210394  rare main.c:65
+0x0000000000210300  split main.c:74
+0x00000000002102d8  split main.c:77
+0x0000000000210310  name_with_more_than_eight_characters main.c:84
+0x0000000000210374  generated generated.y:501
+0x0000000000210360  start main.c:104
+
+[dwarf5-O0]
+0x000000000021022c  plain main.c:32
+0x00000000002104d4  same_name main.c:26
+0x0000000000210538  same_name second.c:13
+0x0000000000210264  middle inlined.h:21 < nested main.c:40
+0x0000000000210278  inner inlined.h:15 < middle inlined.h:22 < nested main.c:40
+0x00000000002102a0  inner inlined.h:15 < twice main.c:47
+0x00000000002102c4  inner inlined.h:15 < twice main.c:49
+0x0000000000210308  inner inlined.h:15 < loop main.c:57
+0x0000000000210510  inner inlined.h:15 < second_file second.c:20
+0x00000000002103bc  rare main.c:65
+0x0000000000210374  split main.c:74
+0x0000000000210390  split main.c:77
+0x00000000002103d8  name_with_more_than_eight_characters main.c:84
+0x00000000002104b0  generated generated.y:501
+0x0000000000210490  start main.c:104
+
+[dwarf5-O2]
+0x0000000000210228  plain main.c:32
+0x0000000000210384  same_name main.c:26
+0x00000000002103c4  same_name second.c:13
+0x0000000000210248  middle inlined.h:21 < nested main.c:40
+0x000000000021024c  inner inlined.h:15 < middle inlined.h:22 < nested main.c:40
+0x000000000021025c  inner inlined.h:15 < twice main.c:47
+0x000000000021026c  inner inlined.h:15 < twice main.c:49
+0x0000000000210290  inner inlined.h:15 < loop main.c:57
+0x00000000002103ac  inner inlined.h:15 < second_file second.c:20
+0x0000000000210394  rare main.c:65
+0x0000000000210300  split main.c:74
+0x00000000002102d8  split main.c:77
+0x0000000000210310  name_with_more_than_eight_characters main.c:84
+0x0000000000210374  generated generated.y:501
+0x0000000000210360  start main.c:104
+
+[release]
+0x0000000000210384  same_name
+0x0000000000210224  plain
+0x0000000000210238  nested
+0x000000000021025c  twice
+0x000000000021027c  loop
+0x0000000000210394  rare
+0x00000000002102bc  split
+0x0000000000210310  name_with_more_than_eight_characters
+0x0000000000210320  never_called
+0x0000000000210330  start
+0x00000000002103c4  same_name
+0x00000000002103a0  second_file
+0x0000000000210370  generated
+
+[stripped]
+0x0000000000210384  ? (same_name)
+0x0000000000210224  ? (plain)
+0x0000000000210238  ? (nested)
+0x000000000021025c  ? (twice)
+0x000000000021027c  ? (loop)
+0x0000000000210394  ? (rare)
+0x00000000002102bc  ? (split)
+0x0000000000210310  ? (name_with_more_than_eight_characters)
+0x0000000000210320  ? (never_called)
+0x0000000000210330  ? (start)
+0x00000000002103c4  ? (same_name)
+0x00000000002103a0  ? (second_file)
+0x0000000000210370  ? (generated)
+
+[sections]
+0x0000000000210228  plain main.c:32
+0x0000000000210380  same_name main.c:26
+0x00000000002103b4  same_name second.c:13
+0x0000000000210248  middle inlined.h:21 < nested main.c:40
+0x000000000021024c  inner inlined.h:15 < middle inlined.h:22 < nested main.c:40
+0x000000000021025c  inner inlined.h:15 < twice main.c:47
+0x000000000021026c  inner inlined.h:15 < twice main.c:49
+0x0000000000210290  inner inlined.h:15 < loop main.c:57
+0x000000000021039c  inner inlined.h:15 < second_file second.c:20
+0x0000000000210310  rare main.c:65
+0x0000000000210300  split main.c:74
+0x00000000002102d8  split main.c:77
+0x000000000021031c  name_with_more_than_eight_characters main.c:84
+0x0000000000210370  generated generated.y:501
+0x000000000021035c  start main.c:104
+
+[pie]
+0x00000000000102b4  plain main.c:32
+0x0000000000010410  same_name main.c:26
+0x0000000000010450  same_name second.c:13
+0x00000000000102d4  middle inlined.h:21 < nested main.c:40
+0x00000000000102d8  inner inlined.h:15 < middle inlined.h:22 < nested main.c:40
+0x00000000000102e8  inner inlined.h:15 < twice main.c:47
+0x00000000000102f8  inner inlined.h:15 < twice main.c:49
+0x000000000001031c  inner inlined.h:15 < loop main.c:57
+0x0000000000010438  inner inlined.h:15 < second_file second.c:20
+0x0000000000010420  rare main.c:65
+0x000000000001038c  split main.c:74
+0x0000000000010364  split main.c:77
+0x000000000001039c  name_with_more_than_eight_characters main.c:84
+0x0000000000010400  generated generated.y:501
+0x00000000000103ec  start main.c:104
+
+[zlib]
+0x0000000000210228  plain main.c:32
+0x0000000000210384  same_name main.c:26
+0x00000000002103c4  same_name second.c:13
+0x0000000000210248  middle inlined.h:21 < nested main.c:40
+0x000000000021024c  inner inlined.h:15 < middle inlined.h:22 < nested main.c:40
+0x000000000021025c  inner inlined.h:15 < twice main.c:47
+0x000000000021026c  inner inlined.h:15 < twice main.c:49
+0x0000000000210290  inner inlined.h:15 < loop main.c:57
+0x00000000002103ac  inner inlined.h:15 < second_file second.c:20
+0x0000000000210394  rare main.c:65
+0x0000000000210300  split main.c:74
+0x00000000002102d8  split main.c:77
+0x0000000000210310  name_with_more_than_eight_characters main.c:84
+0x0000000000210374  generated generated.y:501
+0x0000000000210360  start main.c:104
+
+[zstd]
+0x0000000000210228  plain main.c:32
+0x0000000000210384  same_name main.c:26
+0x00000000002103c4  same_name second.c:13
+0x0000000000210248  middle inlined.h:21 < nested main.c:40
+0x000000000021024c  inner inlined.h:15 < middle inlined.h:22 < nested main.c:40
+0x000000000021025c  inner inlined.h:15 < twice main.c:47
+0x000000000021026c  inner inlined.h:15 < twice main.c:49
+0x0000000000210290  inner inlined.h:15 < loop main.c:57
+0x00000000002103ac  inner inlined.h:15 < second_file second.c:20
+0x0000000000210394  rare main.c:65
+0x0000000000210300  split main.c:74
+0x00000000002102d8  split main.c:77
+0x0000000000210310  name_with_more_than_eight_characters main.c:84
+0x0000000000210374  generated generated.y:501
+0x0000000000210360  start main.c:104
+
+[dwarf64]
+0x0000000000210228  plain main.c:32
+0x0000000000210384  same_name main.c:26
+0x00000000002103c4  same_name second.c:13
+0x0000000000210248  middle inlined.h:21 < nested main.c:40
+0x000000000021024c  inner inlined.h:15 < middle inlined.h:22 < nested main.c:40
+0x000000000021025c  inner inlined.h:15 < twice main.c:47
+0x000000000021026c  inner inlined.h:15 < twice main.c:49
+0x0000000000210290  inner inlined.h:15 < loop main.c:57
+0x00000000002103ac  inner inlined.h:15 < second_file second.c:20
+0x0000000000210394  rare main.c:65
+0x0000000000210300  split main.c:74
+0x00000000002102d8  split main.c:77
+0x0000000000210310  name_with_more_than_eight_characters main.c:84
+0x0000000000210374  generated generated.y:501
+0x0000000000210360  start main.c:104
+

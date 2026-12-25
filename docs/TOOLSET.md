@@ -90,12 +90,32 @@ is an error. The library itself needs none of them.
 | --- | --- | --- |
 | `sh` | scripts that process a test program | the one of each platform |
 | `objcopy`, `readelf`, `nm` (GNU Binutils) | separate, stripped and compressed debug information | 2.42, 2.45.1 (Alpine), 2.47 (UCRT64); LLVM 23.1.7 (CLANGARM64) |
+| `strip` (GNU Binutils) | a release of the program for other systems, on 64-bit Linux | 2.42 |
 | `xz` | `.gnu_debugdata` | 5.4.5 (local) |
 | `dwz` | `.gnu_debugaltlink` | 0.15 |
 | `dsymutil` | `.dSYM` directories on macOS | Xcode 16.4 |
+| `clang`, `ld64.lld` with `ld.lld`, `llvm-nm`, `llvm-strip`, `dsymutil` (LLVM) | programs for other systems, on 64-bit Linux | 18.1.3, 20.1.2 |
+| `x86_64-w64-mingw32-gcc`, `-nm` and `-strip` | a Windows program of GCC, on 64-bit Linux | 13 |
 
 The development files of zlib, zstd and liblzma are optional too: the tests of
 the decompressors compare with these libraries where they are found.
+
+The tests `libbacktrace.foreign_program.test.*` build one small program for
+Linux (x86-64, arm64, RISC-V, 32-bit x86 and Arm), macOS (x86-64, arm64) and
+Windows (x86-64, arm64, 32-bit x86), and look all of its addresses up. Each system
+gets it with debug information, as a release without, and as a release after
+`strip`: the lookups must find lines, only function names, and nothing. The expected
+output is in `libbacktrace/tests/data/foreign-program/`. So changes
+to the readers of Mach-O and PE/COFF can be tested on Linux. The program needs no
+libraries of these systems. On Ubuntu 24.04:
+
+```sh
+sudo apt-get install clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64
+```
+
+Clang before 19 writes unusable line tables in DWARF 5 for Windows; with it, the
+Windows programs have DWARF 4 only. There is no such test for AIX: no compiler
+on Linux builds for it.
 
 The tests `libbacktrace.object_testfiles.test.*` look addresses up in files that
 other tools built: the programs, libraries and debug files of

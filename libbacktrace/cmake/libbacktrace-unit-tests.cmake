@@ -32,6 +32,11 @@ endif()
 if(libbacktrace_platform STREQUAL "elf")
   list(APPEND libbacktrace_test_tools READELF NM XZ DWZ)
 endif()
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+  # For the programs for other systems.
+  list(APPEND libbacktrace_test_tools STRIP CLANG LD64_LLD LLVM_NM LLVM_STRIP LLVM_DSYMUTIL
+    MINGW_GCC MINGW_NM MINGW_STRIP)
+endif()
 foreach(tool IN LISTS libbacktrace_test_tools)
   if(NOT LIBBACKTRACE_${tool})
     string(TOLOWER ${tool} tool)
@@ -264,6 +269,71 @@ if(LIBBACKTRACE_OBJECT_TESTFILES_DIR)
       ${libbacktrace_testfiles_${format}})
     set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment})
   endforeach()
+endif()
+
+# --- Programs for other systems ---------------------------------------------------------
+# A small program that compilers build here for other systems and processors:
+# with Clang and LLD, which need nothing else for a program without libraries,
+# and with GCC for this system and for Windows, whose debug information differs.
+# Only on Linux, and as above only where the readers fit the files.
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND LIBBACKTRACE_SH
+    AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_C_BYTE_ORDER STREQUAL "LITTLE_ENDIAN")
+  # libbacktrace_add_foreign_program_test(<name> <format> <target> [<gcc> <nm> <strip>]),
+  # the target as tools/build_foreign_program.sh takes it.
+  function(libbacktrace_add_foreign_program_test name format target)
+    set(tools CLANG=${LIBBACKTRACE_CLANG} LLD=${libbacktrace_lld_directory} NM=${LIBBACKTRACE_LLVM_NM}
+      STRIP=${LIBBACKTRACE_LLVM_STRIP} DSYMUTIL=${LIBBACKTRACE_LLVM_DSYMUTIL})
+    if(ARGC GREATER 3)
+      set(tools GCC=${ARGV3} NM=${ARGV4} STRIP=${ARGV5})
+    endif()
+    set(source ${PROJECT_SOURCE_DIR}/libbacktrace/testing/foreign_program)
+    set(output ${PROJECT_BINARY_DIR}/foreign-programs/${name})
+    if(NOT TARGET libbacktrace.foreign_program.test.${format})
+      string(COMPARE EQUAL ${format} macho is_macho)
+      string(COMPARE NOTEQUAL ${format} pecoff finds_data)
+      libbacktrace_add_unit_test(libbacktrace/foreign_program.test.c VARIANT ${format} NO_TEST
+        LIBRARY libbacktrace_format_${format}
+        DEFINITIONS LIBBACKTRACE_TEST_IS_MACHO=${is_macho} LIBBACKTRACE_TEST_FINDS_DATA=${finds_data}
+        SOURCES ${libbacktrace_object_file_sources})
+    endif()
+    add_custom_command(OUTPUT ${output}/programs
+      COMMAND ${CMAKE_COMMAND} -E env ${tools}
+        ${LIBBACKTRACE_SH} ${PROJECT_SOURCE_DIR}/tools/build_foreign_program.sh
+        ${target} ${source} ${output}
+      DEPENDS ${PROJECT_SOURCE_DIR}/tools/build_foreign_program.sh
+        ${source}/main.c ${source}/second.c ${source}/inlined.h
+      COMMENT "Building the program for ${target}"
+      VERBATIM)
+    set(test libbacktrace.foreign_program.test.${format}.${name})
+    add_custom_target(${test} ALL DEPENDS ${output}/programs)
+    # Rationale: in the source of libbacktrace.foreign_program.test.${format}
+    add_test(NAME ${test} COMMAND libbacktrace.foreign_program.test.${format} ${source} ${output}/programs
+      ${PROJECT_SOURCE_DIR}/tests/data/foreign-program/${name}.txt)
+    set_tests_properties(${test} PROPERTIES ${libbacktrace_test_environment})
+  endfunction()
+
+  if(LIBBACKTRACE_CLANG AND LIBBACKTRACE_LD64_LLD AND LIBBACKTRACE_LLVM_NM AND LIBBACKTRACE_LLVM_STRIP
+      AND LIBBACKTRACE_LLVM_DSYMUTIL)
+    cmake_path(GET LIBBACKTRACE_LD64_LLD PARENT_PATH libbacktrace_lld_directory)
+    libbacktrace_add_foreign_program_test(x86_64-linux elf_64 x86_64-linux-gnu)
+    libbacktrace_add_foreign_program_test(aarch64-linux elf_64 aarch64-linux-gnu)
+    libbacktrace_add_foreign_program_test(riscv64-linux elf_64 riscv64-linux-gnu)
+    libbacktrace_add_foreign_program_test(i686-linux elf_32 i686-linux-gnu)
+    libbacktrace_add_foreign_program_test(armv7-linux elf_32 armv7a-linux-gnueabi)
+    libbacktrace_add_foreign_program_test(x86_64-macos macho x86_64-apple-macos11)
+    libbacktrace_add_foreign_program_test(arm64-macos macho arm64-apple-macos11)
+    libbacktrace_add_foreign_program_test(x86_64-windows pecoff x86_64-w64-windows-gnu)
+    libbacktrace_add_foreign_program_test(aarch64-windows pecoff aarch64-w64-windows-gnu)
+    libbacktrace_add_foreign_program_test(i686-windows pecoff i686-w64-windows-gnu)
+  endif()
+  if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND LIBBACKTRACE_NM AND LIBBACKTRACE_STRIP)
+    libbacktrace_add_foreign_program_test(gcc-linux elf_64 gcc:linux
+      ${CMAKE_C_COMPILER} ${LIBBACKTRACE_NM} ${LIBBACKTRACE_STRIP})
+  endif()
+  if(LIBBACKTRACE_MINGW_GCC AND LIBBACKTRACE_MINGW_NM AND LIBBACKTRACE_MINGW_STRIP)
+    libbacktrace_add_foreign_program_test(gcc-x86_64-windows pecoff gcc:x86_64-w64-mingw32
+      ${LIBBACKTRACE_MINGW_GCC} ${LIBBACKTRACE_MINGW_NM} ${LIBBACKTRACE_MINGW_STRIP})
+  endif()
 endif()
 
 # --- Platform configuration ---------------------------------------------------------

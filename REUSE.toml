@@ -27,6 +27,13 @@ precedence = "override"
 SPDX-FileCopyrightText = "2026 dirkjink"
 SPDX-License-Identifier = "BSD-3-Clause"
 
+# Expected output, compared line by line.
+[[annotations]]
+path = ["libbacktrace/tests/data/foreign-program/*.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 dirkjink"
+SPDX-License-Identifier = "BSD-3-Clause"
+
 # A long text for the tests of the decompressors.
 [[annotations]]
 path = ["libbacktrace/tests/data/isaac_newton_opticks.txt"]

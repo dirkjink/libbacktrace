@@ -51,6 +51,8 @@ cmake --preset tidy && cmake --build --preset tidy   # clang-tidy
 The object file format follows the target. `-DLIBBACKTRACE_PLATFORM=<elf|macho|pecoff|xcoff|unknown>` chooses another
 one; the library then cannot read its own program, and `BACKTRACE_SUPPORTED` is 0.
 
+The [testing guide](docs/testing.md) explains the tests: how to run them, what they cover, and how to add one.
+
 ### Coming from upstream
 
 - The build system is CMake; `configure` and `make` are gone.

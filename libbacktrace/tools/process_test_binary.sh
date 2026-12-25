@@ -31,12 +31,17 @@ mkdir "$work"
 trap 'rm -rf "$work"' EXIT
 
 # Moves the common part of the debug information of two copies to a file of
-# its own, which the program refers to with .gnu_debugaltlink: by a name in
-# the same directory (-M), as the library looks for it there.
+# its own, which the program refers to with .gnu_debugaltlink (-M): by a name
+# in the same directory, or by an absolute one for a debug file that moves to
+# another directory.
 run_dwz() {
+  case $kind in
+    dwz-buildid*) common=$output.common.debug ;;
+    *) common=$(basename "$output").common.debug ;;
+  esac
   cp "$input" "$work/one"
   cp "$input" "$work/two"
-  if "$DWZ" -m "$output.common.debug" -M "$(basename "$output").common.debug" \
+  if "$DWZ" -m "$output.common.debug" -M "$common" \
     "$work/one" "$work/two"; then
     mv "$work/one" "$work/input"
   else

@@ -104,11 +104,8 @@ function(libbacktrace_add_processed_test target kind)
     COMMENT "Processing ${name}"
     VERBATIM)
   add_custom_target(${name} ALL DEPENDS ${output})
-  # In the directory of the files: the library looks for the common debug file
-  # of a separate debug file relative to the working directory.
   # Rationale: in the source of ${target}
-  add_test(NAME ${name} COMMAND ${output}
-    WORKING_DIRECTORY ${PROJECT_BINARY_DIR}/processed/$<CONFIG>)
+  add_test(NAME ${name} COMMAND ${output})
   set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment})
 endfunction()
 

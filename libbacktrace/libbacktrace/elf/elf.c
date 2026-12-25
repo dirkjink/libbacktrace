@@ -843,15 +843,27 @@ static char *elf_readlink(struct backtrace_state *state, const char *filename,
 #  define SYSTEM_BUILD_ID_DIR "/usr/lib/debug/.build-id/"
 #endif
 
+// A separate debug file that has been found.
+
+struct elf_debugfile {
+  // Its open file descriptor.
+  int descriptor;
+  // Its name, which a reference in the file is relative to.  It is
+  // allocated by backtrace_alloc.
+  char *filename;
+  size_t filename_size;
+};
+
 // Open a separate debug info file, using the build ID to find it.
-// Returns an open file descriptor, or -1.
+// Returns 1 and sets *DEBUGFILE if there is one, or returns 0.
 //
 // The GDB manual says that the only place gdb looks for a debug file
 // when the build ID is known is in /usr/lib/debug/.build-id.
 
 static int elf_open_debugfile_by_buildid(
     struct backtrace_state *state, const char *buildid_data,
-    size_t buildid_size, backtrace_error_callback error_callback, void *data) {
+    size_t buildid_size, backtrace_error_callback error_callback, void *data,
+    struct elf_debugfile *debugfile) {
   const char *const prefix = SYSTEM_BUILD_ID_DIR;
   const size_t prefix_len = strlen(prefix);
   const char *const suffix = ".debug";
@@ -866,7 +878,7 @@ static int elf_open_debugfile_by_buildid(
   len = prefix_len + buildid_size * 2 + suffix_len + 2;
   bd_filename = backtrace_alloc(state, len, error_callback, data);
   if (bd_filename == NULL) {
-    return -1;
+    return 0;
   }
 
   t = bd_filename;
@@ -890,28 +902,34 @@ static int elf_open_debugfile_by_buildid(
 
   ret = backtrace_open(bd_filename, error_callback, data, &does_not_exist);
 
-  backtrace_free(state, bd_filename, len, error_callback, data);
+  if (ret < 0) {
+    backtrace_free(state, bd_filename, len, error_callback, data);
+    return 0;
+  }
 
   // gdb checks that the debuginfo file has the same build ID note.
   // That seems kind of pointless to me--why would it have the right
   // name but not the right build ID?--so skipping the check.
 
-  return ret;
+  debugfile->descriptor = ret;
+  debugfile->filename = bd_filename;
+  debugfile->filename_size = len;
+  return 1;
 }
 
 // Try to open a file whose name is PREFIX (length PREFIX_LEN)
 // concatenated with PREFIX2 (length PREFIX2_LEN) concatenated with
 // DEBUGLINK_NAME.  REF_FILENAME is the file that contains the
 // debuglink; it is never opened as its own debug file.  If DEBUGLINK_CRC
-// is not 0, a file with another checksum does not count.  Returns an open
-// file descriptor, or -1.
+// is not 0, a file with another checksum does not count.  Returns 1 and
+// sets *DEBUGFILE if the file is there, or returns 0.
 
 static int elf_try_debugfile(struct backtrace_state *state, const char *prefix,
                              size_t prefix_len, const char *prefix2,
                              size_t prefix2_len, const char *debuglink_name,
                              uint32_t debuglink_crc, const char *ref_filename,
                              backtrace_error_callback error_callback,
-                             void *data) {
+                             void *data, struct elf_debugfile *debugfile) {
   size_t debuglink_len;
   size_t try_len;
   char *try;
@@ -922,7 +940,7 @@ static int elf_try_debugfile(struct backtrace_state *state, const char *prefix,
   try_len = prefix_len + prefix2_len + debuglink_len + 1;
   try = backtrace_alloc(state, try_len, error_callback, data);
   if (try == NULL) {
-    return -1;
+    return 0;
   }
 
   memcpy(try, prefix, prefix_len);
@@ -934,41 +952,45 @@ static int elf_try_debugfile(struct backtrace_state *state, const char *prefix,
   // don't take that file for its own debug file.
   if (ref_filename != NULL && strcmp(try, ref_filename) == 0) {
     backtrace_free(state, try, try_len, error_callback, data);
-    return -1;
+    return 0;
   }
 
   ret = backtrace_open(try, error_callback, data, &does_not_exist);
 
-  backtrace_free(state, try, try_len, error_callback, data);
-
   if (ret >= 0 && debuglink_crc != 0 &&
       elf_crc32_file(state, ret, error_callback, data) != debuglink_crc) {
     backtrace_close(ret, error_callback, data);
-    return -1;
+    ret = -1;
+  }
+  if (ret < 0) {
+    backtrace_free(state, try, try_len, error_callback, data);
+    return 0;
   }
 
-  return ret;
+  debugfile->descriptor = ret;
+  debugfile->filename = try;
+  debugfile->filename_size = try_len;
+  return 1;
 }
 
 // Open a separate debug info file, using the debuglink section data
-// to find it.  Returns an open file descriptor, or -1.
+// to find it.  Returns 1 and sets *DEBUGFILE if there is one, or returns 0.
 
 static int elf_open_debugfile_by_debuglink(
     struct backtrace_state *state, const char *filename,
     const char *debuglink_name, uint32_t debuglink_crc,
-    backtrace_error_callback error_callback, void *data) {
-  int ret;
+    backtrace_error_callback error_callback, void *data,
+    struct elf_debugfile *debugfile) {
+  int ret = 0;
   char *alc;
   size_t alc_len;
   const char *slash;
-  int ddescriptor;
   const char *prefix;
   size_t prefix_len;
 
   // Resolve symlinks in FILENAME.  Since FILENAME is fairly likely to
   // be /proc/self/exe, symlinks are common.  We don't try to resolve
   // the whole path name, just the base name.
-  ret = -1;
   alc = NULL;
   alc_len = 0;
   while (elf_is_symlink(filename)) {
@@ -1014,7 +1036,17 @@ static int elf_open_debugfile_by_debuglink(
     alc_len = new_len;
   }
 
-  // Look for DEBUGLINK_NAME in the same directory as FILENAME.
+  // An absolute name needs no directory.
+
+  if (debuglink_name[0] == '/' &&
+      elf_try_debugfile(state, "", 0, "", 0, debuglink_name, debuglink_crc,
+                        filename, error_callback, data, debugfile)) {
+    ret = 1;
+    goto done;
+  }
+
+  // Look for DEBUGLINK_NAME in the same directory as FILENAME, in a .debug
+  // subdirectory of it, and in /usr/lib/debug.
 
   slash = strrchr(filename, '/');
   if (slash == NULL) {
@@ -1026,32 +1058,15 @@ static int elf_open_debugfile_by_debuglink(
     prefix_len = (size_t)(slash - filename);
   }
 
-  ddescriptor =
-      elf_try_debugfile(state, prefix, prefix_len, "", 0, debuglink_name,
-                        debuglink_crc, filename, error_callback, data);
-  if (ddescriptor >= 0) {
-    ret = ddescriptor;
-    goto done;
-  }
-
-  // Look for DEBUGLINK_NAME in a .debug subdirectory of FILENAME.
-
-  ddescriptor = elf_try_debugfile(
-      state, prefix, prefix_len, ".debug/", strlen(".debug/"), debuglink_name,
-      debuglink_crc, filename, error_callback, data);
-  if (ddescriptor >= 0) {
-    ret = ddescriptor;
-    goto done;
-  }
-
-  // Look for DEBUGLINK_NAME in /usr/lib/debug.
-
-  ddescriptor = elf_try_debugfile(
-      state, "/usr/lib/debug/", strlen("/usr/lib/debug/"), prefix, prefix_len,
-      debuglink_name, debuglink_crc, filename, error_callback, data);
-  if (ddescriptor >= 0) {
-    ret = ddescriptor;
-  }
+  ret = elf_try_debugfile(state, prefix, prefix_len, "", 0, debuglink_name,
+                          debuglink_crc, filename, error_callback, data,
+                          debugfile) ||
+        elf_try_debugfile(state, prefix, prefix_len, ".debug/",
+                          strlen(".debug/"), debuglink_name, debuglink_crc,
+                          filename, error_callback, data, debugfile) ||
+        elf_try_debugfile(state, "/usr/lib/debug/", strlen("/usr/lib/debug/"),
+                          prefix, prefix_len, debuglink_name, debuglink_crc,
+                          filename, error_callback, data, debugfile);
 
 done:
   if (alc != NULL && alc_len > 0) {
@@ -6540,16 +6555,16 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   // cannot be used, go on with what this file has.
 
   int has_debugfile = 0;
-  if (buildid_data != NULL) {
-    int d;
-
-    d = elf_open_debugfile_by_buildid(state, buildid_data, buildid_size,
-                                      error_callback, data);
-    if (d >= 0) {
-      has_debugfile = elf_add(state, "", d, NULL, 0, base_address, opd,
-                              error_callback, data, fileline_fn, found_sym,
-                              found_dwarf, NULL, 0, 1, NULL, 0);
-    }
+  struct elf_debugfile debugfile;
+  if (buildid_data != NULL &&
+      elf_open_debugfile_by_buildid(state, buildid_data, buildid_size,
+                                    error_callback, data, &debugfile)) {
+    has_debugfile =
+        elf_add(state, debugfile.filename, debugfile.descriptor, NULL, 0,
+                base_address, opd, error_callback, data, fileline_fn, found_sym,
+                found_dwarf, NULL, 0, 1, NULL, 0);
+    backtrace_free(state, debugfile.filename, debugfile.filename_size,
+                   error_callback, data);
   }
 
   if (buildid_view_valid) {
@@ -6557,16 +6572,16 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     buildid_view_valid = 0;
   }
 
-  if (!has_debugfile && debuglink_name != NULL) {
-    int d;
-
-    d = elf_open_debugfile_by_debuglink(state, filename, debuglink_name,
-                                        debuglink_crc, error_callback, data);
-    if (d >= 0) {
-      has_debugfile = elf_add(state, "", d, NULL, 0, base_address, opd,
-                              error_callback, data, fileline_fn, found_sym,
-                              found_dwarf, NULL, 0, 1, NULL, 0);
-    }
+  if (!has_debugfile && debuglink_name != NULL &&
+      elf_open_debugfile_by_debuglink(state, filename, debuglink_name,
+                                      debuglink_crc, error_callback, data,
+                                      &debugfile)) {
+    has_debugfile =
+        elf_add(state, debugfile.filename, debugfile.descriptor, NULL, 0,
+                base_address, opd, error_callback, data, fileline_fn, found_sym,
+                found_dwarf, NULL, 0, 1, NULL, 0);
+    backtrace_free(state, debugfile.filename, debugfile.filename_size,
+                   error_callback, data);
   }
 
   if (debuglink_view_valid) {
@@ -6585,25 +6600,16 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   }
 
   struct dwarf_data *fileline_altlink = NULL;
-  if (debugaltlink_name != NULL) {
-    int d;
-
-    d = elf_open_debugfile_by_debuglink(state, filename, debugaltlink_name, 0,
-                                        error_callback, data);
-    if (d >= 0) {
-      int ret;
-
-      ret = elf_add(state, filename, d, NULL, 0, base_address, opd,
-                    error_callback, data, fileline_fn, found_sym, found_dwarf,
-                    &fileline_altlink, 0, 1, debugaltlink_buildid_data,
-                    debugaltlink_buildid_size);
-      elf_release_view(state, &debugaltlink_view, error_callback, data);
-      debugaltlink_view_valid = 0;
-      if (ret < 0) {
-        backtrace_close(d, error_callback, data);
-        return ret;
-      }
-    }
+  if (debugaltlink_name != NULL &&
+      elf_open_debugfile_by_debuglink(state, filename, debugaltlink_name, 0,
+                                      error_callback, data, &debugfile)) {
+    // Without this file the names in it are missing, but the rest is not.
+    (void)elf_add(state, debugfile.filename, debugfile.descriptor, NULL, 0,
+                  base_address, opd, error_callback, data, fileline_fn,
+                  found_sym, found_dwarf, &fileline_altlink, 0, 1,
+                  debugaltlink_buildid_data, debugaltlink_buildid_size);
+    backtrace_free(state, debugfile.filename, debugfile.filename_size,
+                   error_callback, data);
   }
 
   if (debugaltlink_view_valid) {

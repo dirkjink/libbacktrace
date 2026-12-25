@@ -6449,7 +6449,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   names_view_valid = 0;
 
   // If the debug info is in a separate file, read that one instead.  If it
-  // cannot be used, go on with what this file has.
+  // cannot be used or has only symbols, go on with what this file has.
 
   int has_debugfile = 0;
   struct elf_debugfile debugfile;
@@ -6459,7 +6459,8 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     has_debugfile =
         elf_add(state, debugfile.filename, debugfile.descriptor, NULL, 0,
                 base_address, opd, error_callback, data, fileline_fn, found_sym,
-                found_dwarf, NULL, 0, 1, NULL, 0);
+                found_dwarf, NULL, 0, 1, NULL, 0) &&
+        *found_dwarf;
     backtrace_free(state, debugfile.filename, debugfile.filename_size,
                    error_callback, data);
   }
@@ -6476,7 +6477,8 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     has_debugfile =
         elf_add(state, debugfile.filename, debugfile.descriptor, NULL, 0,
                 base_address, opd, error_callback, data, fileline_fn, found_sym,
-                found_dwarf, NULL, 0, 1, NULL, 0);
+                found_dwarf, NULL, 0, 1, NULL, 0) &&
+        *found_dwarf;
     backtrace_free(state, debugfile.filename, debugfile.filename_size,
                    error_callback, data);
   }

@@ -630,6 +630,31 @@ static void test_damaged_debug_file(const char *path) {
   object_file_remove(debug_path);
 }
 
+// A debug file with symbols only does not hide the DWARF of the program.
+static void test_debug_file_without_dwarf(const char *path) {
+  const struct object_file debug = symbols_file();
+  struct object_file link = {.size = 0};
+  struct object_file program;
+  struct elf_file elf;
+  struct lookup result;
+  char debug_path[4200];
+
+  (void)snprintf(debug_path, sizeof debug_path, "%s.debug", path);
+  (void)object_file_put_string(&link, base_name(debug_path));
+  object_file_pad(&link, (link.size + 3) & ~(size_t)3);
+  object_file_put(&link, crc32_of(&debug), 4);
+  begin_file(&elf, 0);
+  add_section(&elf, ".gnu_debuglink", PROGBITS, 0, 0, 0, link.data, link.size);
+  add_plain_unit(&elf);
+  program = end_file(&elf);
+
+  object_file_write(&debug, debug_path);
+  check_second("symbols of a debug file without DWARF", &program, path);
+  result = object_file_pcinfo(&program, path, TEXT + 4);
+  check_plain_line("DWARF of the program next to such a file", &result);
+  object_file_remove(debug_path);
+}
+
 #ifdef HAVE_READLINK
 
 // PATH is a link to a link to PROGRAM, by a relative and by a long absolute
@@ -1066,6 +1091,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   test_debuglink(path);
   test_debuglink_padding(path);
   test_damaged_debug_file(path);
+  test_debug_file_without_dwarf(path);
   test_debugaltlink(path);
   test_minidebug(path);
 #ifdef LIBBACKTRACE_TEST_BUILD_ID_DIR

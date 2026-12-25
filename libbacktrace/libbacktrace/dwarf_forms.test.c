@@ -235,6 +235,20 @@ static void test_discarded_function(void) {
 // The line of the declaration in the first frame with FLAG_MOREDATA.
 static int first_decl_line;
 
+static void test_missing_lines(void) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options = plain_unit(4, START);
+  struct lookup result;
+
+  memset(&sections, 0, sizeof sections);
+  (void)add_unit(&sections, &options);
+  options.start = START + 0x1000;
+  options.without_lines = 1;
+  (void)add_unit(&sections, &options);
+  result = look_up(&sections, NULL, 0, START + 0x1004);
+  check_frame("unit without a line table", &result, 0, 1, "", 0, "");
+}
+
 static int on_moredata_frame(void *data, uintptr_t pc, const char *filename,
                              int line, const char *function) {
   const struct backtrace_moredata *more = data;
@@ -447,6 +461,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   test_nested_units();
   test_type_unit();
   test_discarded_function();
+  test_missing_lines();
   test_flags();
   test_decl_line();
   test_damage();

@@ -103,6 +103,7 @@ struct unit_options {
   unsigned discarded_size;
   // "inner" has a linkage name of its own in front of its line.
   int with_linkage_name;
+  int without_lines;  // The unit does not refer to its line table.
 };
 
 struct dwarf_unit_sections {

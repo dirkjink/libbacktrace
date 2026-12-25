@@ -613,8 +613,9 @@ struct unit {
   int is_dwarf64;
   // Address size.
   int addrsize;
-  // Offset into line number information.
+  // Offset into line number information, if there is any.
   off_t lineoff;
+  int have_lineoff;
   // Offset of compilation unit in .debug_str_offsets.
   uint64_t str_offsets_base;
   // Offset of compilation unit in .debug_addr.
@@ -2557,6 +2558,7 @@ static int find_address_ranges(struct backtrace_state *state,
               (val.encoding == ATTR_VAL_UINT ||
                val.encoding == ATTR_VAL_REF_SECTION)) {
             u->lineoff = (off_t)val.u.uint;
+            u->have_lineoff = 1;
           }
           break;
 
@@ -2795,6 +2797,7 @@ static int build_address_map(struct backtrace_state *state,
     u->comp_dir = NULL;
     u->abs_filename = NULL;
     u->lineoff = 0;
+    u->have_lineoff = 0;
     u->str_offsets_base = 0;
     u->addr_base = 0;
     u->rnglists_base = 0;
@@ -3559,6 +3562,11 @@ static int read_line_info(struct backtrace_state *state,
   vec.count = 0;
 
   memset(hdr, 0, sizeof *hdr);
+
+  if (!u->have_lineoff) {
+    // Not an error: the attribute is optional.
+    goto fail;
+  }
 
   if (u->lineoff != (off_t)(size_t)u->lineoff ||
       (size_t)u->lineoff >= ddata->dwarf_sections.size[DEBUG_LINE]) {

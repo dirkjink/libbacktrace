@@ -519,11 +519,13 @@ uint64_t add_unit(struct dwarf_unit_sections *sections,
   put_string_attribute(&b, AT_NAME, options->name);
   put_string_attribute(&b, AT_COMP_DIR, "/build");
   put_low_high(&b, options->start, options->size);
-  put_attribute(&b, AT_STMT_LIST,
-                options->is_dwarf64 && offset_form == FORM_DATA4
-                    ? (unsigned)FORM_DATA8
-                    : offset_form,
-                section(&b, DEBUG_LINE)->size);
+  if (!options->without_lines) {
+    put_attribute(&b, AT_STMT_LIST,
+                  options->is_dwarf64 && offset_form == FORM_DATA4
+                      ? (unsigned)FORM_DATA8
+                      : offset_form,
+                  section(&b, DEBUG_LINE)->size);
+  }
   end_attributes(&b);
 
   inner = info->size;

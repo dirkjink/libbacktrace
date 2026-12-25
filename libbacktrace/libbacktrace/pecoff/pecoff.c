@@ -1110,6 +1110,7 @@ int backtrace_initialize(struct backtrace_state *state,
   int found_sym;
   int found_dwarf;
   fileline coff_fileline_fn;
+  // The module of the file DESCRIPTOR, or 0 without Windows.
   uintptr_t module_handle = 0;
 #ifdef HAVE_TLHELP32_H
   fileline module_fileline_fn;
@@ -1159,12 +1160,10 @@ int backtrace_initialize(struct backtrace_state *state,
 
     for (ok = Module32First(snapshot, &entry); ok;
          ok = Module32Next(snapshot, &entry)) {
-      if (strcmp(filename, entry.szExePath) == 0) {
-        continue;
-      }
+      const uintptr_t listed_handle = (uintptr_t)entry.hModule;
 
-      module_handle = (uintptr_t)entry.hModule;
-      if (module_handle == 0) {
+      // The file above can have another spelling of the path of its module.
+      if (listed_handle == 0 || listed_handle == module_handle) {
         continue;
       }
 
@@ -1174,7 +1173,7 @@ int backtrace_initialize(struct backtrace_state *state,
       }
 
       coff_add(state, descriptor, error_callback, data, &module_fileline_fn,
-               &module_found_sym, &found_dwarf, module_handle);
+               &module_found_sym, &found_dwarf, listed_handle);
       if (module_found_sym) {
         found_sym = 1;
       }

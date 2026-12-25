@@ -628,7 +628,10 @@ static int xcoff_initialize_syminfo(
     i += asym->n_numaux;
   }
 
-  xcoff_symbol_size = xcoff_symbol_count * sizeof(struct xcoff_symbol);
+  // A table without functions is no error, but an allocation of 0 bytes can
+  // be one.
+  xcoff_symbol_size = (xcoff_symbol_count == 0 ? 1 : xcoff_symbol_count) *
+                      sizeof(struct xcoff_symbol);
   xcoff_symbols = ((struct xcoff_symbol *)backtrace_alloc(
       state, xcoff_symbol_size, error_callback, data));
   if (xcoff_symbols == NULL) {

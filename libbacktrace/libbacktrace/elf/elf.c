@@ -605,7 +605,10 @@ static int elf_initialize_syminfo(
     }
   }
 
-  elf_symbol_size = elf_symbol_count * sizeof(struct elf_symbol);
+  // A table without functions is no error, but an allocation of 0 bytes can
+  // be one.
+  elf_symbol_size = (elf_symbol_count == 0 ? 1 : elf_symbol_count) *
+                    sizeof(struct elf_symbol);
   elf_symbols = ((struct elf_symbol *)backtrace_alloc(state, elf_symbol_size,
                                                       error_callback, data));
   if (elf_symbols == NULL) {

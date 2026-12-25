@@ -254,6 +254,13 @@ static void test_symbols(const char *path) {
   check_frame("neither symbol nor debug information", &result, 0, 1, "", 0, "");
 
   begin_file(&elf, 0);
+  add_section(&elf, ".symtab", SYMTAB, 0, 0, 3, "", 0);
+  add_section(&elf, ".strtab", STRTAB, 0, 0, 0, "", 1);
+  file = end_file(&elf);
+  result = object_file_syminfo(&file, path, TEXT + 0x18);
+  check_symbol("empty symbol table", &result, NULL, 0);
+
+  begin_file(&elf, 0);
   add_symbols(&elf, DYNSYM, TEXT);
   file = end_file(&elf);
   check_second("dynamic symbols", &file, path);

@@ -9,6 +9,7 @@
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
 
+#include <limits.h>
 #include <unwind.h>
 
 // The simple_backtrace routine.
@@ -74,7 +75,8 @@ int __attribute__((noinline)) backtrace_simple(
     error_callback = backtrace_ignore_error;
   }
 
-  bdata.skip = skip + 1;
+  // Skip the frame of this function too.
+  bdata.skip = skip < INT_MAX ? skip + 1 : skip;
   bdata.state = state;
   bdata.callback = callback;
   bdata.error_callback = error_callback;

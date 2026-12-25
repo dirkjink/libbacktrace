@@ -9,6 +9,7 @@
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
 
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/types.h>
@@ -108,7 +109,8 @@ void __attribute__((noinline)) backtrace_print(struct backtrace_state *state,
 
   data.state = state;
   data.f = f;
-  backtrace_full(state, skip + 1,
+  // Skip the frame of this function too.
+  backtrace_full(state, skip < INT_MAX ? skip + 1 : skip,
                  (state->moredata ? print_callback_moredata : print_callback),
                  error_callback, (void *)&data);
 }

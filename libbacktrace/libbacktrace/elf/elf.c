@@ -1643,14 +1643,17 @@ static int elf_zlib_inflate_table(const unsigned char *codes, size_t codes_len,
 
 #ifdef BACKTRACE_GENERATE_FIXED_HUFFMAN_TABLE
 
-// Used to generate the fixed Huffman table for block type 1.
+// Used to generate the fixed Huffman table for block type 1.  To print it,
+// define the macro above, _GNU_SOURCE and LIBBACKTRACE_STATIC_DEFINE for this
+// file, and link it with the library of a build. The include directories are
+// libbacktrace/ and, in the build tree, build/ci/libbacktrace/.
 
 #  include <stdio.h>
 
 static uint16_t table[ZLIB_TABLE_SIZE];
 static unsigned char codes[288];
 
-int main() {
+int main(void) {
   size_t i;
 
   for (i = 0; i <= 143; ++i) {
@@ -3117,7 +3120,10 @@ static int elf_zstd_make_match_baseline_fse(
 
 #ifdef BACKTRACE_GENERATE_ZSTD_FSE_TABLES
 
-// Used to generate the predefined FSE decoding tables for zstd.
+// Used to generate the predefined FSE decoding tables for zstd.  To print them,
+// define the macro above, _GNU_SOURCE and LIBBACKTRACE_STATIC_DEFINE for this
+// file, and link it with the library of a build. The include directories are
+// libbacktrace/ and, in the build tree, build/ci/libbacktrace/.
 
 #  include <stdio.h>
 
@@ -3155,7 +3161,7 @@ static void print_table(const struct elf_zstd_fse_baseline_entry *table,
   printf("};\n");
 }
 
-int main() {
+int main(void) {
   struct elf_zstd_fse_entry lit_table[64];
   struct elf_zstd_fse_baseline_entry lit_baseline[64];
   struct elf_zstd_fse_entry match_table[64];

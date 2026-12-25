@@ -173,10 +173,17 @@ jobs:
           - { name: arm64 gcc, runner: ubuntu-24.04-arm, flags: -O2 }
           - { name: x86-64 gcc -O0, runner: ubuntu-24.04, flags: -O0 }
           - { name: x86-64 gcc LTO, runner: ubuntu-24.04, flags: -O3 -flto=auto }
+          # Only the test with threads: the others have nothing to race with.
+          # ThreadSanitizer fails to start with some randomized addresses.
+          # If it finds a race while another thread lists the loaded modules,
+          # it can hang instead of reporting it: a timeout is a finding too.
+          - { name: x86-64 gcc ThreadSanitizer, runner: ubuntu-24.04, flags: -O1 -g -fsanitize=thread, tests: '^libbacktrace\.threads\.test$', wrapper: setarch --addr-no-randomize }
     env:
       CC: gcc
       CFLAGS: ${{ matrix.flags }}
       PACKAGES: ${{ matrix.packages }}
+      TESTS: ${{ matrix.tests || '.' }}
+      WRAPPER: ${{ matrix.wrapper }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -192,7 +199,7 @@ jobs:
         run: |
           cmake -S libbacktrace -B build/libbacktrace -G Ninja -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           cmake --build build/libbacktrace
-          ctest --test-dir build/libbacktrace --output-on-failure --no-tests=error -j4
+          $WRAPPER ctest --test-dir build/libbacktrace --output-on-failure --no-tests=error -j4 -R "$TESTS"
 
   # GitHub often has no free macOS runner and cancels the job after a while.
   # That does not make "Build" fail, see there.

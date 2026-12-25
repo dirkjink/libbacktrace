@@ -23,10 +23,33 @@
 static int f2(int f1line) __attribute__((noinline)) ATTRIBUTE_NOIPA;
 static int f3(int f1line, int f2line) __attribute__((noinline)) ATTRIBUTE_NOIPA;
 
+// Lets the threads of a round go on together, so that their first calls
+// overlap.  macOS has no pthread_barrier_t.
+
+struct gate {
+  pthread_mutex_t mutex;
+  pthread_cond_t open;
+  int missing;  // Threads that have not arrived yet.
+};
+
+static void pass_gate(struct gate *gate) {
+  (void)pthread_mutex_lock(&gate->mutex);
+  if (--gate->missing == 0) {
+    (void)pthread_cond_broadcast(&gate->open);
+  }
+  while (gate->missing > 0) {
+    (void)pthread_cond_wait(&gate->open, &gate->mutex);
+  }
+  (void)pthread_mutex_unlock(&gate->mutex);
+}
+
 // Test that a simple backtrace works.  This is called via
 // pthread_create.  It returns the number of failures, as void *.
 
-static void *test1_thread(void *arg ATTRIBUTE_UNUSED) {
+static void *test1_thread(void *arg) {
+  if (arg != NULL) {
+    pass_gate((struct gate *)arg);
+  }
   // Returning a value here and elsewhere avoids a tailcall which
   // would mess up the backtrace.
   return (void *)(uintptr_t)(f2(__LINE__) - 2);
@@ -67,21 +90,23 @@ static int f3(int f1line, int f2line) {
   return data.failed;
 }
 
-// Run the test with 10 threads simultaneously.
+// Run the test with 10 threads simultaneously.  Only the first calls with a
+// state read the debug information, so each round has a new one.
 
 #define THREAD_COUNT 10
+#define ROUND_COUNT 3
 
-static void test1(void) __attribute__((unused));
-
-static void test1(void) {
+static int run_threads(void) {
   pthread_t atid[THREAD_COUNT];
+  struct gate gate = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER,
+                      THREAD_COUNT};
   int i;
   int errnum;
   int this_fail;
   void *ret;
 
   for (i = 0; i < THREAD_COUNT; i++) {
-    errnum = pthread_create(&atid[i], NULL, test1_thread, NULL);
+    errnum = pthread_create(&atid[i], NULL, test1_thread, &gate);
     if (errnum != 0) {
       fprintf(stderr, "pthread_create %d: %s\n", i, strerror(errnum));
       exit(EXIT_FAILURE);
@@ -96,6 +121,19 @@ static void test1(void) {
       exit(EXIT_FAILURE);
     }
     this_fail += (int)(uintptr_t)ret;
+  }
+  return this_fail;
+}
+
+static void test1(const char *program) __attribute__((unused));
+
+static void test1(const char *program) {
+  int this_fail = 0;
+
+  for (int round = 0; round < ROUND_COUNT; ++round) {
+    state = backtrace_create_state(program, BACKTRACE_SUPPORTS_THREADS,
+                                   error_callback_create, NULL);
+    this_fail += run_threads();
   }
 
   printf("%s: threaded backtrace_full noinline\n",
@@ -125,8 +163,9 @@ static void test_failed_thread(void) {
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: backtrace_full() called by many threads at once
-  //   with one state that was created with the flag THREADED; and with a
-  //   state that one thread could not initialize, but another one could.
+  //   with one new state that was created with the flag THREADED, in several
+  //   rounds; and with a state that one thread could not initialize, but
+  //   another one could.
   // Success criteria: each thread gets the right file, line and
   //   function in every frame.
   // Why it matters: the first calls all read the debug information; a
@@ -137,7 +176,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 
 #if BACKTRACE_SUPPORTED
 #  if BACKTRACE_SUPPORTS_THREADS
-  test1();
+  test1(argv[0]);
   test_failed_thread();
 #  endif
 #endif

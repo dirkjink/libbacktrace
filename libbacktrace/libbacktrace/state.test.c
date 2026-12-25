@@ -25,8 +25,8 @@ static void test_flags(void) {
   check_error("unknown flag", &result, "unsupported flag");
 }
 
-// The first lookup reports ERROR; later ones do nothing, because the state
-// remembers that it could not read the file.
+// The first lookup reports ERROR; later ones report only that there was one,
+// because the state remembers that it could not read the file.
 static void check_unreadable(const char *test, const char *path,
                              const char *error) {
   for (int flags = 0; flags <= FLAGS_MAX; ++flags) {
@@ -42,9 +42,10 @@ static void check_unreadable(const char *test, const char *path,
     (void)backtrace_pcinfo(file_state, 1, lookup_on_frame, lookup_on_error,
                            &result);
     check_error(test, &result, error);
+    memset(&result, 0, sizeof result);
     (void)backtrace_syminfo(file_state, 1, lookup_on_symbol, lookup_on_error,
                             &result);
-    check_that("no symbol in it either", result.calls == 0);
+    check_error("second lookup", &result, "failed to read executable");
   }
 }
 

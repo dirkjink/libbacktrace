@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# arm64, signed.
+# The library does not report the last symbol, here main: nothing says where it
+# ends.
+
+syminfo 0x100000000
+  symbol _mh_execute_header 0x100000000 0x0
+pcinfo 0x100000000
+  frame -:0 _mh_execute_header
+syminfo 0x100000004
+  symbol _mh_execute_header 0x100000000 0x0
+pcinfo 0x100000004
+  frame -:0 _mh_execute_header
+syminfo 0x100003f68
+  symbol - 0x0 0x0
+pcinfo 0x100003f68
+  frame -:0 -

@@ -1,0 +1,65 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# MinGW of Debian. Lines of the C runtime, with inlined functions.
+# The compilation directory is relative ("./build/..."): the library leaves it out,
+# llvm-symbolizer puts it before the name.
+
+syminfo 0x140001010
+  symbol pre_c_init 0x140001010 0x0
+pcinfo 0x140001010
+  frame ./mingw-w64-crt/crt/crtexe.c:137 pre_c_init
+syminfo 0x140001014
+  symbol pre_c_init 0x140001010 0x0
+pcinfo 0x140001014
+  frame ./mingw-w64-crt/crt/crtexe.c:358 check_managed_app
+  frame ./mingw-w64-crt/crt/crtexe.c:138 pre_c_init
+syminfo 0x1400014d0
+  symbol WinMainCRTStartup 0x1400014d0 0x0
+pcinfo 0x1400014d0
+  frame ./mingw-w64-crt/crt/crtexe.c:180 WinMainCRTStartup
+syminfo 0x1400014d4
+  symbol WinMainCRTStartup 0x1400014d0 0x0
+pcinfo 0x1400014d4
+  frame ./mingw-w64-crt/crt/crtexe.c:185 WinMainCRTStartup
+syminfo 0x1400015a1
+  symbol main 0x1400015a1 0x0
+pcinfo 0x1400015a1
+  frame -:0 main
+syminfo 0x1400015a5
+  symbol main 0x1400015a1 0x0
+pcinfo 0x1400015a5
+  frame -:0 main
+syminfo 0x140001890
+  symbol fpreset 0x140001890 0x0
+pcinfo 0x140001890
+  frame ./mingw-w64-crt/crt/CRT_fp10.c:19 _fpreset
+syminfo 0x140001894
+  symbol fpreset 0x140001890 0x0
+pcinfo 0x140001894
+  frame -:0 fpreset
+syminfo 0x140001b30
+  symbol _pei386_runtime_relocator 0x140001b30 0x0
+pcinfo 0x140001b30
+  frame ./mingw-w64-crt/crt/pseudo-reloc.c:466 _pei386_runtime_relocator
+syminfo 0x140001b34
+  symbol _pei386_runtime_relocator 0x140001b30 0x0
+pcinfo 0x140001b34
+  frame ./mingw-w64-crt/crt/pseudo-reloc.c:466 _pei386_runtime_relocator
+syminfo 0x140002670
+  symbol __mingw_enum_import_library_names 0x1400025b0 0x0
+pcinfo 0x140002670
+  frame -:0 __mingw_enum_import_library_names
+syminfo 0x140002674
+  symbol __mingw_enum_import_library_names 0x1400025b0 0x0
+pcinfo 0x140002674
+  frame -:0 __mingw_enum_import_library_names
+syminfo 0x1400037b0
+  symbol __pformat_xint.isra.0 0x1400037b0 0x0
+pcinfo 0x1400037b0
+  frame ./mingw-w64-crt/stdio/mingw_pformat.c:885 __pformat_xint
+syminfo 0x1400037b4
+  symbol __pformat_xint.isra.0 0x1400037b0 0x0
+pcinfo 0x1400037b4
+  frame ./mingw-w64-crt/stdio/mingw_pformat.c:885 __pformat_xint

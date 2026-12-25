@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# A debug file of objcopy --only-keep-debug: symbols, but the code is missing.
+
+syminfo 0x67a
+  symbol main 0x67a 0x1c
+pcinfo 0x67a
+  frame -:0 main
+syminfo 0x67e
+  symbol main 0x67a 0x1c
+pcinfo 0x67e
+  frame -:0 main
+syminfo 0x201000
+  symbol - 0x0 0x0
+pcinfo 0x201000
+  frame -:0 -

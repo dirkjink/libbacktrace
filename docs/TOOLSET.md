@@ -97,6 +97,23 @@ is an error. The library itself needs none of them.
 The development files of zlib, zstd and liblzma are optional too: the tests of
 the decompressors compare with these libraries where they are found.
 
+The tests `libbacktrace.object_testfiles.test.*` look addresses up in files that
+other tools built: the programs, libraries and debug files of
+[object-testfiles](https://github.com/gimli-rs/object-testfiles). That repository
+has no license, so its files are not part of this one. The tests are left out
+unless a clone is named, by the environment variable or the CMake option
+`LIBBACKTRACE_OBJECT_TESTFILES_DIR`:
+
+```sh
+git clone https://github.com/gimli-rs/object-testfiles.git <dir>
+git -C <dir> checkout 45bbe3a8a29928fb220942dcf4b56e48622bac6a
+LIBBACKTRACE_OBJECT_TESTFILES_DIR=<dir> cmake --workflow --preset ci
+```
+
+The expected output is in `libbacktrace/tests/data/object-testfiles/`, one file
+for each input. The tests need a 64-bit little-endian target other than macOS
+and Windows. CI runs them with the commit above.
+
 ## Documentation tools {#documentation-tools}
 
 [TOOL-7](https://dirkjink.github.io/cmake-canonical/spec/toolset/#tool-7). The Python

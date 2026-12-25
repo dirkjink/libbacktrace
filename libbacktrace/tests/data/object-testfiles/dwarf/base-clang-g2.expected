@@ -1,0 +1,90 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Clang 18, -O3 -g2: inlined functions.
+
+syminfo 0x112f
+  symbol - 0x0 0x0
+pcinfo 0x112f
+  frame -:0 -
+syminfo 0x1130
+  symbol _ZN3Foo3barEPKc 0x1130 0x6b
+pcinfo 0x1130
+  frame /object/testfiles/dwarf/base.cpp:14 _ZN3Foo3barEPKc
+syminfo 0x1134
+  symbol _ZN3Foo3barEPKc 0x1130 0x6b
+pcinfo 0x1134
+  frame /object/testfiles/dwarf/base.cpp:14 _ZN3Foo3barEPKc
+syminfo 0x1150
+  symbol _ZN3Foo3barEPKc 0x1130 0x6b
+pcinfo 0x1150
+  frame /object/testfiles/dwarf/base.cpp:15 _ZN3Foo3barEPKc
+syminfo 0x118e
+  symbol _ZN3Foo3barEPKc 0x1130 0x6b
+pcinfo 0x118e
+  frame /object/testfiles/dwarf/base.cpp:14 _ZN3Foo3barEPKc
+syminfo 0x119a
+  symbol _ZN3Foo3barEPKc 0x1130 0x6b
+pcinfo 0x119a
+  frame /object/testfiles/dwarf/base.cpp:16 _ZN3Foo3barEPKc
+syminfo 0x11a0
+  symbol _ZN3Foo3fooEi 0x11a0 0xdb
+pcinfo 0x11a0
+  frame /object/testfiles/dwarf/base.cpp:19 _ZN3Foo3fooEi
+syminfo 0x11a4
+  symbol _ZN3Foo3fooEi 0x11a0 0xdb
+pcinfo 0x11a4
+  frame /object/testfiles/dwarf/base.cpp:19 _ZN3Foo3fooEi
+syminfo 0x11ac
+  symbol _ZN3Foo3fooEi 0x11a0 0xdb
+pcinfo 0x11ac
+  frame /object/testfiles/dwarf/base.cpp:20 _ZN3Foo3fooEi
+syminfo 0x11ae
+  symbol _ZN3Foo3fooEi 0x11a0 0xdb
+pcinfo 0x11ae
+  frame /object/testfiles/dwarf/base.cpp:20 _ZN3Foo3fooEi
+syminfo 0x11b0
+  symbol _ZN3Foo3fooEi 0x11a0 0xdb
+pcinfo 0x11b0
+  frame /object/testfiles/dwarf/base.cpp:0 _ZN3Foo3fooEi
+syminfo 0x11d0
+  symbol _ZN3Foo3fooEi 0x11a0 0xdb
+pcinfo 0x11d0
+  frame /object/testfiles/dwarf/base.cpp:15 _ZN3Foo3barEPKc
+  frame /object/testfiles/dwarf/base.cpp:21 _ZN3Foo3fooEi
+syminfo 0x120e
+  symbol _ZN3Foo3fooEi 0x11a0 0xdb
+pcinfo 0x120e
+  frame /object/testfiles/dwarf/base.cpp:14 _ZN3Foo3barEPKc
+  frame /object/testfiles/dwarf/base.cpp:21 _ZN3Foo3fooEi
+syminfo 0x121c
+  symbol _ZN3Foo3fooEi 0x11a0 0xdb
+pcinfo 0x121c
+  frame /object/testfiles/dwarf/base.cpp:0 _ZN3Foo3fooEi
+syminfo 0x1230
+  symbol _ZN3Foo3fooEi 0x11a0 0xdb
+pcinfo 0x1230
+  frame /object/testfiles/dwarf/base.cpp:15 _ZN3Foo3barEPKc
+  frame /object/testfiles/dwarf/base.cpp:23 _ZN3Foo3fooEi
+syminfo 0x126e
+  symbol _ZN3Foo3fooEi 0x11a0 0xdb
+pcinfo 0x126e
+  frame /object/testfiles/dwarf/base.cpp:14 _ZN3Foo3barEPKc
+  frame /object/testfiles/dwarf/base.cpp:23 _ZN3Foo3fooEi
+syminfo 0x127a
+  symbol _ZN3Foo3fooEi 0x11a0 0xdb
+pcinfo 0x127a
+  frame /object/testfiles/dwarf/base.cpp:24 _ZN3Foo3fooEi
+syminfo 0x1280
+  symbol main 0x1280 0xc
+pcinfo 0x1280
+  frame /object/testfiles/dwarf/base.cpp:26 main
+syminfo 0x1284
+  symbol main 0x1280 0xc
+pcinfo 0x1284
+  frame /object/testfiles/dwarf/base.cpp:28 main
+syminfo 0x4010
+  symbol completed.0 0x4010 0x1
+pcinfo 0x4010
+  frame -:0 completed.0

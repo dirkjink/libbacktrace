@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# MIPS, 32 bits, little-endian, without the C library.
+
+syminfo 0x400030
+  symbol main 0x400030 0x30
+pcinfo 0x400030
+  frame -:0 main
+syminfo 0x400034
+  symbol main 0x400030 0x30
+pcinfo 0x400034
+  frame -:0 main

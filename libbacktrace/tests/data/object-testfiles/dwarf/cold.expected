@@ -1,0 +1,88 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# GCC 13, -fprofile-use: a function with a cold part elsewhere, so its addresses
+# are a list of ranges. The symbol of that part ends with ".cold"; the frames have
+# the name from the DWARF, llvm-symbolizer prints that of the symbol.
+
+syminfo 0x105f
+  symbol - 0x0 0x0
+pcinfo 0x105f
+  frame -:0 -
+syminfo 0x1060
+  symbol _ZN3Foo3fooEi.cold 0x1060 0x22
+pcinfo 0x1060
+  frame /object/testfiles/dwarf/cold.cpp:29 _ZN3Foo3fooEi
+syminfo 0x1064
+  symbol _ZN3Foo3fooEi.cold 0x1060 0x22
+pcinfo 0x1064
+  frame /object/testfiles/dwarf/cold.cpp:29 _ZN3Foo3fooEi
+syminfo 0x1067
+  symbol _ZN3Foo3fooEi.cold 0x1060 0x22
+pcinfo 0x1067
+  frame /object/testfiles/dwarf/cold.cpp:29 _ZN3Foo3fooEi
+syminfo 0x106e
+  symbol _ZN3Foo3fooEi.cold 0x1060 0x22
+pcinfo 0x106e
+  frame /object/testfiles/dwarf/cold.cpp:20 _ZN3Foo3barEPKc
+  frame /object/testfiles/dwarf/cold.cpp:29 _ZN3Foo3fooEi
+syminfo 0x1075
+  symbol _ZN3Foo3fooEi.cold 0x1060 0x22
+pcinfo 0x1075
+  frame /object/testfiles/dwarf/cold.cpp:21 _ZN3Foo3barEPKc
+  frame /object/testfiles/dwarf/cold.cpp:29 _ZN3Foo3fooEi
+syminfo 0x1078
+  symbol _ZN3Foo3fooEi.cold 0x1060 0x22
+pcinfo 0x1078
+  frame /object/testfiles/dwarf/cold.cpp:20 _ZN3Foo3barEPKc
+  frame /object/testfiles/dwarf/cold.cpp:29 _ZN3Foo3fooEi
+syminfo 0x107c
+  symbol _ZN3Foo3fooEi.cold 0x1060 0x22
+pcinfo 0x107c
+  frame /object/testfiles/dwarf/cold.cpp:20 _ZN3Foo3barEPKc
+  frame /object/testfiles/dwarf/cold.cpp:29 _ZN3Foo3fooEi
+syminfo 0x1081
+  symbol _ZN3Foo3fooEi.cold 0x1060 0x22
+pcinfo 0x1081
+  frame /object/testfiles/dwarf/cold.cpp:30 _ZN3Foo3fooEi
+syminfo 0x1082
+  symbol _ZN3Foo3barEPKc 0x1082 0x1f
+pcinfo 0x1082
+  frame /object/testfiles/dwarf/cold.cpp:18 _ZN3Foo3barEPKc
+syminfo 0x1086
+  symbol _ZN3Foo3barEPKc 0x1082 0x1f
+pcinfo 0x1086
+  frame /object/testfiles/dwarf/cold.cpp:20 _ZN3Foo3barEPKc
+syminfo 0x1094
+  symbol _ZN3Foo3barEPKc 0x1082 0x1f
+pcinfo 0x1094
+  frame /object/testfiles/dwarf/cold.cpp:21 _ZN3Foo3barEPKc
+syminfo 0x1097
+  symbol _ZN3Foo3barEPKc 0x1082 0x1f
+pcinfo 0x1097
+  frame /object/testfiles/dwarf/cold.cpp:20 _ZN3Foo3barEPKc
+syminfo 0x109b
+  symbol _ZN3Foo3barEPKc 0x1082 0x1f
+pcinfo 0x109b
+  frame /object/testfiles/dwarf/cold.cpp:20 _ZN3Foo3barEPKc
+syminfo 0x10a0
+  symbol _ZN3Foo3barEPKc 0x1082 0x1f
+pcinfo 0x10a0
+  frame /object/testfiles/dwarf/cold.cpp:22 _ZN3Foo3barEPKc
+syminfo 0x10b0
+  symbol main 0x10b0 0x77
+pcinfo 0x10b0
+  frame /object/testfiles/dwarf/cold.cpp:32 main
+syminfo 0x10b4
+  symbol main 0x10b0 0x77
+pcinfo 0x10b4
+  frame /object/testfiles/dwarf/cold.cpp:32 main
+syminfo 0x1130
+  symbol _ZN3Foo3fooEi 0x1130 0x41
+pcinfo 0x1130
+  frame /object/testfiles/dwarf/cold.cpp:25 _ZN3Foo3fooEi
+syminfo 0x1134
+  symbol _ZN3Foo3fooEi 0x1130 0x41
+pcinfo 0x1134
+  frame /object/testfiles/dwarf/cold.cpp:26 _ZN3Foo3fooEi

@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# The library expects XCOFF in the byte order of the host. AIX has big-endian, so a
+# little-endian host refuses the file.
+
+syminfo 0x2000067c
+  error executable file is not XCOFF (0)
+pcinfo 0x2000067c
+  error failed to read executable information (-1)

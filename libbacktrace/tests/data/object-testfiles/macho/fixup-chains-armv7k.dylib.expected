@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# A library with one local function for armv7k (32 bits).
+
+syminfo 0x7fb6
+  symbol local_func 0x7fb6 0x0
+pcinfo 0x7fb6
+  frame -:0 local_func
+syminfo 0x7fba
+  symbol local_func 0x7fb6 0x0
+pcinfo 0x7fba
+  frame -:0 local_func
+syminfo 0x8000
+  symbol h 0x8000 0x0
+pcinfo 0x8000
+  frame -:0 h
+syminfo 0x8004
+  symbol h 0x8000 0x0
+pcinfo 0x8004
+  frame -:0 h

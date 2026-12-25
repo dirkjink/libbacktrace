@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# More sections than the ELF header can count (.symtab_shndx). It is read without
+# an error; the address is behind all symbols, which all lie at 0.
+
+syminfo 0x1000
+  symbol - 0x0 0x0
+pcinfo 0x1000
+  frame -:0 -

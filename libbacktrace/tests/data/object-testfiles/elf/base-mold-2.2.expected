@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Linked with mold.
+
+syminfo 0x15b0
+  symbol - 0x0 0x0
+pcinfo 0x15b0
+  frame -:0 -
+syminfo 0x16e9
+  symbol main 0x16e9 0x1c
+pcinfo 0x16e9
+  frame -:0 main
+syminfo 0x16ed
+  symbol main 0x16e9 0x1c
+pcinfo 0x16ed
+  frame -:0 main

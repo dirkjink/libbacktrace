@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# A relocatable file: the reader takes programs and libraries only.
+
+syminfo 0x0
+  error executable file is not COFF (0)
+pcinfo 0x0
+  error failed to read executable information (-1)

@@ -23,6 +23,8 @@ if(PROJECT_IS_TOP_LEVEL)
 endif()
 option(LIBBACKTRACE_BUILD_TESTS "Build libbacktrace unit and functional tests" ${PROJECT_IS_TOP_LEVEL})
 option(LIBBACKTRACE_REQUIRE_ALL_TESTS "Fail if a tool is missing that unit tests need, instead of leaving them out" OFF)
+set(LIBBACKTRACE_OBJECT_TESTFILES_DIR "$ENV{LIBBACKTRACE_OBJECT_TESTFILES_DIR}" CACHE PATH
+  "Clone of https://github.com/gimli-rs/object-testfiles, for the tests that read its files")
 option(LIBBACKTRACE_BUILD_API_DOCS "Add the target libbacktrace_api_docs (requires Doxygen)" OFF)
 option(LIBBACKTRACE_FUZZING "Build the fuzz targets as libFuzzer executables (Clang)" OFF)
 if(LIBBACKTRACE_FUZZING AND NOT CMAKE_C_COMPILER_ID MATCHES "Clang")

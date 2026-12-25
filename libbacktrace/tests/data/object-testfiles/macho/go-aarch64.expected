@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# A Go program for arm64: names with periods and slashes. The Go linker compresses
+# the DWARF in sections __zdebug_*, which the library does not read.
+
+syminfo 0x100001000
+  symbol runtime.text 0x100001000 0x0
+pcinfo 0x100001000
+  frame -:0 runtime.text
+syminfo 0x100001004
+  symbol runtime.text 0x100001000 0x0
+pcinfo 0x100001004
+  frame -:0 runtime.text
+syminfo 0x10008cba0
+  symbol main.main 0x10008cba0 0x0
+pcinfo 0x10008cba0
+  frame -:0 main.main
+syminfo 0x10008cba4
+  symbol main.main 0x10008cba0 0x0
+pcinfo 0x10008cba4
+  frame -:0 main.main

@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# MIPS, 64 bits, little-endian.
+
+syminfo 0x120000ae0
+  symbol main 0x120000ae0 0x58
+pcinfo 0x120000ae0
+  frame -:0 main
+syminfo 0x120000ae4
+  symbol main 0x120000ae0 0x58
+pcinfo 0x120000ae4
+  frame -:0 main
+syminfo 0x120000bf0
+  symbol - 0x0 0x0
+pcinfo 0x120000bf0
+  frame -:0 -

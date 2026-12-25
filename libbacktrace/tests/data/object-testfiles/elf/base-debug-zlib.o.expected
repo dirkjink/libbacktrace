@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# As base-debug.o, compressed with zlib.
+# The library does not apply relocations. The unit seems to start at address 0,
+# as removed code does, so there is no line.
+
+syminfo 0x0
+  symbol main 0x0 0x23
+pcinfo 0x0
+  frame -:0 main
+syminfo 0x4
+  symbol main 0x0 0x23
+pcinfo 0x4
+  frame -:0 main
+syminfo 0x8
+  symbol main 0x0 0x23
+pcinfo 0x8
+  frame -:0 main
+syminfo 0x1c
+  symbol main 0x0 0x23
+pcinfo 0x1c
+  frame -:0 main
+syminfo 0x21
+  symbol main 0x0 0x23
+pcinfo 0x21
+  frame -:0 main
+syminfo 0x23
+  symbol - 0x0 0x0
+pcinfo 0x23
+  frame -:0 -

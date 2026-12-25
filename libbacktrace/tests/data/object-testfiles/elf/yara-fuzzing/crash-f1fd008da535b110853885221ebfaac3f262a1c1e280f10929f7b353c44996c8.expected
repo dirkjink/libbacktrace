@@ -6,6 +6,5 @@
 
 syminfo 0x1000
   error file too short (0)
-  error no symbol table in ELF executable (-1)
 pcinfo 0x1000
-  error no debug info in ELF executable (make sure to compile with -g) (-1)
+  error failed to read executable information (-1)

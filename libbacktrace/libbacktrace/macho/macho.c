@@ -5,7 +5,10 @@
 
 // Get debug data from a Mach-O file for backtraces.
 
+#include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
+#include <libbacktrace/private/platform_config.h>
 
 #include <dirent.h>
 #include <stdlib.h>
@@ -15,10 +18,6 @@
 #ifdef HAVE_MACH_O_DYLD_H
 #  include <mach-o/dyld.h>
 #endif
-
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/private/platform_config.h>
 
 // Mach-O file header for a 32-bit executable.
 

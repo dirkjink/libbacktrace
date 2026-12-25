@@ -4,7 +4,9 @@
 
 // Get debug data from an XCOFF file for backtraces. Adapted from elf.c.
 
+#include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
 
 #include <errno.h>
 #include <stdlib.h>
@@ -15,9 +17,6 @@
 #ifdef HAVE_LOADQUERY
 #  include <sys/ldr.h>
 #endif
-
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/internal.h>
 
 // The configure script must tell us whether we are 32-bit or 64-bit
 // XCOFF.  We could make this code test and support either possibility,

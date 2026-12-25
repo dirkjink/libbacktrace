@@ -5,7 +5,9 @@
 
 // Get file and line number information in a backtrace.
 
+#include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
 #include <libbacktrace/private/platform_config.h>
 
 #include <errno.h>
@@ -39,9 +41,6 @@
 
 #  include <windows.h>
 #endif
-
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/internal.h>
 
 #ifndef HAVE_GETEXECNAME
 #  define getexecname() NULL

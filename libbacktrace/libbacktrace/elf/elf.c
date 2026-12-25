@@ -5,7 +5,10 @@
 
 // Get debug data from an ELF file for backtraces.
 
+#include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/internal.h>
+#include <libbacktrace/private/platform_config.h>
 
 #include <errno.h>
 #include <stddef.h>
@@ -23,10 +26,6 @@
 #    include <sys/link.h>
 #  endif
 #endif
-
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/private/platform_config.h>
 
 #ifndef S_ISLNK
 #  ifndef S_IFLNK

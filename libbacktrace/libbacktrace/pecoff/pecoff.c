@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
+#include <wchar.h>
 
 #ifdef HAVE_WINDOWS_H
 #  ifndef WIN32_LEAN_AND_MEAN
@@ -58,9 +59,8 @@ struct dll_notification_data {
 #  define LDR_DLL_NOTIFICATION_REASON_LOADED 1
 
 typedef LONG NTSTATUS;
-typedef VOID(CALLBACK *LDR_DLL_NOTIFICATION)(ULONG,
-                                             struct dll_notification_data *,
-                                             PVOID);
+typedef VOID(CALLBACK *LDR_DLL_NOTIFICATION)(
+    ULONG, const struct dll_notification_data *, PVOID);
 typedef NTSTATUS(NTAPI *LDR_REGISTER_FUNCTION)(ULONG, LDR_DLL_NOTIFICATION,
                                                PVOID, PVOID *);
 typedef NTSTATUS(NTAPI *LDR_UNREGISTER_FUNCTION)(PVOID);
@@ -200,10 +200,19 @@ struct coff_syminfo_data {
 // A dummy callback function used when we can't find a symbol
 // table.
 
-static void coff_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
-                        uintptr_t addr ATTRIBUTE_UNUSED,
-                        backtrace_syminfo_callback callback ATTRIBUTE_UNUSED,
+static void coff_syminfo(struct backtrace_state *state, uintptr_t addr,
+                         backtrace_syminfo_callback callback,
+                         backtrace_error_callback error_callback, void *data);
+static int coff_update(struct backtrace_state *state);
+
+static void coff_nosyms(struct backtrace_state *state, uintptr_t addr,
+                        backtrace_syminfo_callback callback,
                         backtrace_error_callback error_callback, void *data) {
+  // A DLL that was loaded later may be the first module with symbols.
+  if (coff_update(state)) {
+    coff_syminfo(state, addr, callback, error_callback, data);
+    return;
+  }
   error_callback(data, "no symbol table in PE/COFF executable", -1);
 }
 
@@ -540,6 +549,8 @@ static void coff_syminfo(
   struct coff_symbol *sym = NULL;
   void *mdata;
   struct backtrace_moredata md;
+
+  (void)coff_update(state);
 
   if (!state->threaded) {
     for (sdata = (struct coff_syminfo_data *)state->syminfo_data; sdata != NULL;
@@ -931,24 +942,248 @@ fail:
   return 0;
 }
 
-#ifdef HAVE_WINDOWS_H
-// Error callback for dll_notification.  We are called when the program
-// loads a DLL, not from a libbacktrace function, so there is no caller to
-// report an error to.
+#ifdef HAVE_TLHELP32_H
 
-static void dll_notification_error(void *data ATTRIBUTE_UNUSED,
-                                   const char *msg ATTRIBUTE_UNUSED,
-                                   int errnum ATTRIBUTE_UNUSED) {}
+// A module that was read, or whose file could not be read.
 
-static VOID CALLBACK
-dll_notification(ULONG reason, struct dll_notification_data *notification_data,
-                 PVOID context) {
-  int descriptor;
-  struct backtrace_state *state = (struct backtrace_state *)context;
+struct coff_known_module {
+  struct coff_known_module *next;
+  HMODULE handle;
+  // Long paths are cut off.
+  wchar_t path[MAX_PATH];
+};
+
+// The number of DLLs that can be loaded between two lookups before all
+// modules have to be listed.
+
+#  define COFF_LOADED_MAX 256u
+
+// What a threaded state needs to follow the DLLs that the program loads.
+// Each state has its own.
+
+struct coff_follower {
+  // The followers of this copy of libbacktrace that are registered.
+  struct coff_follower *next;
+  LDR_UNREGISTER_FUNCTION unregister_func;
+  PVOID cookie;
+  // The last DLLs that were loaded: number N is in loaded[N % COFF_LOADED_MAX].
+  // The first NUMBER_READ of all NUMBER_LOADED ones were read.
+  HMODULE loaded[COFF_LOADED_MAX];
+  unsigned int number_loaded;
+  unsigned int number_read;
+  // The list only grows.
+  struct coff_known_module *known;
+};
+
+static struct coff_follower *coff_followers;
+
+// Set PATH, of MAX_PATH characters, to the path of the module HANDLE.  Return 0
+// if it is not loaded any more.
+
+static int coff_module_path(HMODULE handle, wchar_t *path) {
+  if (GetModuleFileNameW(handle, path, MAX_PATH) == 0) {
+    return 0;
+  }
+  path[MAX_PATH - 1] = L'\0';
+  return 1;
+}
+
+// Return whether the module HANDLE with PATH was read.  Another DLL may have
+// been loaded at the address of one that is gone.
+
+static int coff_is_known(struct coff_follower *follower, HMODULE handle,
+                         const wchar_t *path) {
+  struct coff_known_module *known;
+
+  for (known = backtrace_atomic_load_pointer(&follower->known); known != NULL;
+       known = known->next) {
+    if (known->handle == handle && wcscmp(known->path, path) == 0) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void coff_remember(struct backtrace_state *state,
+                          struct coff_follower *follower, HMODULE handle,
+                          const wchar_t *path,
+                          backtrace_error_callback error_callback, void *data) {
+  struct coff_known_module *known;
+
+  known = ((struct coff_known_module *)backtrace_alloc(state, sizeof *known,
+                                                       error_callback, data));
+  if (known == NULL) {
+    return;
+  }
+  known->handle = handle;
+  memcpy(known->path, path, sizeof known->path);
+  do {
+    known->next = backtrace_atomic_load_pointer(&follower->known);
+  } while (!__sync_bool_compare_and_swap(&follower->known, known->next, known));
+}
+
+// Read the module HANDLE unless FOLLOWER knows it.  FOLLOWER is NULL if the
+// state does not follow what is loaded.  IS_READ says that the caller has read
+// it.  Set *FOUND_SYM if there are symbols, and *FILELINE_FN if there is debug
+// info.
+
+static void coff_add_module(struct backtrace_state *state,
+                            struct coff_follower *follower, HMODULE handle,
+                            int is_read,
+                            backtrace_error_callback error_callback, void *data,
+                            fileline *fileline_fn, int *found_sym) {
+  wchar_t path[MAX_PATH];
+  wchar_t path_now[MAX_PATH];
+
+  if (follower != NULL && (!coff_module_path(handle, path) ||
+                           coff_is_known(follower, handle, path))) {
+    return;
+  }
+
+  if (!is_read) {
+    int descriptor;
+
+    descriptor =
+        backtrace_open_module(state, handle, error_callback, data, NULL);
+    if (descriptor >= 0) {
+      fileline module_fileline_fn;
+      int module_found_sym;
+      int found_dwarf;
+
+      coff_add(state, descriptor, error_callback, data, &module_fileline_fn,
+               &module_found_sym, &found_dwarf, (uintptr_t)handle);
+      if (module_found_sym) {
+        *found_sym = 1;
+      }
+      if (found_dwarf) {
+        *fileline_fn = module_fileline_fn;
+      }
+    }
+  }
+
+  // Not before it is read: another thread would go on without it.  Two
+  // threads can read a module twice, which costs memory only.  And not if it
+  // was unloaded in between: maybe another file was read, or none.
+  if (follower != NULL && coff_module_path(handle, path_now) &&
+      wcscmp(path, path_now) == 0) {
+    coff_remember(state, follower, handle, path, error_callback, data);
+  }
+}
+
+// Read all loaded modules like coff_add_module.  The caller has read
+// MAIN_HANDLE.
+
+static void coff_add_modules(struct backtrace_state *state,
+                             struct coff_follower *follower,
+                             uintptr_t main_handle,
+                             backtrace_error_callback error_callback,
+                             void *data, fileline *fileline_fn,
+                             int *found_sym) {
+  HANDLE snapshot;
+  MODULEENTRY32 entry;
+  BOOL ok;
+
+  do {
+    snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 0);
+  } while (snapshot == INVALID_HANDLE_VALUE &&
+           GetLastError() == ERROR_BAD_LENGTH);
+  if (snapshot == INVALID_HANDLE_VALUE) {
+    return;
+  }
+
+  entry.dwSize = sizeof(MODULEENTRY32);
+  for (ok = Module32First(snapshot, &entry); ok;
+       ok = Module32Next(snapshot, &entry)) {
+    if (entry.hModule != NULL) {
+      // The file of the caller can have another spelling of the path.
+      coff_add_module(state, follower, entry.hModule,
+                      (uintptr_t)entry.hModule == main_handle, error_callback,
+                      data, fileline_fn, found_sym);
+    }
+  }
+
+  CloseHandle(snapshot);
+}
+
+// Error callback for coff_update.  A lookup does not fail because of a DLL
+// that has nothing to do with it.
+
+static void coff_update_error(void *data ATTRIBUTE_UNUSED,
+                              const char *msg ATTRIBUTE_UNUSED,
+                              int errnum ATTRIBUTE_UNUSED) {}
+
+// Read the DLLs that were loaded since the last lookup.  Return whether there
+// were symbols in them.
+
+static int coff_update(struct backtrace_state *state) {
+  struct coff_follower *follower;
+  unsigned int first;
+  unsigned int end;
+  unsigned int read;
+  unsigned int i;
   fileline fileline_fn;
-  int found_sym;
-  int found_dwarf;
-  HMODULE module_handle;
+  int found_sym = 0;
+
+  // Only a threaded state has a follower.
+  if (!state->threaded) {
+    return 0;
+  }
+  follower = backtrace_atomic_load_pointer(&state->follower);
+  if (follower == NULL) {
+    return 0;
+  }
+  first = __sync_fetch_and_add(&follower->number_read, 0);
+  end = __sync_fetch_and_add(&follower->number_loaded, 0);
+  if (first == end) {
+    return 0;
+  }
+
+  // The numbers may wrap around.
+  if (end - first <= COFF_LOADED_MAX) {
+    for (i = first; i != end; ++i) {
+      coff_add_module(
+          state, follower,
+          backtrace_atomic_load_pointer(&follower->loaded[i % COFF_LOADED_MAX]),
+          0, coff_update_error, NULL, &fileline_fn, &found_sym);
+    }
+  }
+  // Some handles were overwritten, maybe while they were read.
+  if (__sync_fetch_and_add(&follower->number_loaded, 0) - first >
+      COFF_LOADED_MAX) {
+    coff_add_modules(state, follower, 0, coff_update_error, NULL, &fileline_fn,
+                     &found_sym);
+  }
+  if (found_sym) {
+    backtrace_atomic_store_pointer(&state->syminfo_fn, coff_syminfo);
+  }
+
+  // Another thread may have read more.
+  do {
+    read = __sync_fetch_and_add(&follower->number_read, 0);
+  } while ((int)(end - read) > 0 &&
+           !__sync_bool_compare_and_swap(&follower->number_read, read, end));
+  return found_sym;
+}
+
+// The fileline function of a state with a follower.
+
+static int coff_follow_fileline(struct backtrace_state *state, uintptr_t pc,
+                                backtrace_full_callback callback,
+                                backtrace_error_callback error_callback,
+                                void *data) {
+  (void)coff_update(state);
+  // This looks for line numbers itself.
+  return coff_nodebug(state, pc, callback, error_callback, data);
+}
+
+// Windows calls this in the thread that loads a DLL, while it holds the lock
+// of the loader.  Calling any other module here, even to allocate memory,
+// can end in a deadlock, so only note the DLL.
+
+static VOID CALLBACK dll_notification(ULONG reason,
+                                      const struct dll_notification_data *dll,
+                                      PVOID context) {
+  struct coff_follower *follower = (struct coff_follower *)context;
 
   // What was read about a DLL stays when it is unloaded: another thread may be
   // reading it, and the program may still want names for old addresses.
@@ -956,53 +1191,23 @@ dll_notification(ULONG reason, struct dll_notification_data *notification_data,
     return;
   }
 
-  if (!GetModuleHandleExW((GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                           GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT),
-                          (wchar_t *)notification_data->dll_base,
-                          &module_handle)) {
-    return;
-  }
-
-  descriptor = backtrace_open_module(state, module_handle,
-                                     dll_notification_error, NULL, NULL);
-
-  if (descriptor < 0) {
-    return;
-  }
-
-  coff_add(state, descriptor, dll_notification_error, NULL, &fileline_fn,
-           &found_sym, &found_dwarf, (uintptr_t)module_handle);
-
-  // The DLL may be the first module with symbols.  coff_nodebug looks for new
-  // line numbers itself.
-  if (found_sym) {
-    backtrace_atomic_store_pointer(&state->syminfo_fn, coff_syminfo);
-  }
+  // The lock keeps other threads out, so nobody else changes the number.
+  backtrace_atomic_store_pointer(
+      &follower->loaded[follower->number_loaded % COFF_LOADED_MAX],
+      (HMODULE)dll->dll_base);
+  (void)__sync_fetch_and_add(&follower->number_loaded, 1);
 }
 
-// A registration of dll_notification.  Each state has its own.
+// Give STATE a follower and ask Windows to call dll_notification for it.
+// Without this, only the DLLs that are loaded later are missing, so this is
+// not an error, except that a lack of memory is reported.
 
-struct dll_registration {
-  struct dll_registration *next;
-  LDR_UNREGISTER_FUNCTION unregister_func;
-  PVOID cookie;
-};
-
-// The registrations made by this copy of libbacktrace.
-
-static struct dll_registration *dll_registrations;
-
-// Ask Windows to call dll_notification for STATE.  Without this, only the
-// DLLs that are loaded later are missing, so this is not an error, except that
-// a lack of memory is reported.
-
-static void register_dll_notification(struct backtrace_state *state,
-                                      backtrace_error_callback error_callback,
-                                      void *data) {
+static void coff_follow(struct backtrace_state *state,
+                        backtrace_error_callback error_callback, void *data) {
   HMODULE nt_dll_handle;
   LDR_REGISTER_FUNCTION register_func;
   LDR_UNREGISTER_FUNCTION unregister_func;
-  struct dll_registration *registration;
+  struct coff_follower *follower;
 
   nt_dll_handle = GetModuleHandleW(L"ntdll.dll");
   if (nt_dll_handle == NULL) {
@@ -1018,24 +1223,29 @@ static void register_dll_notification(struct backtrace_state *state,
     return;
   }
 
-  registration = ((struct dll_registration *)backtrace_alloc(
-      state, sizeof *registration, error_callback, data));
-  if (registration == NULL) {
+  follower = ((struct coff_follower *)backtrace_alloc(state, sizeof *follower,
+                                                      error_callback, data));
+  if (follower == NULL) {
     return;
   }
-  registration->unregister_func = unregister_func;
+  memset(follower, 0, sizeof *follower);
+  follower->unregister_func = unregister_func;
 
-  // Don't pass ERROR_CALLBACK and DATA: they are only valid during this call.
-  if (register_func(0, &dll_notification, state, &registration->cookie) != 0) {
-    backtrace_free(state, registration, sizeof *registration, error_callback,
-                   data);
+  // Another thread may initialize STATE at the same time.
+  if (!__sync_bool_compare_and_swap(&state->follower, NULL, follower)) {
+    backtrace_free(state, follower, sizeof *follower, error_callback, data);
+    return;
+  }
+
+  // If this fails, the follower gets no DLLs.
+  if (register_func(0, &dll_notification, follower, &follower->cookie) != 0) {
     return;
   }
 
   do {
-    registration->next = backtrace_atomic_load_pointer(&dll_registrations);
-  } while (!__sync_bool_compare_and_swap(&dll_registrations, registration->next,
-                                         registration));
+    follower->next = backtrace_atomic_load_pointer(&coff_followers);
+  } while (
+      !__sync_bool_compare_and_swap(&coff_followers, follower->next, follower));
 }
 
 // Runs when the module with this copy of libbacktrace is unloaded, which can
@@ -1044,13 +1254,13 @@ static void register_dll_notification(struct backtrace_state *state,
 // like the states themselves.
 
 __attribute__((destructor)) static void unregister_dll_notifications(void) {
-  struct dll_registration *registration;
+  struct coff_follower *follower;
   HMODULE nt_dll_handle;
   RTL_SHUTDOWN_FUNCTION is_shutdown;
 
   // No other thread runs code of this module any more.
-  registration = dll_registrations;
-  if (registration == NULL) {
+  follower = coff_followers;
+  if (follower == NULL) {
     return;
   }
 
@@ -1065,11 +1275,22 @@ __attribute__((destructor)) static void unregister_dll_notifications(void) {
     }
   }
 
-  for (; registration != NULL; registration = registration->next) {
-    registration->unregister_func(registration->cookie);
+  for (; follower != NULL; follower = follower->next) {
+    follower->unregister_func(follower->cookie);
   }
 }
 
+#else  // !defined(HAVE_TLHELP32_H)
+
+// Only the program itself is read.
+
+static int coff_update(struct backtrace_state *state ATTRIBUTE_UNUSED) {
+  return 0;
+}
+
+#endif  // !defined(HAVE_TLHELP32_H)
+
+#ifdef HAVE_WINDOWS_H
 // Return the handle of the loaded module whose file is FILENAME, which is a
 // DLL if libbacktrace is used for the symbols of a DLL.  Return the handle
 // of the executable if there is no such module.
@@ -1108,18 +1329,10 @@ int backtrace_initialize(struct backtrace_state *state,
   fileline coff_fileline_fn = coff_nodebug;
   // The module of the file DESCRIPTOR, or 0 without Windows.
   uintptr_t module_handle = 0;
-#ifdef HAVE_TLHELP32_H
-  fileline module_fileline_fn;
-  int module_found_sym;
-  HANDLE snapshot;
-#endif
 
 #ifdef HAVE_WINDOWS_H
-  int is_executable = 0;
-
   if (!state->file_only) {
     module_handle = (uintptr_t)coff_module_handle(filename);
-    is_executable = module_handle == (uintptr_t)GetModuleHandle(NULL);
   }
 #endif
 
@@ -1130,62 +1343,31 @@ int backtrace_initialize(struct backtrace_state *state,
     return 0;
   }
 
-#ifdef HAVE_WINDOWS_H
-  // A state for the symbols of a DLL does not follow what the program loads.
-  // Windows calls us in the thread that loads a DLL, so STATE must allow for
-  // threads.  Do this before the modules are listed: another thread can load a
-  // DLL at any time.  One that is loaded in between is read twice, which costs
-  // memory, but it is not missed.
-  if (is_executable && state->threaded) {
-    register_dll_notification(state, error_callback, data);
-  }
-#endif  // defined(HAVE_WINDOWS_H)
-
 #ifdef HAVE_TLHELP32_H
-  snapshot = INVALID_HANDLE_VALUE;
   if (!state->file_only) {
-    do {
-      snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 0);
-    } while (snapshot == INVALID_HANDLE_VALUE &&
-             GetLastError() == ERROR_BAD_LENGTH);
-  }
+    struct coff_follower *follower = NULL;
 
-  if (snapshot != INVALID_HANDLE_VALUE) {
-    MODULEENTRY32 entry;
-    BOOL ok;
-    entry.dwSize = sizeof(MODULEENTRY32);
-
-    for (ok = Module32First(snapshot, &entry); ok;
-         ok = Module32Next(snapshot, &entry)) {
-      const uintptr_t listed_handle = (uintptr_t)entry.hModule;
-
-      // The file above can have another spelling of the path of its module.
-      if (listed_handle == 0 || listed_handle == module_handle) {
-        continue;
-      }
-
-      descriptor = backtrace_open_module(state, entry.hModule, error_callback,
-                                         data, NULL);
-      if (descriptor < 0) {
-        continue;
-      }
-
-      coff_add(state, descriptor, error_callback, data, &module_fileline_fn,
-               &module_found_sym, &found_dwarf, listed_handle);
-      if (module_found_sym) {
-        found_sym = 1;
-      }
-      if (found_dwarf) {
-        coff_fileline_fn = module_fileline_fn;
-      }
+    // A state for the symbols of a DLL does not follow what the program loads.
+    // Another thread can load one at any time, so STATE must allow for
+    // threads.  Do this before the modules are listed: another thread can load
+    // a DLL at any time.
+    if (state->threaded && module_handle == (uintptr_t)GetModuleHandle(NULL)) {
+      coff_follow(state, error_callback, data);
+      follower = backtrace_atomic_load_pointer(&state->follower);
     }
-
-    CloseHandle(snapshot);
+    coff_add_modules(state, follower, module_handle, error_callback, data,
+                     &coff_fileline_fn, &found_sym);
   }
-#endif
+#endif  // defined(HAVE_TLHELP32_H)
 
   *fileline_fn = backtrace_publish(state, found_sym, coff_syminfo, coff_nosyms,
                                    coff_fileline_fn, coff_nodebug);
+#ifdef HAVE_TLHELP32_H
+  if (state->threaded &&
+      backtrace_atomic_load_pointer(&state->follower) != NULL) {
+    *fileline_fn = coff_follow_fileline;
+  }
+#endif
 
   return 1;
 }

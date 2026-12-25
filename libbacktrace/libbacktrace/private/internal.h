@@ -114,6 +114,8 @@ struct backtrace_state {
   syminfo syminfo_fn;
   // The data to pass to SYMINFO_FN.
   void *syminfo_data;
+  // For Windows: what is known of the DLLs that the program loads later.
+  void *follower;
   // Whether initializing the file/line information failed.
   int fileline_initialization_failed;
   // The lock for the freelist.

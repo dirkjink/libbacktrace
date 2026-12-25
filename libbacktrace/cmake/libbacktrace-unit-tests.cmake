@@ -542,6 +542,19 @@ if(WIN32 AND libbacktrace_platform STREQUAL "pecoff")
     LINK_OPTIONS LINKER:--strip-debug)
   add_dependencies(libbacktrace.pecoff.pecoff_dll.test libbacktrace_loaded_module)
 
+  foreach(source IN ITEMS pecoff_follow pecoff_loader_lock)
+    # The first test counts the allocations.
+    if(source STREQUAL "pecoff_follow")
+      set(library libbacktrace_instrumented_alloc)
+    else()
+      set(library libbacktrace)
+    endif()
+    libbacktrace_add_unit_test(libbacktrace/pecoff/${source}.test.c LIBRARY ${library}
+      SOURCES ${libbacktrace_object_file_sources}
+      DEFINITIONS LIBBACKTRACE_TEST_DLL="$<TARGET_FILE:libbacktrace_loaded_module>")
+    add_dependencies(libbacktrace.pecoff.${source}.test libbacktrace_loaded_module)
+  endforeach()
+
   # A plugin with its own copy of the library.
   add_library(libbacktrace_plugin MODULE libbacktrace/testing/plugin.c)
   target_link_libraries(libbacktrace_plugin PRIVATE libbacktrace)

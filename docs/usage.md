@@ -507,12 +507,14 @@ the program has unloaded it. Two limits follow:
 
 - **A module at the address of an unloaded one** can get the names of the old
   one.
-- **On Windows, a state with the flag THREADED** reads every DLL that is
-  loaded. Loading and unloading DLLs again and again therefore takes more
-  memory each time.
+- **On Windows, a state with the flag THREADED** also knows DLLs that are loaded
+  after its first lookup. It reads them at the next one, which takes longer
+  then. A DLL that is unloaded before that is not read, so its addresses have no
+  names. Loading and unloading ever new DLLs, or the same one at ever new
+  addresses, takes more memory each time.
 
 A Windows plugin with its own copy of the library can be unloaded: the copy
-then stops reading loaded DLLs. Its states end with it. Let no thread use one
+then no longer follows what is loaded. Its states end with it. Let no thread use one
 while the plugin is unloaded, as with any other code of the plugin.
 
 On macOS, let no other thread unload a module during the first call that needs

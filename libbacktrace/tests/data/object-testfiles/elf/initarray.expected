@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Constructors and destructors.
+
+syminfo 0x6ba
+  symbol preinit 0x6ba 0x13
+pcinfo 0x6ba
+  frame -:0 preinit
+syminfo 0x6be
+  symbol preinit 0x6ba 0x13
+pcinfo 0x6be
+  frame -:0 preinit
+syminfo 0x6cd
+  symbol init 0x6cd 0x13
+pcinfo 0x6cd
+  frame -:0 init
+syminfo 0x6d1
+  symbol init 0x6cd 0x13
+pcinfo 0x6d1
+  frame -:0 init
+syminfo 0x6e0
+  symbol fini 0x6e0 0x13
+pcinfo 0x6e0
+  frame -:0 fini
+syminfo 0x6e4
+  symbol fini 0x6e0 0x13
+pcinfo 0x6e4
+  frame -:0 fini
+syminfo 0x6f3
+  symbol ctor 0x6f3 0x13
+pcinfo 0x6f3
+  frame -:0 ctor
+syminfo 0x6f7
+  symbol ctor 0x6f3 0x13
+pcinfo 0x6f7
+  frame -:0 ctor
+syminfo 0x706
+  symbol dtor 0x706 0x13
+pcinfo 0x706
+  frame -:0 dtor
+syminfo 0x70a
+  symbol dtor 0x706 0x13
+pcinfo 0x70a
+  frame -:0 dtor
+syminfo 0x719
+  symbol main 0x719 0xb
+pcinfo 0x719
+  frame -:0 main
+syminfo 0x71d
+  symbol main 0x719 0xb
+pcinfo 0x71d
+  frame -:0 main
+syminfo 0x201000
+  symbol - 0x0 0x0
+pcinfo 0x201000
+  frame -:0 -
+syminfo 0x201010
+  symbol completed.7698 0x201010 0x1
+pcinfo 0x201010
+  frame -:0 completed.7698

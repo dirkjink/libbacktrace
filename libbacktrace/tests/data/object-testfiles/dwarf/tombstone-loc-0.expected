@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# A function that the linker removed; its location lists are marked: loc-0.
+# The addresses of main() must not go to the removed function.
+
+syminfo 0x5
+  symbol - 0x0 0x0
+pcinfo 0x5
+  frame -:0 -
+syminfo 0x1040
+  symbol main 0x1040 0x7
+pcinfo 0x1040
+  frame /object/testfiles/dwarf/tombstone.cpp:9 main
+syminfo 0x1044
+  symbol main 0x1040 0x7
+pcinfo 0x1044
+  frame /object/testfiles/dwarf/tombstone.cpp:14 main
+syminfo 0x4008
+  symbol completed.0 0x4008 0x1
+pcinfo 0x4008
+  frame -:0 completed.0

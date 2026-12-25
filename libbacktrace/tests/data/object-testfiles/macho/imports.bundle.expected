@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# A bundle: the reader takes programs, libraries and dSYM files only.
+
+syminfo 0x390
+  error executable file is not an executable (0)
+pcinfo 0x390
+  error failed to read executable information (-1)

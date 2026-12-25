@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Microsoft tools: neither COFF symbols nor DWARF, an error says so.
+
+syminfo 0x1000
+  error no symbol table in PE/COFF executable (-1)
+pcinfo 0x1000
+  error no debug info in PE/COFF executable (make sure to compile with -g) (-1)

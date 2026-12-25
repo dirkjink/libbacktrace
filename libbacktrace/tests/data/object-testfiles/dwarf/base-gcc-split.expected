@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# GCC 13, -O3 -gsplit-dwarf, DWARF 5: the program without its .dwo file.
+
+syminfo 0x105f
+  symbol - 0x0 0x0
+pcinfo 0x105f
+  frame -:0 -
+syminfo 0x1060
+  symbol main 0x1060 0x40
+pcinfo 0x1060
+  frame /object/testfiles/dwarf/base.cpp:26 main
+syminfo 0x1064
+  symbol main 0x1060 0x40
+pcinfo 0x1064
+  frame /object/testfiles/dwarf/base.cpp:26 main
+syminfo 0x1068
+  symbol main 0x1060 0x40
+pcinfo 0x1068
+  frame /object/testfiles/dwarf/base.cpp:26 main
+syminfo 0x106a
+  symbol main 0x1060 0x40
+pcinfo 0x106a
+  frame /object/testfiles/dwarf/base.cpp:26 main
+syminfo 0x107a
+  symbol main 0x1060 0x40
+pcinfo 0x107a
+  frame /object/testfiles/dwarf/base.cpp:28 main
+syminfo 0x107f
+  symbol main 0x1060 0x40
+pcinfo 0x107f
+  frame /object/testfiles/dwarf/base.cpp:28 main
+syminfo 0x1084
+  symbol main 0x1060 0x40
+pcinfo 0x1084
+  frame /object/testfiles/dwarf/base.cpp:30 main
+syminfo 0x10a0
+  symbol _start 0x10a0 0x26
+pcinfo 0x10a0
+  frame -:0 _start
+syminfo 0x1190
+  symbol _ZN3Foo3barEPKc 0x1190 0x31
+pcinfo 0x1190
+  frame /object/testfiles/dwarf/base.cpp:12 _ZN3Foo3barEPKc
+syminfo 0x1194
+  symbol _ZN3Foo3barEPKc 0x1190 0x31
+pcinfo 0x1194
+  frame /object/testfiles/dwarf/base.cpp:14 _ZN3Foo3barEPKc
+syminfo 0x11b0
+  symbol _ZN3Foo3barEPKc 0x1190 0x31
+pcinfo 0x11b0
+  frame /object/testfiles/dwarf/base.cpp:15 _ZN3Foo3barEPKc
+syminfo 0x11b3
+  symbol _ZN3Foo3barEPKc 0x1190 0x31
+pcinfo 0x11b3
+  frame /object/testfiles/dwarf/base.cpp:15 _ZN3Foo3barEPKc
+syminfo 0x11b7
+  symbol _ZN3Foo3barEPKc 0x1190 0x31
+pcinfo 0x11b7
+  frame /object/testfiles/dwarf/base.cpp:15 _ZN3Foo3barEPKc
+syminfo 0x11bb
+  symbol _ZN3Foo3barEPKc 0x1190 0x31
+pcinfo 0x11bb
+  frame /object/testfiles/dwarf/base.cpp:14 _ZN3Foo3barEPKc
+syminfo 0x11c0
+  symbol _ZN3Foo3barEPKc 0x1190 0x31
+pcinfo 0x11c0
+  frame /object/testfiles/dwarf/base.cpp:16 _ZN3Foo3barEPKc
+syminfo 0x11d0
+  symbol _ZN3Foo3fooEi 0x11d0 0x71
+pcinfo 0x11d0
+  frame /object/testfiles/dwarf/base.cpp:19 _ZN3Foo3fooEi
+syminfo 0x11d4
+  symbol _ZN3Foo3fooEi 0x11d0 0x71
+pcinfo 0x11d4
+  frame /object/testfiles/dwarf/base.cpp:20 _ZN3Foo3fooEi

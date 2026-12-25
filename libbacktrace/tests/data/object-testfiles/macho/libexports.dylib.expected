@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# A library with a resolver function.
+# The library does not report the last symbol: nothing says where it ends.
+
+syminfo 0x460
+  symbol foo 0x460 0x0
+pcinfo 0x460
+  frame -:0 foo
+syminfo 0x464
+  symbol foo_resolver 0x464 0x0
+pcinfo 0x464
+  frame -:0 foo_resolver
+syminfo 0x468
+  symbol weak 0x468 0x0
+pcinfo 0x468
+  frame -:0 weak
+syminfo 0x46c
+  symbol weak 0x468 0x0
+pcinfo 0x46c
+  frame -:0 weak

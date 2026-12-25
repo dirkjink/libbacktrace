@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# i386, with relocations in the format RELR.
+
+syminfo 0x118d
+  symbol main 0x118d 0x40
+pcinfo 0x118d
+  frame -:0 main
+syminfo 0x1191
+  symbol main 0x118d 0x40
+pcinfo 0x1191
+  frame -:0 main
+syminfo 0x4000
+  symbol - 0x0 0x0
+pcinfo 0x4000
+  frame -:0 -
+syminfo 0x4008
+  symbol completed.0 0x4008 0x1
+pcinfo 0x4008
+  frame -:0 completed.0

@@ -127,6 +127,7 @@ jobs:
       CC: ${{ matrix.compiler.cc }}
       CXX: ${{ matrix.compiler.cxx }}
       PACKAGES: ${{ matrix.compiler.packages }}
+      LIBBACKTRACE_OBJECT_TESTFILES_DIR: ${{ github.workspace }}/build/object-testfiles
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -140,6 +141,17 @@ jobs:
       - name: Install the compiler
         if: matrix.compiler.packages
         run: command -v "$CXX" && command -v "clang-scan-deps-${CC#clang-}" || .github/scripts/apt-install.sh $PACKAGES
+
+      # Input of the tests libbacktrace.object_testfiles.test.*. Not copied into
+      # this repository, because it has no license. With another commit, the
+      # expected output in libbacktrace/tests/data may have to change.
+      - name: Check out the object files of gimli-rs/object-testfiles
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gimli-rs/object-testfiles
+          ref: 45bbe3a8a29928fb220942dcf4b56e48622bac6a
+          path: build/object-testfiles
+          persist-credentials: false
 
       - name: Set up vcpkg
         uses: ./.github/actions/setup-vcpkg
@@ -323,6 +335,7 @@ jobs:
     env:
       CC: gcc-13
       CXX: g++-13
+      LIBBACKTRACE_OBJECT_TESTFILES_DIR: ${{ github.workspace }}/build/object-testfiles
     steps:
       # tidy in a pull request diffs against the base branch: whole history.
       - name: Check out
@@ -338,6 +351,17 @@ jobs:
         run: |
           .github/scripts/apt-install.sh clang-tidy-20
           clang-tidy-20 --version
+
+      # Input of the tests libbacktrace.object_testfiles.test.*. Not copied into
+      # this repository, because it has no license. With another commit, the
+      # expected output in libbacktrace/tests/data may have to change.
+      - name: Check out the object files of gimli-rs/object-testfiles
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gimli-rs/object-testfiles
+          ref: 45bbe3a8a29928fb220942dcf4b56e48622bac6a
+          path: build/object-testfiles
+          persist-credentials: false
 
       - name: Set up vcpkg
         uses: ./.github/actions/setup-vcpkg

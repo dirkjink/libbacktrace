@@ -1,0 +1,70 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# LoongArch, 64 bits.
+
+syminfo 0x62f
+  symbol - 0x0 0x0
+pcinfo 0x62f
+  frame -:0 -
+syminfo 0x630
+  symbol _start 0x630 0x64
+pcinfo 0x630
+  frame /opt/mylaos/build/glibc-2.35/csu/../sysdeps/loongarch/start.S:45 _start
+syminfo 0x634
+  symbol _start 0x630 0x64
+pcinfo 0x634
+  frame /opt/mylaos/build/glibc-2.35/csu/../sysdeps/loongarch/start.S:49 _start
+syminfo 0x648
+  symbol _start 0x630 0x64
+pcinfo 0x648
+  frame /opt/mylaos/build/glibc-2.35/csu/../sysdeps/loongarch/start.S:50 _start
+syminfo 0x64c
+  symbol _start 0x630 0x64
+pcinfo 0x64c
+  frame /opt/mylaos/build/glibc-2.35/csu/../sysdeps/loongarch/start.S:51 _start
+syminfo 0x650
+  symbol _start 0x630 0x64
+pcinfo 0x650
+  frame /opt/mylaos/build/glibc-2.35/csu/../sysdeps/loongarch/start.S:54 _start
+syminfo 0x654
+  symbol _start 0x630 0x64
+pcinfo 0x654
+  frame /opt/mylaos/build/glibc-2.35/csu/../sysdeps/loongarch/start.S:55 _start
+syminfo 0x658
+  symbol _start 0x630 0x64
+pcinfo 0x658
+  frame /opt/mylaos/build/glibc-2.35/csu/../sysdeps/loongarch/start.S:57 _start
+syminfo 0x65c
+  symbol _start 0x630 0x64
+pcinfo 0x65c
+  frame /opt/mylaos/build/glibc-2.35/csu/../sysdeps/loongarch/start.S:58 _start
+syminfo 0x660
+  symbol _start 0x630 0x64
+pcinfo 0x660
+  frame /opt/mylaos/build/glibc-2.35/csu/../sysdeps/loongarch/start.S:59 _start
+syminfo 0x664
+  symbol _start 0x630 0x64
+pcinfo 0x664
+  frame /opt/mylaos/build/glibc-2.35/csu/../sysdeps/loongarch/start.S:61 _start
+syminfo 0x678
+  symbol _start 0x630 0x64
+pcinfo 0x678
+  frame /opt/mylaos/build/glibc-2.35/csu/../sysdeps/loongarch/start.S:62 _start
+syminfo 0x67c
+  symbol _start 0x630 0x64
+pcinfo 0x67c
+  frame /opt/mylaos/build/glibc-2.35/csu/../sysdeps/loongarch/start.S:64 _start
+syminfo 0x690
+  symbol _start 0x630 0x64
+pcinfo 0x690
+  frame /opt/mylaos/build/glibc-2.35/csu/../sysdeps/loongarch/start.S:65 _start
+syminfo 0x7b8
+  symbol main 0x7b8 0x34
+pcinfo 0x7b8
+  frame -:0 main
+syminfo 0x7bc
+  symbol main 0x7b8 0x34
+pcinfo 0x7bc
+  frame -:0 main

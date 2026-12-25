@@ -1,0 +1,66 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# MinGW, GCC 10. Lines of the C runtime, with inlined functions.
+# Only symbols with the type "function" count. ___chkstk_ms, in assembler, has
+# none: the name is that of the function before it. For two names at one address,
+# the library can take the other one than llvm-symbolizer.
+
+syminfo 0x140001010
+  symbol pre_c_init 0x140001010 0x0
+pcinfo 0x140001010
+  frame C:/_/M/mingw-w64-crt-git/src/mingw-w64/mingw-w64-crt/crt/crtexe.c:127 pre_c_init
+syminfo 0x140001014
+  symbol pre_c_init 0x140001010 0x0
+pcinfo 0x140001014
+  frame C:/_/M/mingw-w64-crt-git/src/mingw-w64/mingw-w64-crt/crt/crtexe.c:345 check_managed_app
+  frame C:/_/M/mingw-w64-crt-git/src/mingw-w64/mingw-w64-crt/crt/crtexe.c:128 pre_c_init
+syminfo 0x1400014b0
+  symbol WinMainCRTStartup 0x1400014b0 0x0
+pcinfo 0x1400014b0
+  frame C:/_/M/mingw-w64-crt-git/src/mingw-w64/mingw-w64-crt/crt/crtexe.c:170 WinMainCRTStartup
+syminfo 0x1400014b4
+  symbol WinMainCRTStartup 0x1400014b0 0x0
+pcinfo 0x1400014b4
+  frame C:/_/M/mingw-w64-crt-git/src/mingw-w64/mingw-w64-crt/crt/crtexe.c:175 WinMainCRTStartup
+syminfo 0x140001581
+  symbol main 0x140001581 0x0
+pcinfo 0x140001581
+  frame -:0 main
+syminfo 0x140001585
+  symbol main 0x140001581 0x0
+pcinfo 0x140001585
+  frame -:0 main
+syminfo 0x140001860
+  symbol _fpreset 0x140001860 0x0
+pcinfo 0x140001860
+  frame C:/_/M/mingw-w64-crt-git/src/mingw-w64/mingw-w64-crt/crt/CRT_fp10.c:19 _fpreset
+syminfo 0x140001864
+  symbol _fpreset 0x140001860 0x0
+pcinfo 0x140001864
+  frame -:0 _fpreset
+syminfo 0x140001a50
+  symbol _pei386_runtime_relocator 0x140001a50 0x0
+pcinfo 0x140001a50
+  frame C:/_/M/mingw-w64-crt-git/src/mingw-w64/mingw-w64-crt/crt/pseudo-reloc.c:466 _pei386_runtime_relocator
+syminfo 0x140001a54
+  symbol _pei386_runtime_relocator 0x140001a50 0x0
+pcinfo 0x140001a54
+  frame C:/_/M/mingw-w64-crt-git/src/mingw-w64/mingw-w64-crt/crt/pseudo-reloc.c:466 _pei386_runtime_relocator
+syminfo 0x140002540
+  symbol __mingw_enum_import_library_names 0x140002480 0x0
+pcinfo 0x140002540
+  frame ../../../gcc-10.3.0/libgcc/config/i386/cygwin.S:117 __mingw_enum_import_library_names
+syminfo 0x140002544
+  symbol __mingw_enum_import_library_names 0x140002480 0x0
+pcinfo 0x140002544
+  frame ../../../gcc-10.3.0/libgcc/config/i386/cygwin.S:121 __mingw_enum_import_library_names
+syminfo 0x140002ae0
+  symbol __pformat_xint.isra.0 0x140002ae0 0x0
+pcinfo 0x140002ae0
+  frame C:/_/M/mingw-w64-crt-git/src/mingw-w64/mingw-w64-crt/stdio/mingw_pformat.c:885 __pformat_xint
+syminfo 0x140002ae4
+  symbol __pformat_xint.isra.0 0x140002ae0 0x0
+pcinfo 0x140002ae4
+  frame C:/_/M/mingw-w64-crt-git/src/mingw-w64/mingw-w64-crt/stdio/mingw_pformat.c:885 __pformat_xint

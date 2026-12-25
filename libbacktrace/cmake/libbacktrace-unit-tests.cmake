@@ -158,6 +158,111 @@ foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
   endforeach()
 endforeach()
 
+# --- Files of other tools ---------------------------------------------------------------
+# The files of https://github.com/gimli-rs/object-testfiles are not copied
+# here, because that repository has no license; what the library has to report for them is
+# in tests/data/object-testfiles/. The readers use the byte order and the pointers of the host:
+# little-endian and 64 bits fit all of these files. On Windows and macOS the
+# readers take the loaded modules, not the given file.
+if(LIBBACKTRACE_OBJECT_TESTFILES_DIR)
+  if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_C_BYTE_ORDER STREQUAL "LITTLE_ENDIAN" OR APPLE OR WIN32 OR CYGWIN)
+    message(FATAL_ERROR "LIBBACKTRACE_OBJECT_TESTFILES_DIR needs a 64-bit little-endian target "
+                        "other than macOS and Windows.")
+  endif()
+  if(NOT EXISTS "${LIBBACKTRACE_OBJECT_TESTFILES_DIR}/elf/base")
+    message(FATAL_ERROR "LIBBACKTRACE_OBJECT_TESTFILES_DIR: no object-testfiles in "
+                        "\"${LIBBACKTRACE_OBJECT_TESTFILES_DIR}\".")
+  endif()
+  set(libbacktrace_testfiles_elf_32
+    elf/base-loongarch32
+    elf/base-relr-i686
+    elf/nostd-mipsel
+    elf/yara-fuzzing/crash-f1fd008da535b110853885221ebfaac3f262a1c1e280f10929f7b353c44996c8
+  )
+  set(libbacktrace_testfiles_elf_64
+    dwarf/base-clang-g1
+    dwarf/base-clang-g2
+    dwarf/base-clang-macinfo
+    dwarf/base-clang-macro
+    dwarf/base-clang-split-v4
+    dwarf/base-clang-split-v5
+    dwarf/base-clang-split-v4.dwp
+    dwarf/base-clang-split-v5.dwp
+    dwarf/base-gcc-g1
+    dwarf/base-gcc-g2
+    dwarf/base-gcc-macro
+    dwarf/base-gcc-split
+    dwarf/base-gcc-split.dwp
+    dwarf/cold
+    dwarf/tombstone-loc-0
+    dwarf/tombstone-loc-1
+    dwarf/tombstone-loc-addend
+    dwarf/tombstone-loc-max
+    dwarf/tombstone-loc-minus2
+    dwarf/tombstone-loclists-0
+    dwarf/tombstone-loclists-addend
+    dwarf/tombstone-loclists-max
+    dwarf/tombstone-loclists-minus2
+    elf/annobin-note
+    elf/annobin-strtab
+    elf/base
+    elf/base-aarch64
+    elf/base-debug.o
+    elf/base-debug-zlib.o
+    elf/base-debug-zstd.o
+    elf/base-loongarch64
+    elf/base-mips64el
+    elf/base-mold-2.2
+    elf/base-relr-x86_64
+    elf/base-sframe
+    elf/base-strip
+    elf/base.debug
+    elf/initarray
+    elf/libbase.so
+    elf/libexports.so
+    elf/symtab_shndx.o
+    elf/yara-fuzzing/crash-7dc27920ae1cb85333e7f2735a45014488134673
+  )
+  set(libbacktrace_testfiles_macho
+    macho/base-aarch64
+    macho/base-aarch64-codesign
+    macho/base-x86_64
+    macho/base-x86_64-debug.o
+    macho/fixup-chains-arm64.dylib
+    macho/fixup-chains-armv7k.dylib
+    macho/fixup-dyldinfo.dylib
+    macho/go-aarch64
+    macho/go-x86_64
+    macho/imports.bundle
+    macho/libexports.dylib
+    macho/static-aarch64
+    macho/static-x86
+  )
+  set(libbacktrace_testfiles_pecoff
+    pe/base.exe
+    pe/base-gnu.exe
+    pe/base.obj
+    pe/export.dll
+    pe/resource.exe
+  )
+  set(libbacktrace_testfiles_xcoff_32
+    xcoff/base32.xcoff
+  )
+  set(libbacktrace_testfiles_xcoff_64
+    xcoff/base.xcoff
+  )
+  foreach(format IN ITEMS elf_32 elf_64 macho pecoff xcoff_32 xcoff_64)
+    libbacktrace_add_unit_test(libbacktrace/object_testfiles.test.c VARIANT ${format} NO_TEST
+      LIBRARY libbacktrace_crafted_${format})
+    set(name libbacktrace.object_testfiles.test.${format})
+    # Rationale: in the source of ${name}
+    add_test(NAME ${name} COMMAND ${name}
+      ${LIBBACKTRACE_OBJECT_TESTFILES_DIR} ${PROJECT_SOURCE_DIR}/tests/data/object-testfiles
+      ${libbacktrace_testfiles_${format}})
+    set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment})
+  endforeach()
+endif()
+
 # --- Platform configuration ---------------------------------------------------------
 # private/platform_config.h is the one file that tests the compiler's and the
 # platform's macros (PLAT-4). Its test compares the flags with what CMake

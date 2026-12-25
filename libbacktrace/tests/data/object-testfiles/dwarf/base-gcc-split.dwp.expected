@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# A DWARF package: only sections .dwo, which the library does not read, and no
+# functions.
+
+syminfo 0x1000
+  symbol - 0x0 0x0
+pcinfo 0x1000
+  frame -:0 -

@@ -254,11 +254,11 @@ static int f23(int f1line __attribute__((unused)),
   return failures;
 }
 
-int test5(void) __attribute__((unused));
+static int test5(void) __attribute__((unused));
 
 int global = 1;
 
-int test5(void) {
+static int test5(void) {
   struct symdata symdata;
   int i;
   uintptr_t addr = (uintptr_t)&global;

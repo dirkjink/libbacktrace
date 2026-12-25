@@ -471,7 +471,7 @@ static int coff_initialize_syminfo(
   return 1;
 }
 
-// Add EDATA to the list in STATE.
+// Add SDATA to the list in STATE.
 
 static void coff_add_syminfo_data(struct backtrace_state *state,
                                   struct coff_syminfo_data *sdata) {
@@ -508,7 +508,7 @@ static void coff_add_syminfo_data(struct backtrace_state *state,
   }
 }
 
-// Compare an ADDR against an elf_symbol for bsearch.  We allocate one
+// Compare an ADDR against a coff_symbol for bsearch.  We allocate one
 // extra entry in the array so that this can look safely at the next
 // entry.
 
@@ -995,8 +995,8 @@ static HMODULE coff_module_handle(const char *filename) {
 }
 #endif  // defined(HAVE_WINDOWS_H)
 
-// Initialize the backtrace data we need from an ELF executable.  At
-// the ELF level, all we need to do is find the debug info
+// Initialize the backtrace data we need from a PE/COFF executable.  At
+// the PE/COFF level, all we need to do is find the debug info
 // sections.
 
 int backtrace_initialize(struct backtrace_state *state,

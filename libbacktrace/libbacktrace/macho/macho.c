@@ -142,7 +142,7 @@ struct macho_segment_command {
 // LC_SEGMENT_64 load command.
 
 struct macho_segment_64_command {
-  uint32_t cmd;                  // The type of load command (LC_SEGMENT)
+  uint32_t cmd;                  // The type of load command (LC_SEGMENT_64)
   uint32_t cmdsize;              // Size in bytes of the entire command
   char segname[MACH_O_NAMELEN];  // Segment name
   uint64_t vmaddr;               // Virtual memory address
@@ -158,7 +158,7 @@ struct macho_segment_64_command {
 // LC_SYMTAB load command.
 
 struct macho_symtab_command {
-  uint32_t cmd;      // The type of load command (LC_SEGMENT)
+  uint32_t cmd;      // The type of load command (LC_SYMTAB)
   uint32_t cmdsize;  // Size in bytes of the entire command
   uint32_t symoff;   // File offset of symbol table
   uint32_t nsyms;    // Number of symbols

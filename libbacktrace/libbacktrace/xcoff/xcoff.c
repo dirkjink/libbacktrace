@@ -310,7 +310,7 @@ struct xcoff_incl_vector {
   size_t count;
 };
 
-// A growable vector of functions information.
+// Information about one function.
 
 struct xcoff_func {
   // PC.

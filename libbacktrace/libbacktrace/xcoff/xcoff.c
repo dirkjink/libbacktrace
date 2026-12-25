@@ -1659,32 +1659,9 @@ int backtrace_initialize(struct backtrace_state *state,
                         &found_sym);
 #endif
 
-  if (!state->threaded) {
-    if (found_sym) {
-      state->syminfo_fn = xcoff_syminfo;
-    } else if (state->syminfo_fn == NULL) {
-      state->syminfo_fn = xcoff_nosyms;
-    }
-  } else {
-    if (found_sym) {
-      backtrace_atomic_store_pointer(&state->syminfo_fn, xcoff_syminfo);
-    } else {
-      (void)__sync_bool_compare_and_swap(&state->syminfo_fn, NULL,
-                                         xcoff_nosyms);
-    }
-  }
-
-  // If another thread has already initialized the information, return
-  // its function.  The caller stores what we return.
-  if (!state->threaded) {
-    *fileline_fn = state->fileline_fn;
-  } else {
-    *fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
-  }
-
-  if (*fileline_fn == NULL || *fileline_fn == xcoff_nodebug) {
-    *fileline_fn = xcoff_fileline_fn;
-  }
+  *fileline_fn =
+      backtrace_publish(state, found_sym, xcoff_syminfo, xcoff_nosyms,
+                        xcoff_fileline_fn, xcoff_nodebug);
 
   return 1;
 }

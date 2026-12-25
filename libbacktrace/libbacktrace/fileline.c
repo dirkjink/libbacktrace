@@ -215,6 +215,30 @@ static char *windows_get_executable_path(
 
 #endif  // !defined (HAVE_WINDOWS_H)
 
+fileline backtrace_publish(struct backtrace_state *state, int found_sym,
+                           syminfo syms, syminfo nosyms, fileline own,
+                           fileline nodebug) {
+  fileline present;
+
+  if (!state->threaded) {
+    if (found_sym) {
+      state->syminfo_fn = syms;
+    } else if (state->syminfo_fn == NULL) {
+      state->syminfo_fn = nosyms;
+    }
+    present = state->fileline_fn;
+  } else {
+    if (found_sym) {
+      backtrace_atomic_store_pointer(&state->syminfo_fn, syms);
+    } else {
+      (void)__sync_bool_compare_and_swap(&state->syminfo_fn, NULL, nosyms);
+    }
+    present = backtrace_atomic_load_pointer(&state->fileline_fn);
+  }
+
+  return present == NULL || present == nodebug ? own : present;
+}
+
 // Initialize the fileline information from the executable.  Returns 1
 // on success, 0 on failure.
 

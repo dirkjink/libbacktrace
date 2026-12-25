@@ -1092,31 +1092,8 @@ int backtrace_initialize(struct backtrace_state *state,
   }
 #endif  // defined(HAVE_WINDOWS_H)
 
-  if (!state->threaded) {
-    if (found_sym) {
-      state->syminfo_fn = coff_syminfo;
-    } else if (state->syminfo_fn == NULL) {
-      state->syminfo_fn = coff_nosyms;
-    }
-  } else {
-    if (found_sym) {
-      backtrace_atomic_store_pointer(&state->syminfo_fn, coff_syminfo);
-    } else {
-      (void)__sync_bool_compare_and_swap(&state->syminfo_fn, NULL, coff_nosyms);
-    }
-  }
-
-  // If another thread has already initialized the information, return
-  // its function.  The caller stores what we return.
-  if (!state->threaded) {
-    *fileline_fn = state->fileline_fn;
-  } else {
-    *fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
-  }
-
-  if (*fileline_fn == NULL || *fileline_fn == coff_nodebug) {
-    *fileline_fn = coff_fileline_fn;
-  }
+  *fileline_fn = backtrace_publish(state, found_sym, coff_syminfo, coff_nosyms,
+                                   coff_fileline_fn, coff_nodebug);
 
   return 1;
 }

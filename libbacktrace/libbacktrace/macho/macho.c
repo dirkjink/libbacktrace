@@ -1221,30 +1221,9 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
     backtrace_close(descriptor, error_callback, data);
   }
 
-  if (!state->threaded) {
-    if (found_sym) {
-      state->syminfo_fn = macho_syminfo;
-    } else if (state->syminfo_fn == NULL) {
-      state->syminfo_fn = macho_nosyms;
-    }
-  } else {
-    if (found_sym) {
-      backtrace_atomic_store_pointer(&state->syminfo_fn, macho_syminfo);
-    } else {
-      (void)__sync_bool_compare_and_swap(&state->syminfo_fn, NULL,
-                                         macho_nosyms);
-    }
-  }
-
-  if (!state->threaded) {
-    *fileline_fn = state->fileline_fn;
-  } else {
-    *fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
-  }
-
-  if (*fileline_fn == NULL || *fileline_fn == macho_nodebug) {
-    *fileline_fn = macho_fileline_fn;
-  }
+  *fileline_fn =
+      backtrace_publish(state, found_sym, macho_syminfo, macho_nosyms,
+                        macho_fileline_fn, macho_nodebug);
 
   return 1;
 }
@@ -1270,30 +1249,9 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
     return 0;
   }
 
-  if (!state->threaded) {
-    if (found_sym) {
-      state->syminfo_fn = macho_syminfo;
-    } else if (state->syminfo_fn == NULL) {
-      state->syminfo_fn = macho_nosyms;
-    }
-  } else {
-    if (found_sym) {
-      backtrace_atomic_store_pointer(&state->syminfo_fn, macho_syminfo);
-    } else {
-      (void)__sync_bool_compare_and_swap(&state->syminfo_fn, NULL,
-                                         macho_nosyms);
-    }
-  }
-
-  if (!state->threaded) {
-    *fileline_fn = state->fileline_fn;
-  } else {
-    *fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
-  }
-
-  if (*fileline_fn == NULL || *fileline_fn == macho_nodebug) {
-    *fileline_fn = macho_fileline_fn;
-  }
+  *fileline_fn =
+      backtrace_publish(state, found_sym, macho_syminfo, macho_nosyms,
+                        macho_fileline_fn, macho_nodebug);
 
   return 1;
 }

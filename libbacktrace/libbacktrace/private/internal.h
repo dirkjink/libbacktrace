@@ -247,6 +247,16 @@ extern int backtrace_initialize(struct backtrace_state *state,
                                 backtrace_error_callback error_callback,
                                 void *data, fileline *fileline_fn);
 
+// The last step of backtrace_initialize: store the function that returns
+// symbols in STATE, SYMS if FOUND_SYM and else NOSYMS, unless another thread
+// has stored one already that has symbols.  Return the function for lines that
+// the caller of backtrace_initialize stores: the one that is in STATE already,
+// or OWN if there is none or only NODEBUG.
+
+extern fileline backtrace_publish(struct backtrace_state *state, int found_sym,
+                                  syminfo syms, syminfo nosyms, fileline own,
+                                  fileline nodebug);
+
 // An enum for the DWARF sections we care about.
 
 enum dwarf_section {

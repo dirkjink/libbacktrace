@@ -6021,20 +6021,18 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
   // Pad to a four byte boundary.
   offset = (offset + 3) & ~(size_t)3;
 
-  // Next is a CRC of the index.
+  // Next is a CRC of the index, and then we should be back at the footer.
+  // Check that first: damaged numbers can run into the footer or behind it.
+  if (unlikely(offset + 4 != footer_offset)) {
+    elf_uncompress_failed();
+    return 0;
+  }
   computed_crc = elf_crc32(0, compressed + index_offset, offset - index_offset);
   stream_crc =
       ((uint32_t)compressed[offset] | ((uint32_t)compressed[offset + 1] << 8) |
        ((uint32_t)compressed[offset + 2] << 16) |
        ((uint32_t)compressed[offset + 3] << 24));
   if (unlikely(computed_crc != stream_crc)) {
-    elf_uncompress_failed();
-    return 0;
-  }
-  offset += 4;
-
-  // We should now be back at the footer.
-  if (unlikely(offset != footer_offset)) {
     elf_uncompress_failed();
     return 0;
   }

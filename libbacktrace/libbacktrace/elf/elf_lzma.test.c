@@ -197,6 +197,14 @@ static const struct lzma_test invalid_tests[] = {
          "\x06\x72\x9e\x7a\x01\x00\x00\x00\x00\x00\x59\x5a"),
         76,
     },
+    {
+        "index runs into the footer",
+        NULL,
+        0,
+        ("\xfd\x37\x7a\x58\x5a\x00\x00\x00\xff\x12\xd9\x41\x00\x00\x00\x00"
+         "\x01\x80\x80\xa3\xa1\xc2\xb1\x00\x00\x00\x00\x00\x00\x59\x5a"),
+        31,
+    },
 };
 
 static void ignore_error(void *data ATTRIBUTE_UNUSED,

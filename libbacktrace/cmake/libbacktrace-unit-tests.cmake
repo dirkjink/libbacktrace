@@ -552,6 +552,24 @@ if(WIN32 AND libbacktrace_platform STREQUAL "pecoff")
   add_dependencies(libbacktrace.pecoff.pecoff_unload.test libbacktrace_loaded_module libbacktrace_plugin)
 endif()
 
+# --- Loaded modules of macOS ----------------------------------------------------------------
+if(APPLE AND libbacktrace_platform STREQUAL "macho" AND CMAKE_C_COMPILER_ID STREQUAL "AppleClang"
+    AND NOT CMAKE_OSX_ARCHITECTURES)
+  # The variants of a processor that one file can have.
+  if(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")
+    set(libbacktrace_architectures arm64 arm64e)
+  else()
+    set(libbacktrace_architectures x86_64 x86_64h)
+  endif()
+  add_library(libbacktrace_universal_module SHARED libbacktrace/testing/universal_module.c)
+  set_target_properties(libbacktrace_universal_module PROPERTIES
+    OSX_ARCHITECTURES "${libbacktrace_architectures}")
+  libbacktrace_add_unit_test(libbacktrace/macho/macho_universal.test.c
+    SOURCES ${libbacktrace_object_file_sources}
+    DEFINITIONS LIBBACKTRACE_TEST_MODULE="$<TARGET_FILE:libbacktrace_universal_module>")
+  add_dependencies(libbacktrace.macho.macho_universal.test libbacktrace_universal_module)
+endif()
+
 if(NOT libbacktrace_platform STREQUAL "elf")
   return()
 endif()

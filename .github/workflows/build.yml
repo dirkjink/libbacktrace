@@ -197,7 +197,7 @@ jobs:
 
       - name: Configure, build and test
         run: |
-          cmake -S libbacktrace -B build/libbacktrace -G Ninja -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake -S libbacktrace -B build/libbacktrace -G Ninja -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DLIBBACKTRACE_REQUIRE_ALL_TESTS=ON
           cmake --build build/libbacktrace
           $WRAPPER ctest --test-dir build/libbacktrace --output-on-failure --no-tests=error -j4 -R "$TESTS"
 

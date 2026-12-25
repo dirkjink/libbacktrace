@@ -13,6 +13,39 @@
 
 include(CheckLinkerFlag)
 
+# --- What tests are left out for ------------------------------------------------------
+# Tests without their tools are not added, and without backtraces the programs
+# do nothing. Neither may go unnoticed.
+set(libbacktrace_missing "")
+if(NOT BACKTRACE_SUPPORTED)
+  list(APPEND libbacktrace_missing "backtraces of this platform")
+endif()
+if(NOT CMAKE_USE_PTHREADS_INIT)
+  list(APPEND libbacktrace_missing "POSIX threads")
+endif()
+set(libbacktrace_test_tools SH)
+if(libbacktrace_platform STREQUAL "macho")
+  list(APPEND libbacktrace_test_tools DSYMUTIL)
+else()
+  list(APPEND libbacktrace_test_tools OBJCOPY)
+endif()
+if(libbacktrace_platform STREQUAL "elf")
+  list(APPEND libbacktrace_test_tools READELF NM XZ DWZ)
+endif()
+foreach(tool IN LISTS libbacktrace_test_tools)
+  if(NOT LIBBACKTRACE_${tool})
+    string(TOLOWER ${tool} tool)
+    list(APPEND libbacktrace_missing ${tool})
+  endif()
+endforeach()
+if(libbacktrace_missing)
+  list(JOIN libbacktrace_missing ", " libbacktrace_missing)
+  if(LIBBACKTRACE_REQUIRE_ALL_TESTS)
+    message(FATAL_ERROR "libbacktrace: tests are left out, missing: ${libbacktrace_missing}")
+  endif()
+  message(STATUS "libbacktrace: tests are left out, missing: ${libbacktrace_missing}")
+endif()
+
 set(libbacktrace_platform_source libbacktrace/${libbacktrace_platform}/${libbacktrace_platform}.c)
 
 # --- Variants of the library --------------------------------------------------------

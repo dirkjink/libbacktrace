@@ -26,6 +26,7 @@ static int ignore_frame(void *data, uintptr_t pc, const char *filename,
   return 0;
 }
 
+// The name is fixed by libFuzzer.
 // NOLINTNEXTLINE(readability-identifier-naming)
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   // What is tested: the DWARF reader with arbitrary sections. The input

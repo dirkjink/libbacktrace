@@ -15,6 +15,7 @@
 // NOLINTNEXTLINE(readability-identifier-naming)
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
+// The name is fixed by libFuzzer.
 // NOLINTNEXTLINE(readability-identifier-naming)
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   // What is tested: the LZMA decompressor of elf.c with arbitrary bytes, as

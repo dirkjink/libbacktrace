@@ -189,7 +189,9 @@ typedef void (*backtrace_syminfo_callback)(void *data, uintptr_t pc,
 /// \brief Finds the symbol of a function or variable by an address or program
 /// counter in the current program.
 ///
-/// This will call either \p callback or \p error_callback exactly once. It
+/// This will call either \p callback or \p error_callback exactly once, except
+/// that the first use of a state also reads the loaded modules: it calls \p
+/// error_callback for each one that cannot be read, and goes on without it. It
 /// requires the symbol table but does not require the debug info. Note that if
 /// the symbol table is present but \p addr could not be found in the table,
 /// \p callback will be called with a NULL symname argument.

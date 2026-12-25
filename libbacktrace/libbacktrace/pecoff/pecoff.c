@@ -757,7 +757,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   // Look for the symbol table.
   for (i = 0; i < sects_num; ++i) {
     const b_coff_section_header *s = sects + i;
-    unsigned int str_off;
+    unsigned int name_off;
     int j;
 
     if (s->name[0] == '/') {
@@ -765,17 +765,17 @@ static int coff_add(struct backtrace_state *state, int descriptor,
       char digits[sizeof s->name];
       memcpy(digits, s->name + 1, sizeof digits - 1);
       digits[sizeof digits - 1] = '\0';
-      str_off = (unsigned int)atoi(digits);
+      name_off = (unsigned int)atoi(digits);
     } else {
-      str_off = 0;
+      name_off = 0;
     }
 
     for (j = 0; j < (int)DEBUG_MAX; ++j) {
       const char *dbg_name = debug_section_names[j];
       int match;
 
-      if (str_off != 0) {
-        match = coff_long_name_eq(dbg_name, str_off, &str_view);
+      if (name_off != 0) {
+        match = coff_long_name_eq(dbg_name, name_off, &str_view);
       } else {
         match = coff_short_name_eq(dbg_name, s->name);
       }
@@ -936,7 +936,7 @@ dll_notification(ULONG reason, struct dll_notification_data *notification_data,
   char module_name[MAX_PATH];
   int descriptor;
   struct backtrace_state *state = (struct backtrace_state *)context;
-  fileline fileline;
+  fileline fileline_fn;
   int found_sym;
   int found_dwarf;
   HMODULE module_handle;
@@ -962,7 +962,7 @@ dll_notification(ULONG reason, struct dll_notification_data *notification_data,
     return;
   }
 
-  coff_add(state, descriptor, dll_notification_error, NULL, &fileline,
+  coff_add(state, descriptor, dll_notification_error, NULL, &fileline_fn,
            &found_sym, &found_dwarf, (uintptr_t)module_handle);
 
   // The DLL may be the first module with symbols.  coff_nodebug looks for new

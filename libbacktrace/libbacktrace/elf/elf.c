@@ -5681,23 +5681,23 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
             if (dist_slot < LZMA_DIST_MODEL_START) {
               dist[0] = dist_slot;
             } else {
-              uint32_t limit;
+              uint32_t direct_bits;
 
-              limit = (dist_slot >> 1) - 1;
+              direct_bits = (dist_slot >> 1) - 1;
               dist[0] = 2 + (dist_slot & 1);
               if (dist_slot < LZMA_DIST_MODEL_END) {
-                dist[0] <<= limit;
+                dist[0] <<= direct_bits;
                 probs_dist =
                     (probs + LZMA_DIST_SPECIAL(dist[0] - dist_slot - 1));
                 dist[0] += elf_lzma_reverse_integer(compressed, compressed_size,
-                                                    probs_dist, limit, poffset,
-                                                    &range, &code);
+                                                    probs_dist, direct_bits,
+                                                    poffset, &range, &code);
               } else {
                 uint32_t dist0;
                 uint32_t i;
 
                 dist0 = dist[0];
-                for (i = 0; i < limit - 4; i++) {
+                for (i = 0; i < direct_bits - 4; i++) {
                   uint32_t mask;
 
                   elf_lzma_range_normalize(compressed, compressed_size, poffset,

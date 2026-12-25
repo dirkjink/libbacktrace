@@ -86,17 +86,18 @@ static void on_error(void *data, const char *msg ATTRIBUTE_UNUSED, int errnum) {
   *errors += errnum > 0 ? 1 : 100;
 }
 
-// More memory than an address space has.
+// More memory than an address space has left. Half of it can be available to a
+// 32-bit program on a 64-bit system.
 static void test_no_memory(struct backtrace_state *test_state) {
+  const size_t size = SIZE_MAX - ((size_t)1 << 20);
   int errors = 0;
 
-  check_that(
-      "no block of that size",
-      backtrace_alloc(test_state, SIZE_MAX / 2, on_error, &errors) == NULL);
+  check_that("no block of that size",
+             backtrace_alloc(test_state, size, on_error, &errors) == NULL);
   check_that("one error with the reason", errors == 1);
-  check_that("no error without a callback",
-             backtrace_alloc(test_state, SIZE_MAX / 2, NULL, &errors) == NULL &&
-                 errors == 1);
+  check_that(
+      "no error without a callback",
+      backtrace_alloc(test_state, size, NULL, &errors) == NULL && errors == 1);
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {

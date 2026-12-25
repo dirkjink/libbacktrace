@@ -5690,7 +5690,8 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
             }
           }
 
-          if (unlikely(uncompressed_offset - dict_start_offset < dist[0] + 1)) {
+          // The end marker, a distance of 0xffffffff, is not valid here.
+          if (unlikely(uncompressed_offset - dict_start_offset <= dist[0])) {
             elf_uncompress_failed();
             return 0;
           }

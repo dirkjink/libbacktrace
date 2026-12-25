@@ -136,6 +136,22 @@ static const struct lzma_test tests[] = {
     },
 };
 
+// Files with valid checksums that the decoder has to reject.
+
+static const struct lzma_test invalid_tests[] = {
+    {
+        "end marker in a chunk",
+        NULL,
+        0,
+        ("\xfd\x37\x7a\x58\x5a\x00\x00\x01\x69\x22\xde\x36\x02\x00\x21\x01"
+         "\x16\x00\x00\x00\x74\x2f\xe5\xa3\xe0\x00\x07\x00\x0a\x5d\x00\x30"
+         "\xc1\xfb\xff\xff\xff\xe0\x00\x00\x00\x00\x00\x00\x46\x80\x84\xbf"
+         "\x00\x01\x22\x08\x39\x7b\xef\x89\x90\x42\x99\x0d\x01\x00\x00\x00"
+         "\x00\x01\x59\x5a"),
+        68,
+    },
+};
+
 static void ignore_error(void *data ATTRIBUTE_UNUSED,
                          const char *message ATTRIBUTE_UNUSED,
                          int errnum ATTRIBUTE_UNUSED) {}
@@ -203,6 +219,31 @@ static void test_damaged_samples(struct backtrace_state *state) {
     ++failures;
   }
   printf("%s: damaged samples\n", passed ? "PASS" : "FAIL");
+}
+
+// Test that the decoder rejects each of INVALID_TESTS.
+
+static void test_invalid_samples(struct backtrace_state *state) {
+  for (size_t i = 0; i < sizeof invalid_tests / sizeof invalid_tests[0]; ++i) {
+    const struct lzma_test *test = &invalid_tests[i];
+    // The exact size, so that the address sanitizer notices a read beyond it.
+    unsigned char *copy = malloc(test->compressed_len);
+    unsigned char *uncompressed = NULL;
+    size_t uncompressed_len = 0;
+
+    assert(copy != NULL);
+    memcpy(copy, test->compressed, test->compressed_len);
+    if (backtrace_uncompress_lzma(state, copy, test->compressed_len,
+                                  ignore_error, NULL, &uncompressed,
+                                  &uncompressed_len)) {
+      fprintf(stderr, "test %s: not rejected\n", test->name);
+      ++failures;
+      backtrace_free(state, uncompressed, uncompressed_len, ignore_error, NULL);
+    } else {
+      printf("PASS: lzma %s\n", test->name);
+    }
+    free(copy);
+  }
 }
 
 // Test the hand coded samples.
@@ -543,6 +584,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 
   test_samples(state);
   test_damaged_samples(state);
+  test_invalid_samples(state);
   test_large(state);
 
   exit(failures != 0 ? EXIT_FAILURE : EXIT_SUCCESS);

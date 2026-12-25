@@ -6,6 +6,7 @@
 
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/platform_config.h>
+#include <libbacktrace/testing/instrumented_alloc.h>
 #include <libbacktrace/testing/testlib.h>
 
 #include <assert.h>
@@ -240,10 +241,6 @@ void object_file_damage(const struct object_file *file, const char *path,
 }
 
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
-
-extern uint64_t get_nr_allocs(void);
-extern void set_fail_at_alloc(uint64_t nr);
-extern void set_fail_only_at_alloc(uint64_t nr);
 
 // Whether RESULT has nothing that FULL has not. After a failure, names, lines
 // and frames may be missing, but not wrong.

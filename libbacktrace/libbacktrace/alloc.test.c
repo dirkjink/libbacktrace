@@ -7,6 +7,7 @@
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
 #include <libbacktrace/private/filenames.h>
+#include <libbacktrace/testing/instrumented_alloc.h>
 #include <libbacktrace/testing/testlib.h>
 
 #include <assert.h>
@@ -14,10 +15,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
-extern uint64_t get_nr_allocs(void);
-extern void set_fail_at_alloc(uint64_t);
-extern int at_fail_alloc_p(void);
 
 static int test1(void) __attribute__((noinline, unused));
 static int f2(int f1line) __attribute__((noinline));

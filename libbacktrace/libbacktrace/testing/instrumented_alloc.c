@@ -8,6 +8,8 @@
 // processed when including alloc.c below, such that the redefinitions of malloc
 // and realloc are only effective in alloc.c itself.
 
+#include <libbacktrace/testing/instrumented_alloc.h>
+
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
@@ -31,11 +33,6 @@ extern void *instrumented_realloc(void *ptr, size_t size);
 static uint64_t nr_allocs = 0;
 static uint64_t fail_at_alloc = 0;
 static int fail_once = 0;
-
-extern int at_fail_alloc_p(void);
-extern uint64_t get_nr_allocs(void);
-extern void set_fail_at_alloc(uint64_t nr);
-extern void set_fail_only_at_alloc(uint64_t nr);
 
 // Whether this allocation fails.
 static int fails(void) {

@@ -7,6 +7,7 @@
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
 #include <libbacktrace/testing/dwarf_unit.h>
+#include <libbacktrace/testing/instrumented_alloc.h>
 #include <libbacktrace/testing/object_file.h>
 #include <libbacktrace/testing/testlib.h>
 
@@ -431,10 +432,6 @@ static void test_damage(void) {
 }
 
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
-
-extern uint64_t get_nr_allocs(void);
-extern void set_fail_at_alloc(uint64_t nr);
-extern void set_fail_only_at_alloc(uint64_t nr);
 
 static void test_failing_allocations(void) {
   static struct dwarf_unit_sections sections;

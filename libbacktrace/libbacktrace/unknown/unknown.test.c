@@ -23,7 +23,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   object_file_path(path, sizeof path, argv[0]);
   object_file_pad(&file, 256);
 
-  for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
+  for (int flags = 0; flags <= FILE_FLAGS_MAX; ++flags) {
     object_file_set_flags(flags);
     result = object_file_syminfo(&file, path, 0x1000);
     check_error("syminfo", &result, "unknown executable format");

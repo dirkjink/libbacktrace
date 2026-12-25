@@ -358,6 +358,35 @@ static void test_program_with_name(const char *path) {
 
 #endif  // defined(HAVE_DL_ITERATE_PHDR)
 
+// A position-independent program at the addresses in the file, and a loaded
+// module that does not count.
+static void test_file_only(const char *path, int flags) {
+  const struct object_file module = debug_file();
+  struct object_file program = symbols_file();
+  struct lookup result;
+  char name[4200];
+
+  (void)snprintf(name, sizeof name, "%s.module", path);
+  object_file_write(&module, name);
+  object_file_set(&program, HEADER_TYPE, 3, 2);  // ET_DYN
+#ifdef HAVE_DL_ITERATE_PHDR
+  module_path = name;
+  module_address = 0x100000;
+#endif
+  object_file_set_flags(flags | BACKTRACE_FLAG_FILE_ONLY);
+  check_second("single position-independent file", &program, path);
+  result = object_file_syminfo(&program, path, 0x100000 + TEXT + 0x48);
+  check_symbol("not at the address of the program", &result, NULL, 0);
+  result = object_file_pcinfo(&program, path, 0x100000 + TEXT + 4);
+  check_that("not the lines of a loaded module",
+             result.frames[0].file[0] == '\0');
+#ifdef HAVE_DL_ITERATE_PHDR
+  module_path = NULL;
+  module_address = 0;
+#endif
+  object_file_remove(name);
+}
+
 static void check_changed(const char *message, const struct object_file *file,
                           const char *path, size_t offset, uint64_t value,
                           size_t width) {
@@ -900,7 +929,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   test writes: symbols, DWARF sections, extended section numbers,
   //   function descriptors, debug files found by .gnu_debuglink,
   //   .gnu_debugaltlink and build ID, .gnu_debugdata, a program with a loaded
-  //   module, a program that the system lists by a name, and files with one
+  //   module, a program that the system lists by a name, a single file
+  //   without the loaded modules, and files with one
   //   wrong field. The variants "alloc" cut the files off or change them at
   //   each byte, and make each allocation fail in turn.
   // Success criteria: an address inside a function gives its name, start and
@@ -914,10 +944,14 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   char path[1024];
 
   object_file_path(path, sizeof path, argv[0]);
-  for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
+  for (int flags = 0; flags <= FILE_FLAGS_MAX; ++flags) {
     object_file_set_flags(flags);
     test_symbols(path);
     test_lines(path);
+  }
+  for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
+    test_file_only(path, flags);
+    object_file_set_flags(flags);
 #ifdef HAVE_DL_ITERATE_PHDR
     test_module(path);
     test_program_with_name(path);

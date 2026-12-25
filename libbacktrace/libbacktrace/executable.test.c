@@ -77,14 +77,14 @@ static int fake_initialize(
 #undef backtrace_initialize
 
 // Look an address up in a new state for the program FILENAME.
-static struct lookup look_up(const char *filename, int threaded) {
+static struct lookup look_up(const char *filename, int flags) {
   struct lookup result;
   struct backtrace_state *file_state;
 
   memset(&result, 0, sizeof result);
   names_count = 0;
   file_state =
-      backtrace_create_state(filename, threaded, lookup_on_error, &result);
+      backtrace_create_state(filename, flags, lookup_on_error, &result);
   if (file_state == NULL) {
     check_that("create a state", 0);
     return result;
@@ -130,6 +130,10 @@ static void test_search(int threaded) {
   check_frame("a later name exists", &result, 0, 1, "found.c", 1, "found");
   check_that("the search ends there",
              position_of(object_name) == names_count - 1);
+
+  result = look_up("missing", threaded | BACKTRACE_FLAG_FILE_ONLY);
+  check_error("only the given file", &result, "missing");
+  check_that("no other name is tried for a single file", names_count == 1);
 
   is_forbidden = 1;
   result = look_up("forbidden", threaded);
@@ -182,7 +186,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   //   error of the symbol table during a lookup of a line.
   // Success criteria: the given name is tried first, then those of the
   //   systems, until one exists; if none does, one error names the file; a
-  //   file that exists but cannot be opened ends the search with its error.
+  //   file that exists but cannot be opened ends the search with its error;
+  //   with a state for a single file, only the given name is tried.
   //   An error of the symbol table reaches the caller, with the data of the
   //   caller.
   // Why it matters: on Linux /proc/self/exe always exists, so no other test

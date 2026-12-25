@@ -159,6 +159,11 @@ int __attribute__((noinline)) backtrace_full(
     error_callback = backtrace_ignore_error;
   }
 
+  if (state->file_only) {
+    error_callback(data, "no stack trace with a state for a single file", 0);
+    return 0;
+  }
+
   // Skip the frame of this function; there are no inlined functions in
   // it.  Count the other frames to skip as they are reported.
   bdata.skip = skip < 0 ? 0 : 1;

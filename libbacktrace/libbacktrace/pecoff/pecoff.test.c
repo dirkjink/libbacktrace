@@ -14,23 +14,26 @@
 
 #ifdef HAVE_WINDOWS_H
 
-// The library takes the addresses from the loaded modules, not from the
-// given file.
+// Without the flag for a single file, the library reads the files that Windows
+// has loaded, and not the given one.
+enum { FILE_FLAGS_MIN = BACKTRACE_FLAG_FILE_ONLY };
 
-int main(int argc ATTRIBUTE_UNUSED, char **argv) {
-  // What is tested: the symbol table of the running program at the address
-  //   where Windows has loaded it.
-  // Success criteria: the address of main() has the name "main".
-  // Why it matters: the names of functions without debug information come
-  //   from here, and with ASLR the address differs from the one in the file.
-  const uintptr_t address = (uintptr_t)&main;
-  const struct lookup result = path_syminfo(argv[0], address);
+// The running program, at the address where it is loaded.
+static void test_running_program(const char *argv0,
+                                 int (*program)(int, char **)) {
+  const uintptr_t address = (uintptr_t)program;
+  struct lookup result;
 
+  object_file_set_flags(0);
+  result = path_syminfo(argv0, address);
   check_symbol("main", &result, "main", address);
-  return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
 #else  // !defined(HAVE_WINDOWS_H)
+
+enum { FILE_FLAGS_MIN = 0 };
+
+#endif  // !defined(HAVE_WINDOWS_H)
 
 enum { IMAGE_BASE = 0x400000, SECTION = 0x1000 };
 
@@ -178,7 +181,7 @@ static void test_files(const char *path) {
   }
 }
 
-#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
 
 static void test_damage(const char *path) {
   for (int is_64 = 0; is_64 <= 1; ++is_64) {
@@ -193,7 +196,7 @@ static void test_damage(const char *path) {
   }
 }
 
-#  endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
+#endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
 
 // The name of a DWARF section, cut off after the 8 bytes of a section header.
 static void test_similar_section_name(const char *path) {
@@ -209,7 +212,8 @@ static void test_similar_section_name(const char *path) {
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the reader of PE/COFF files on small executables, PE32
   //   and PE32+, that the test writes: symbols, DWARF sections, a section
-  //   with a similar name, and files in another format. The variant "alloc"
+  //   with a similar name, and files in another format; on Windows as a
+  //   single file, and also the running program. The variant "alloc"
   //   cuts the files off or changes them at each byte, and makes each
   //   allocation fail in turn.
   // Success criteria: an address inside a function gives its name and its
@@ -226,21 +230,22 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   char path[1024];
 
   object_file_path(path, sizeof path, argv[0]);
-  for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
+  for (int flags = FILE_FLAGS_MIN; flags <= FILE_FLAGS_MAX; ++flags) {
     object_file_set_flags(flags);
     test_files(path);
   }
-  object_file_set_flags(0);
+  object_file_set_flags(FILE_FLAGS_MIN);
   test_similar_section_name(path);
   file.size = 0;
   object_file_put_text(&file, "\177ELF", 256);
   result = object_file_syminfo(&file, path, start);
   check_error("foreign file", &result, "not COFF");
-#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_damage(path);
-#  endif
+#endif
 
+#ifdef HAVE_WINDOWS_H
+  test_running_program(argv[0], main);
+#endif
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
-
-#endif  // !defined(HAVE_WINDOWS_H)

@@ -1645,8 +1645,10 @@ int backtrace_initialize(struct backtrace_state *state,
   }
 
 #ifdef HAVE_LOADQUERY
-  xcoff_add_shared_libs(state, error_callback, data, &xcoff_fileline_fn,
-                        &found_sym);
+  if (!state->file_only) {
+    xcoff_add_shared_libs(state, error_callback, data, &xcoff_fileline_fn,
+                          &found_sym);
+  }
 #endif
 
   *fileline_fn =

@@ -6112,8 +6112,9 @@ static int elf_add(struct backtrace_state *state, const char *filename,
 
   // If the executable is ET_DYN, it is either a PIE, or we are running
   // directly a shared library with .interp.  We need to wait for
-  // dl_iterate_phdr in that case to determine the actual base_address.
-  if (exe && ehdr.e_type == ET_DYN) {
+  // dl_iterate_phdr in that case to determine the actual base_address.  For a
+  // single file it is 0.
+  if (exe && ehdr.e_type == ET_DYN && !state->file_only) {
     return -1;
   }
 
@@ -6909,16 +6910,18 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
     }
   }
 
-  pd.state = state;
-  pd.error_callback = error_callback;
-  pd.data = data;
-  pd.fileline_fn = &elf_fileline_fn;
-  pd.found_sym = &found_sym;
-  pd.found_dwarf = &found_dwarf;
-  pd.exe_filename = filename;
-  pd.exe_descriptor = ret < 0 ? descriptor : -1;
+  if (!state->file_only) {
+    pd.state = state;
+    pd.error_callback = error_callback;
+    pd.data = data;
+    pd.fileline_fn = &elf_fileline_fn;
+    pd.found_sym = &found_sym;
+    pd.found_dwarf = &found_dwarf;
+    pd.exe_filename = filename;
+    pd.exe_descriptor = ret < 0 ? descriptor : -1;
 
-  dl_iterate_phdr(phdr_callback, (void *)&pd);
+    dl_iterate_phdr(phdr_callback, (void *)&pd);
+  }
 
   *fileline_fn = backtrace_publish(state, found_sym, elf_syminfo, elf_nosyms,
                                    elf_fileline_fn, elf_nodebug);

@@ -47,7 +47,9 @@ enum backtrace_flags {
   /// The state may be accessed by multiple threads simultaneously.
   BACKTRACE_FLAG_THREADED = 1,
   /// The callbacks get a struct backtrace_moredata.
-  BACKTRACE_FLAG_MOREDATA = 2
+  BACKTRACE_FLAG_MOREDATA = 2,
+  /// Only the given file is read, not the modules of the running program.
+  BACKTRACE_FLAG_FILE_ONLY = 4
 };
 
 /// \brief Creates state information for the backtrace routines.
@@ -58,6 +60,7 @@ enum backtrace_flags {
 /// \p flags passes flags as bits in an int value:
 /// - 1: THREADED (::BACKTRACE_FLAG_THREADED)
 /// - 2: MOREDATA (::BACKTRACE_FLAG_MOREDATA)
+/// - 4: FILE_ONLY (::BACKTRACE_FLAG_FILE_ONLY)
 ///
 /// If the THREADED flag is set, the state may be accessed by multiple threads
 /// simultaneously, and the library will use appropriate atomic operations. If
@@ -68,6 +71,18 @@ enum backtrace_flags {
 /// user-specified value, but will instead pass it as a pointer to a
 /// struct backtrace_moredata. This is a backward compatible approach to
 /// getting more data from the various backtrace functions.
+///
+/// If the FILE_ONLY flag is set, the state describes the file \p filename and
+/// not the running program: the modules that the program has loaded are left
+/// out, and the addresses are those in the file, as nm and addr2line show
+/// them. \p filename must not be NULL, and no other file is tried if it does
+/// not exist. Separate files with the debug info of \p filename are still
+/// found. backtrace_full() and backtrace_print() report an error for such a
+/// state, because the addresses of the stack do not belong to the file. The
+/// file must have the object file format and the byte order that the library
+/// was built for, and with ELF and XCOFF also the size of an address. The
+/// header `<libbacktrace/backtrace_supported.h>` defines
+/// BACKTRACE_SUPPORTS_FILE_ONLY as 1 if the flag may be set.
 ///
 /// Historical note: in previous versions (before July, 2026) the argument
 /// \p flags was named THREADED, and passing non-zero for it was documented as
@@ -84,7 +99,8 @@ enum backtrace_flags {
 /// most once and to save the return value for all later calls to backtrace
 /// functions.
 /// \param filename The path name of the executable file, in a permanent
-/// buffer; if it is NULL the library will try system-specific path names.
+/// buffer; if it is NULL the library will try system-specific path names,
+/// which is an error with the FILE_ONLY flag.
 /// \param flags The flags above.
 /// \param error_callback Called before returning if an error occurs.
 /// \param data Passed to \p error_callback.
@@ -119,7 +135,8 @@ typedef int (*backtrace_full_callback)(void *data, uintptr_t pc,
 /// describes it. If any call to \p callback returns a non-zero value, the
 /// stack backtrace stops; this may be used to limit the number of stack frames
 /// desired. This function will make at least one call to either \p callback or
-/// \p error_callback. It requires debug info for the executable.
+/// \p error_callback. It requires debug info for the executable, and a state
+/// without the FILE_ONLY flag.
 /// \param state The state from backtrace_create_state().
 /// \param skip The number of frames to skip; passing 0 will start the trace
 /// with the function calling backtrace_full(). Skipping all frames is an error.
@@ -155,7 +172,7 @@ LIBBACKTRACE_EXPORT extern int backtrace_simple(
 /// \brief Prints the current backtrace in a user readable format to a file.
 ///
 /// Any error messages are printed to stderr. This function requires debug info
-/// for the executable.
+/// for the executable, and a state without the FILE_ONLY flag.
 /// \param state The state from backtrace_create_state().
 /// \param skip The number of frames to skip, as in backtrace_full().
 /// \param file The file to print to.
@@ -163,7 +180,8 @@ LIBBACKTRACE_EXPORT extern void backtrace_print(struct backtrace_state *state,
                                                 int skip, FILE *file);
 
 /// \brief Finds the filename, line number and function name for a program
-/// counter in the current program.
+/// counter in the current program, or in the file of a state with the
+/// FILE_ONLY flag.
 ///
 /// This will normally call the callback function exactly once. However, if
 /// \p pc happens to describe an inlined call, and the debugging information
@@ -195,7 +213,8 @@ typedef void (*backtrace_syminfo_callback)(void *data, uintptr_t pc,
                                            uintptr_t symval, uintptr_t symsize);
 
 /// \brief Finds the symbol of a function or variable by an address or program
-/// counter in the current program.
+/// counter in the current program, or in the file of a state with the
+/// FILE_ONLY flag.
 ///
 /// This will call either \p callback or \p error_callback exactly once, except
 /// that the first use of a state also reads the loaded modules: it calls \p

@@ -109,6 +109,14 @@ foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
         SYSTEM_BUILD_ID_DIR="${build_id_dir}/")
       list(APPEND definitions LIBBACKTRACE_TEST_BUILD_ID_DIR="${build_id_dir}")
     endif()
+    if(base STREQUAL "xcoff")
+      # The modules that the test names, on every system.
+      target_compile_definitions(libbacktrace_${library} PRIVATE loadquery=libbacktrace_test_loadquery)
+      if(NOT HAVE_LOADQUERY)
+        target_compile_definitions(libbacktrace_${library} PRIVATE HAVE_LOADQUERY)
+        target_include_directories(libbacktrace_${library} PUBLIC libbacktrace/testing/aix)
+      endif()
+    endif()
     libbacktrace_add_unit_test(libbacktrace/${base}/${base}.test.c VARIANT ${variant}
       LIBRARY libbacktrace_${library}
       DEFINITIONS ${definitions}

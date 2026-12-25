@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #ifdef HAVE_LOADQUERY
@@ -1468,7 +1469,9 @@ static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
   const b_ar_hdr *ar_hdr;
   off_t off;
   off_t len;
-  int memlen;
+  size_t memlen;
+  struct stat st;
+  off_t members;
 
   *found_sym = 0;
 
@@ -1489,11 +1492,19 @@ static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
 
   memlen = strlen(member);
 
+  // The headers of the members do not overlap, which limits their number.  A
+  // damaged archive could lead back to a member that we have seen.
+  if (fstat(descriptor, &st) < 0) {
+    error_callback(data, "fstat", errno);
+    goto fail;
+  }
+  members = st.st_size / (off_t)sizeof(b_ar_hdr);
+
   // Read offset of first archive member.
   if (!xcoff_parse_decimal(fl_hdr.fl_fstmoff, sizeof fl_hdr.fl_fstmoff, &off)) {
     goto fail;
   }
-  while (off != 0) {
+  while (off != 0 && members-- > 0) {
     // Map archive member header and member name.
 
     if (!backtrace_get_view(state, descriptor, off, sizeof(b_ar_hdr) + memlen,
@@ -1509,8 +1520,8 @@ static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
       backtrace_release_view(state, &view, error_callback, data);
       break;
     }
-    if (len == memlen && !memcmp(ar_hdr->ar_name, member, memlen)) {
-      off = (off + sizeof(b_ar_hdr) + memlen + 1) & ~1;
+    if ((size_t)len == memlen && !memcmp(ar_hdr->ar_name, member, memlen)) {
+      off = (off_t)(((size_t)off + sizeof(b_ar_hdr) + memlen + 1) & ~(size_t)1);
 
       // The archive can contain several members with the same name
       // (e.g. 32-bit and 64-bit), so continue if not ok.

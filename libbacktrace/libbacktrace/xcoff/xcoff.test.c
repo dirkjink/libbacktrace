@@ -4,14 +4,19 @@
 
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
+#include <libbacktrace/private/platform_config.h>
 #include <libbacktrace/testing/dwarf_unit.h>
 #include <libbacktrace/testing/object_file.h>
 #include <libbacktrace/testing/testlib.h>
 
+#include <errno.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ldr.h>
+#include <unistd.h>
 
 // The reader is compiled for one size only; the build runs the test for both.
 #define IS_64 (BACKTRACE_XCOFF_SIZE == 64)
@@ -344,6 +349,149 @@ static void test_modules(const char *path) {
   check_frame("in neither module", &result, 0, 1, "", 0, "");
 }
 
+enum {
+  MODULE_START = 0x7000000,
+  F_SHROBJ = 0x2000,
+  FLAGS_OFFSET = 18,  // In both file headers.
+};
+
+// The loaded modules: ld_info structures one after the other.
+static union {
+  struct ld_info first;
+  char bytes[2048];
+} loaded;
+static size_t loaded_size;
+
+// The library is built with this name instead of loadquery().
+extern int libbacktrace_test_loadquery(int flags, void *buffer,
+                                       unsigned int length);
+int libbacktrace_test_loadquery(int flags ATTRIBUTE_UNUSED, void *buffer,
+                                unsigned int length) {
+  // Small buffers are refused, as with many modules.
+  if (loaded_size != 0 && length < sizeof loaded.bytes) {
+    errno = ENOMEM;
+    return -1;
+  }
+  memset(buffer, 0, length);
+  memcpy(buffer, &loaded, loaded_size);
+  return 0;
+}
+
+// Add the module FILE at START to the list, or MEMBER of the archive FILE.
+static void load_module(const char *file, const char *member, uintptr_t start) {
+  static size_t last;
+  const size_t names = offsetof(struct ld_info, ldinfo_filename);
+  struct ld_info info;
+  const size_t at = loaded_size;
+
+  if (at != 0) {
+    const unsigned int next = (unsigned int)(at - last);
+    memcpy(loaded.bytes + last + offsetof(struct ld_info, ldinfo_next), &next,
+           sizeof next);
+  }
+  memset(&info, 0, sizeof info);
+  info.ldinfo_textorg = (void *)start;
+  memcpy(loaded.bytes + at, &info, names);
+  loaded_size += names;
+  memcpy(loaded.bytes + loaded_size, file, strlen(file) + 1);
+  loaded_size += strlen(file) + 1;
+  memcpy(loaded.bytes + loaded_size, member, strlen(member) + 1);
+  loaded_size += strlen(member) + 1;
+  loaded_size = (loaded_size + 15) & ~(size_t)15;
+  last = at;
+}
+
+static void put_decimal(struct object_file *file, size_t value, size_t width) {
+  char text[32];
+
+  (void)snprintf(text, sizeof text, "%-*zu", (int)width, value);
+  object_file_put_bytes(file, text, width);
+}
+
+// A big archive with CONTENT twice: as "other.o" and as "shr.o". The last
+// member refers to NEXT.
+static struct object_file archive_file(const struct object_file *content,
+                                       size_t next) {
+  static const char *const names[] = {"other.o", "shr.o"};
+  struct object_file file = {.size = 0};
+
+  object_file_put_text(&file, "<bigaf>\n", 8);
+  object_file_pad(&file, 68);
+  put_decimal(&file, 128, 20);
+  object_file_pad(&file, 128);
+  for (size_t i = 0; i < 2; ++i) {
+    const size_t length = strlen(names[i]);
+    const size_t start = (file.size + 112 + length + 3) & ~(size_t)1;
+    const size_t end = (start + content->size + 1) & ~(size_t)1;
+
+    put_decimal(&file, content->size, 20);
+    put_decimal(&file, i == 0 ? end : next, 20);
+    for (int j = 0; j < 17; ++j) {
+      put_decimal(&file, 0, 4);
+    }
+    put_decimal(&file, length, 4);
+    object_file_put_bytes(&file, names[i], length);
+    object_file_pad(&file, start);
+    object_file_put_bytes(&file, content->data, content->size);
+    object_file_pad(&file, end);
+  }
+  return file;
+}
+
+// A program with symbols, a shared object and a member of an archive.
+static void test_loaded_modules(const char *path) {
+  const uintptr_t second_start = MODULE_START + 0x10000;
+  const struct object_file program = xcoff_file();
+  struct object_file module = xcoff_debug_file();
+  struct object_file archive;
+  struct lookup result;
+  char buffer[2048];
+  char *directory = buffer;
+  char module_path[4200];
+  char archive_path[4200];
+
+  // Only names that start with a slash count.
+  if (getcwd(buffer, sizeof buffer) == NULL) {
+    perror("getcwd");
+    exit(EXIT_FAILURE);
+  }
+  if (LIBBACKTRACE_IS(DOS_PATHS)) {
+    // The drive is the current one.
+    directory += buffer[1] == ':' ? 2 : 0;
+    for (char *p = directory; *p != '\0'; ++p) {
+      *p = *p == '\\' ? '/' : *p;
+    }
+  }
+  (void)snprintf(module_path, sizeof module_path, "%s/%s.so", directory, path);
+  (void)snprintf(archive_path, sizeof archive_path, "%s/%s.a", directory, path);
+  object_file_set(&module, FLAGS_OFFSET, F_SHROBJ, 2);
+  archive = archive_file(&module, 0);
+  object_file_write(&module, module_path);
+  object_file_write(&archive, archive_path);
+  load_module("relative", "", 1);
+  load_module(module_path, "", MODULE_START);
+  load_module(archive_path, "shr.o", second_start);
+
+  result = object_file_pcinfo(&program, path, MODULE_START + TEXT_OFFSET + 4);
+  check_plain_line("shared object", &result);
+  result = object_file_pcinfo(&program, path, second_start + TEXT_OFFSET + 4);
+  check_plain_line("member of an archive", &result);
+  result = object_file_syminfo(&program, path,
+                               (uintptr_t)(TEXT_BASE + TEXT_OFFSET + 0x18));
+  check_symbol("symbol of the program", &result, "first",
+               (uintptr_t)(TEXT_BASE + TEXT_OFFSET + 0x10));
+
+  // A chain of members that goes round, without the one that is loaded.
+  archive = archive_file(&module, 128);
+  object_file_write(&archive, archive_path);
+  load_module(archive_path, "missing.o", second_start);
+  result = object_file_pcinfo(&program, path, MODULE_START + TEXT_OFFSET + 4);
+  check_plain_line("archive without an end", &result);
+  loaded_size = 0;
+  object_file_remove(module_path);
+  object_file_remove(archive_path);
+}
+
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
 
 static void test_damage(const char *path) {
@@ -363,12 +511,14 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the reader of XCOFF files on small executables that the
   //   test writes: symbols, DWARF sections, the line numbers of XCOFF, and a
   //   file in another format; and two modules, one with DWARF, one with the
-  //   line numbers of XCOFF. The variants "alloc" cut the files off or
-  //   change them at each byte, and make each allocation fail in turn.
+  //   line numbers of XCOFF; and loaded modules, also in an archive, that a
+  //   replacement of loadquery() names. The variants "alloc" cut the files
+  //   off or change them at each byte, and make each allocation fail in turn.
   // Success criteria: an address inside a function gives its name without
   //   the period of the file, its start and size, or its file and line; an
   //   address behind its end and a variable give no name; what is missing
-  //   gives one error that says so; a damaged file ends without a crash.
+  //   gives one error that says so; a damaged file ends without a crash, and
+  //   a damaged archive ends at all.
   // Why it matters: it shows on every system that the directory xcoff/
   //   works; no CI job runs AIX.
   char path[1024];
@@ -381,6 +531,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   }
   object_file_set_flags(0);
   test_modules(path);
+  test_loaded_modules(path);
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_damage(path);
 #endif

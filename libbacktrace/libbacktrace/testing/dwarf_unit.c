@@ -495,7 +495,17 @@ static void put_line_table(struct builder *b) {
   }
   put_row(line, 1, 0, 9);      // line 10
   put_row(line, 2, 0x20, -5);  // line 5
-  put_row(line, 1, 0x10, 8);   // line 13
+  if (options->with_defined_file) {
+    static const char define[] =
+        "\x03"
+        "defined.c\0"
+        "\x01\0";  // and a zero
+
+    object_file_put(line, 0, 1);
+    put_uleb(line, sizeof define);
+    object_file_put_bytes(line, define, sizeof define);
+  }
+  put_row(line, options->with_defined_file ? 3 : 1, 0x10, 8);  // line 13
   object_file_put(line, 2, 1);
   put_uleb(line, options->size - 0x30 - options->first_line);
   put_end_sequence(line);

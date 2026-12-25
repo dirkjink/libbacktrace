@@ -509,6 +509,9 @@ struct line_header {
   size_t filenames_count;
   // The filenames.
   const char **filenames;
+  // The number of entries that filenames has room for, if DW_LNE_define_file
+  // made it larger, and 0 otherwise.
+  size_t filenames_alc;
 };
 
 // A format description from a line header.
@@ -2937,8 +2940,11 @@ static void free_line_header(struct backtrace_state *state,
     backtrace_free(state, hdr->dirs, hdr->dirs_count * sizeof(const char *),
                    error_callback, data);
   }
-  backtrace_free(state, hdr->filenames, hdr->filenames_count * sizeof(char *),
-                 error_callback, data);
+  backtrace_free(
+      state, hdr->filenames,
+      (hdr->filenames_alc != 0 ? hdr->filenames_alc : hdr->filenames_count) *
+          sizeof(char *),
+      error_callback, data);
 }
 
 // If NAME is relative, return it relative to the compilation directory
@@ -3356,17 +3362,90 @@ static int add_to_lineno(int lineno, int64_t delta) {
   return (int)((unsigned int)lineno + (unsigned int)delta);
 }
 
+// Read the arguments of DW_LNE_define_file, and append the file to the list of
+// HDR.  Returns 1 on success, 0 on failure.
+
+static int read_defined_file(struct backtrace_state *state,
+                             struct dwarf_buf *line_buf,
+                             struct line_header *hdr) {
+  const char *filename;
+  uint64_t dir_index;
+
+  filename = read_string(line_buf);
+  if (filename == NULL) {
+    return 0;
+  }
+  dir_index = read_uleb128(line_buf);
+  // Ignore the time and the length.
+  read_uleb128(line_buf);
+  read_uleb128(line_buf);
+
+  if (!IS_ABSOLUTE_PATH(filename)) {
+    const char *dir;
+    size_t dir_len;
+    size_t filename_len;
+    char *p;
+
+    if (dir_index >= hdr->dirs_count) {
+      dwarf_buf_error(line_buf,
+                      ("invalid directory index "
+                       "in line number program"),
+                      0);
+      return 0;
+    }
+    dir = hdr->dirs[dir_index];
+    // Without a compilation directory, the name stays as it is.
+    if (dir != NULL) {
+      dir_len = strlen(dir);
+      filename_len = strlen(filename);
+      p = ((char *)backtrace_alloc(state, dir_len + filename_len + 2,
+                                   line_buf->error_callback, line_buf->data));
+      if (p == NULL) {
+        return 0;
+      }
+      memcpy(p, dir, dir_len);
+      // The separator is a slash on DOS-based file systems too, also if the
+      // names use backslashes.
+      p[dir_len] = '/';
+      memcpy(p + dir_len + 1, filename, filename_len + 1);
+      filename = p;
+    }
+  }
+
+  if (hdr->filenames_count >= hdr->filenames_alc) {
+    const size_t alc = (2 * hdr->filenames_count) + 8;
+    const char **filenames;
+
+    filenames = ((const char **)backtrace_alloc(
+        state, alc * sizeof(char *), line_buf->error_callback, line_buf->data));
+    if (filenames == NULL) {
+      return 0;
+    }
+    if (hdr->filenames_count > 0) {
+      memcpy(filenames, hdr->filenames, hdr->filenames_count * sizeof(char *));
+    }
+    backtrace_free(
+        state, hdr->filenames,
+        (hdr->filenames_alc != 0 ? hdr->filenames_alc : hdr->filenames_count) *
+            sizeof(char *),
+        line_buf->error_callback, line_buf->data);
+    hdr->filenames = filenames;
+    hdr->filenames_alc = alc;
+  }
+  hdr->filenames[hdr->filenames_count] = filename;
+  ++hdr->filenames_count;
+  return 1;
+}
+
 // Read the line program, adding line mappings to VEC.  Return 1 on
 // success, 0 on failure.
 
 static int read_line_program(struct backtrace_state *state,
-                             struct dwarf_data *ddata,
-                             const struct line_header *hdr,
+                             struct dwarf_data *ddata, struct line_header *hdr,
                              struct dwarf_buf *line_buf,
                              struct line_vector *vec) {
   uint64_t address;
   unsigned int op_index;
-  const char *reset_filename;
   const char *filename;
   int lineno;
   unsigned int disc;
@@ -3381,12 +3460,7 @@ static int read_line_program(struct backtrace_state *state,
   // file.
   have_address = 0;
   discarded = 0;
-  if (hdr->filenames_count > 1) {
-    reset_filename = hdr->filenames[1];
-  } else {
-    reset_filename = "";
-  }
-  filename = reset_filename;
+  filename = hdr->filenames_count > 1 ? hdr->filenames[1] : "";
   lineno = 1;
   disc = 0;
   while (line_buf->left > 0) {
@@ -3421,7 +3495,7 @@ static int read_line_program(struct backtrace_state *state,
           // information from the compilation unit.
           address = 0;
           op_index = 0;
-          filename = reset_filename;
+          filename = hdr->filenames_count > 1 ? hdr->filenames[1] : "";
           lineno = 1;
           disc = 0;
           have_address = 0;
@@ -3434,57 +3508,11 @@ static int read_line_program(struct backtrace_state *state,
             discarded = is_discarded_address(address, hdr->addrsize);
           }
           break;
-        case DW_LNE_define_file: {
-          const char *f;
-          unsigned int dir_index;
-
-          f = read_string(line_buf);
-          if (f == NULL) {
+        case DW_LNE_define_file:
+          if (!read_defined_file(state, line_buf, hdr)) {
             return 0;
           }
-          dir_index = (unsigned int)read_uleb128(line_buf);
-          // Ignore that time and length.
-          read_uleb128(line_buf);
-          read_uleb128(line_buf);
-          if (IS_ABSOLUTE_PATH(f)) {
-            filename = f;
-          } else {
-            const char *dir;
-            size_t dir_len;
-            size_t f_len;
-            char *p;
-
-            if (dir_index < hdr->dirs_count) {
-              dir = hdr->dirs[dir_index];
-            } else {
-              dwarf_buf_error(line_buf,
-                              ("invalid directory index "
-                               "in line number program"),
-                              0);
-              return 0;
-            }
-            if (dir == NULL) {
-              // The unit has no compilation directory.
-              filename = f;
-              break;
-            }
-            dir_len = strlen(dir);
-            f_len = strlen(f);
-            p = ((char *)backtrace_alloc(state, dir_len + f_len + 2,
-                                         line_buf->error_callback,
-                                         line_buf->data));
-            if (p == NULL) {
-              return 0;
-            }
-            memcpy(p, dir, dir_len);
-            // The separator is a slash on DOS-based file systems too, also if
-            // the
-            // names use backslashes.
-            p[dir_len] = '/';
-            memcpy(p + dir_len + 1, f, f_len + 1);
-            filename = p;
-          }
-        } break;
+          break;
         case DW_LNE_set_discriminator:
           disc = (unsigned int)read_uleb128(line_buf);
           break;

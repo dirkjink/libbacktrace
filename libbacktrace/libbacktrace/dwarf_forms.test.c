@@ -265,6 +265,21 @@ static void test_missing_lines(void) {
               13, "outer");
 }
 
+static void test_defined_file(void) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options = plain_unit(4, START);
+  struct lookup result;
+
+  memset(&sections, 0, sizeof sections);
+  options.with_defined_file = 1;
+  (void)add_unit(&sections, &options);
+  result = look_up(&sections, NULL, 0, START + 4);
+  check_plain_line("before a defined file", &result);
+  result = look_up(&sections, NULL, 0, START + 0x34);
+  check_frame("defined file", &result, 0, 1, "/build/include/defined.c", 13,
+              "outer");
+}
+
 static int on_moredata_frame(void *data, uintptr_t pc, const char *filename,
                              int line, const char *function) {
   const struct backtrace_moredata *more = data;
@@ -478,6 +493,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   test_type_unit();
   test_discarded_function();
   test_missing_lines();
+  test_defined_file();
   test_flags();
   test_decl_line();
   test_damage();

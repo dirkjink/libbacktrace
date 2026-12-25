@@ -3669,7 +3669,7 @@ static int read_line_info(struct backtrace_state *state,
   if (ln == NULL) {
     goto fail;
   }
-  ln->pc = (uintptr_t)-1;
+  ln->pc = UINTPTR_MAX;
   ln->filename = NULL;
   ln->lineno = 0;
   ln->disc = 0;

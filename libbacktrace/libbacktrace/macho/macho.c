@@ -411,10 +411,10 @@ static int macho_symbol_search(const void *vkey, const void *ventry) {
   if (addr < entry->address) {
     return -1;
   }
-  if (entry->name[0] == '\0' && entry->address == ~(uintptr_t)0) {
+  if (entry->name[0] == '\0' && entry->address == UINTPTR_MAX) {
     return -1;
   }
-  if ((entry + 1)->name[0] == '\0' && (entry + 1)->address == ~(uintptr_t)0) {
+  if ((entry + 1)->name[0] == '\0' && (entry + 1)->address == UINTPTR_MAX) {
     return -1;
   }
   if (addr >= (entry + 1)->address) {
@@ -574,7 +574,7 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
 
   // Add a trailing sentinel symbol.
   macho_symbols[j].name = "";
-  macho_symbols[j].address = ~(uintptr_t)0;
+  macho_symbols[j].address = UINTPTR_MAX;
 
   backtrace_qsort(macho_symbols, ndefs + 1, sizeof(struct macho_symbol),
                   macho_symbol_compare);

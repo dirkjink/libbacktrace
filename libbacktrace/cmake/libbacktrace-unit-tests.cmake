@@ -487,6 +487,10 @@ endforeach()
 libbacktrace_add_unit_test(libbacktrace/moredata.test.c OPTIONS -O)
 libbacktrace_add_unit_test(libbacktrace/print.test.c SOURCES ${libbacktrace_object_file_sources})
 libbacktrace_add_unit_test(libbacktrace/publish.test.c SOURCES ${libbacktrace_object_file_sources})
+if(HAVE_GETIPINFO AND NOT WIN32 AND NOT CYGWIN)
+  # Signals of POSIX, and an unwinder that knows an interrupted frame.
+  libbacktrace_add_unit_test(libbacktrace/signal.test.c)
+endif()
 libbacktrace_add_unit_test(libbacktrace/skip.test.c SOURCES ${libbacktrace_object_file_sources})
 libbacktrace_add_unit_test(libbacktrace/skip.test.c VARIANT alloc
   LIBRARY libbacktrace_instrumented_alloc

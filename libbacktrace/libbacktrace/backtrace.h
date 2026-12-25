@@ -107,7 +107,7 @@ LIBBACKTRACE_EXPORT extern struct backtrace_state *backtrace_create_state(
 /// \param lineno The line number in \p filename containing \p pc, or 0 if not
 /// available.
 /// \param function The name of the function containing \p pc, or NULL if not
-/// available.
+/// available. It comes from the symbol table if the debug info lacks it.
 /// \return 0 to continue tracing.
 typedef int (*backtrace_full_callback)(void *data, uintptr_t pc,
                                        const char *filename, int lineno,

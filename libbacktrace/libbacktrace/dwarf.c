@@ -4365,10 +4365,64 @@ static const struct unit_code *read_unit_code(
   return code;
 }
 
+// Data passed to dwarf_symname_callback.
+
+struct dwarf_symname {
+  // If state->moredata is set, a syminfo function should pass a
+  // backtrace_moredata struct whose backtrace_data field is our data.  Make
+  // our data look like that too, so that the callback doesn't depend on
+  // which of the two it gets.
+  struct backtrace_moredata md;
+  // The symbol name, or NULL.
+  const char *name;
+};
+
+// Record the symbol name for dwarf_symname.
+
+static void dwarf_symname_callback(void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
+                                   const char *symname,
+                                   uintptr_t symval ATTRIBUTE_UNUSED,
+                                   uintptr_t symsize ATTRIBUTE_UNUSED) {
+  struct backtrace_moredata *md = (struct backtrace_moredata *)vdata;
+  struct dwarf_symname *symdata = (struct dwarf_symname *)md->backtrace_data;
+
+  symdata->name = symname;
+}
+
+// Ignore errors in dwarf_symname, such as a missing symbol table.
+
+static void dwarf_symname_error_callback(void *vdata ATTRIBUTE_UNUSED,
+                                         const char *msg ATTRIBUTE_UNUSED,
+                                         int errnum ATTRIBUTE_UNUSED) {}
+
+// Return the name of the symbol at PC from the symbol table, or NULL.
+
+static const char *dwarf_symname(struct backtrace_state *state, uintptr_t pc) {
+  syminfo syminfo_fn;
+  struct dwarf_symname symdata;
+
+  if (!state->threaded) {
+    syminfo_fn = state->syminfo_fn;
+  } else {
+    syminfo_fn = backtrace_atomic_load_pointer(&state->syminfo_fn);
+  }
+  if (syminfo_fn == NULL) {
+    return NULL;
+  }
+
+  memset(&symdata, 0, sizeof symdata);
+  symdata.md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
+  symdata.md.backtrace_data = &symdata;
+  syminfo_fn(state, pc, dwarf_symname_callback, dwarf_symname_error_callback,
+             &symdata);
+  return symdata.name;
+}
+
 // Look for a PC in the DWARF mapping for one module.  On success,
 // call CALLBACK and return whatever it returns.  On error, call
 // ERROR_CALLBACK and return 0.  Sets *FOUND to 1 if the PC is found,
-// 0 if not.
+// 0 if not.  Where the debug info of a unit lacks the function, its name
+// comes from the symbol table.
 
 static int dwarf_lookup_pc(struct backtrace_state *state,
                            struct dwarf_data *ddata, uintptr_t pc,
@@ -4472,7 +4526,8 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
       return dwarf_lookup_pc(state, ddata, pc, callback, error_callback, data,
                              found);
     }
-    return call_callback(state, callback, data, pc, NULL, 0, NULL, 0, 0);
+    return call_callback(state, callback, data, pc, NULL, 0,
+                         dwarf_symname(state, pc), 0, 0);
   }
 
   // Search for PC within this unit.
@@ -4509,14 +4564,15 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
       }
     }
 
-    return call_callback(state, callback, data, pc, filename, 0, NULL, 0, 0);
+    return call_callback(state, callback, data, pc, filename, 0,
+                         dwarf_symname(state, pc), 0, 0);
   }
 
   // Search for function name within this unit.
 
   if (code->function_addrs_count == 0) {
     return call_callback(state, callback, data, pc, ln->filename, ln->lineno,
-                         NULL, (unsigned int)ln->disc, 0);
+                         dwarf_symname(state, pc), (unsigned int)ln->disc, 0);
   }
 
   p = ((struct function_addrs *)bsearch(
@@ -4524,7 +4580,7 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
       sizeof(struct function_addrs), function_addrs_search));
   if (p == NULL) {
     return call_callback(state, callback, data, pc, ln->filename, ln->lineno,
-                         NULL, (unsigned int)ln->disc, 0);
+                         dwarf_symname(state, pc), (unsigned int)ln->disc, 0);
   }
 
   // Here pc >= p->low && pc < (p + 1)->low.  The function_addrs are
@@ -4551,7 +4607,7 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
   }
   if (fmatch == NULL) {
     return call_callback(state, callback, data, pc, ln->filename, ln->lineno,
-                         NULL, (unsigned int)ln->disc, 0);
+                         dwarf_symname(state, pc), (unsigned int)ln->disc, 0);
   }
 
   function = fmatch->function;
@@ -4566,61 +4622,10 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
     return ret;
   }
 
-  return call_callback(state, callback, data, pc, filename, lineno,
-                       function->name, disc, function->decl_lineno);
-}
-
-// Data passed to dwarf_symname_callback.
-
-struct dwarf_symname {
-  // If state->moredata is set, a syminfo function should pass a
-  // backtrace_moredata struct whose backtrace_data field is our data.  Make
-  // our data look like that too, so that the callback doesn't depend on
-  // which of the two it gets.
-  struct backtrace_moredata md;
-  // The symbol name, or NULL.
-  const char *name;
-};
-
-// Record the symbol name for dwarf_symname.
-
-static void dwarf_symname_callback(void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
-                                   const char *symname,
-                                   uintptr_t symval ATTRIBUTE_UNUSED,
-                                   uintptr_t symsize ATTRIBUTE_UNUSED) {
-  struct backtrace_moredata *md = (struct backtrace_moredata *)vdata;
-  struct dwarf_symname *symdata = (struct dwarf_symname *)md->backtrace_data;
-
-  symdata->name = symname;
-}
-
-// Ignore errors in dwarf_symname, such as a missing symbol table.
-
-static void dwarf_symname_error_callback(void *vdata ATTRIBUTE_UNUSED,
-                                         const char *msg ATTRIBUTE_UNUSED,
-                                         int errnum ATTRIBUTE_UNUSED) {}
-
-// Return the name of the symbol at PC from the symbol table, or NULL.
-
-static const char *dwarf_symname(struct backtrace_state *state, uintptr_t pc) {
-  syminfo syminfo_fn;
-  struct dwarf_symname symdata;
-
-  if (!state->threaded) {
-    syminfo_fn = state->syminfo_fn;
-  } else {
-    syminfo_fn = backtrace_atomic_load_pointer(&state->syminfo_fn);
-  }
-  if (syminfo_fn == NULL) {
-    return NULL;
-  }
-
-  memset(&symdata, 0, sizeof symdata);
-  symdata.md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-  symdata.md.backtrace_data = &symdata;
-  syminfo_fn(state, pc, dwarf_symname_callback, dwarf_symname_error_callback,
-             &symdata);
-  return symdata.name;
+  return call_callback(
+      state, callback, data, pc, filename, lineno,
+      function->name != NULL ? function->name : dwarf_symname(state, pc), disc,
+      function->decl_lineno);
 }
 
 // Return the file/line information for a PC using the DWARF mapping

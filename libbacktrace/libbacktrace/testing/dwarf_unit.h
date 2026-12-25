@@ -106,7 +106,8 @@ struct unit_options {
   unsigned discarded_size;
   // "inner" has a linkage name of its own in front of its line.
   int with_linkage_name;
-  int without_lines;  // The unit does not refer to its line table.
+  int without_function;  // "outer" has no address, so no code is its own.
+  int without_lines;     // The unit does not refer to its line table.
   // Line 13 is in "/build/include/defined.c", which the line program defines.
   // From version 5 on, the opcode does not exist any more.
   int with_defined_file;

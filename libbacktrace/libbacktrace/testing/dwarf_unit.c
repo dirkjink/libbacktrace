@@ -565,7 +565,9 @@ uint64_t add_unit(struct dwarf_unit_sections *sections,
 
   begin_entry(&b, TAG_SUBPROGRAM, 1);
   put_string_attribute(&b, AT_NAME, "outer");
-  put_range(&b, options->start, options->size);
+  if (!options->without_function) {
+    put_range(&b, options->start, options->size);
+  }
   if (options->with_unused) {
     put_unused_attributes(&b);
   }

@@ -103,6 +103,7 @@ numbers does that, so it is slower than the later ones.
 
 Where debug information is missing, the first two and `backtrace_pcinfo()`
 fall back to the symbol table: you get the function name, but no file or line.
+The same goes for a function that incomplete debug information leaves out.
 
 ## Format the frames yourself
 
@@ -426,7 +427,7 @@ beside the program, which `dsymutil app` creates.
 | --- | --- |
 | Function names, but `???:0` or `:0` for the position | The code was compiled without `-g`. |
 | Only `???` for your own functions | The program was stripped completely. Use `strip -g`, or keep a [debug file](#ship-without-debug-information). |
-| File and line, but `???` for the function | The program was compiled with `-gsplit-dwarf`. The library does not read `.dwo` files; compile without that option. |
+| File and line, but inlined functions can be missing | The program was compiled with `-gsplit-dwarf`. The library does not read `.dwo` files and takes the names from the symbol table; compile without that option. |
 | `???` for a library opened with `dlopen()` | On ELF systems and macOS, the library sees only the modules that were loaded when it first read debug information; on Windows, a state sees later ones only with the flag THREADED. Open plugins before the first backtrace if you can. |
 | Error callback with `errnum` -1 | There is no usable debug information or symbol table. If `errnum` is greater than 0, it is an `errno` value. |
 | Every call reports "failed to read executable information" | The first attempt failed, and the state remembers that. The error of the first call names the cause. |

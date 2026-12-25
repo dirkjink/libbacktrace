@@ -102,6 +102,12 @@ libbacktrace_add_unit_test(libbacktrace/dwarf_forms.test.c VARIANT alloc
   DEFINITIONS LIBBACKTRACE_TEST_FAILING_ALLOC
   SOURCES ${libbacktrace_object_file_sources})
 
+if(CMAKE_USE_PTHREADS_INIT)
+  libbacktrace_add_unit_test(libbacktrace/dwarf_nesting.test.c
+    SOURCES ${libbacktrace_object_file_sources}
+    LIBRARIES Threads::Threads)
+endif()
+
 # The reader of each object file format, on every platform: the test program,
 # which most of them cannot read, and the files that the test of the reader
 # writes.

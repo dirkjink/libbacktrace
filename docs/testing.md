@@ -221,7 +221,7 @@ change.
 
 ### Parts of the library {#parts}
 
-`sort.test.c`, `mmap.test.c`, `view.test.c`, `read.test.c`, `dwarf_forms.test.c` and
+`sort.test.c`, `mmap.test.c`, `view.test.c`, `read.test.c`, `dwarf_forms.test.c`, `dwarf_nesting.test.c` and
 `elf/elf_{zlib,zstd,lzma}.test.c` call internal functions. They find the cause of a
 failure faster than a wrong backtrace does. The tests
 `libbacktrace.private.platform_config.*` check that certain mistakes do not compile.
@@ -281,7 +281,7 @@ setarch --addr-no-randomize ctest --test-dir build/tsan -R '^libbacktrace\.threa
 | Change | Test |
 | --- | --- |
 | a branch of a reader, a damaged file | a case in the `*.test.c` of that reader, with a [crafted file](#crafted) |
-| a form of debug information | `dwarf_forms.test.c` |
+| a form of debug information | `dwarf_forms.test.c`; `dwarf_nesting.test.c` for depth |
 | something that a compiler writes | [the program for other systems](#foreign-programs) |
 | behavior of the running program | `backtrace.test.c`, or a test of its own |
 | a crash with some input | the input in the [corpus](#fuzzing), and a case that names the cause |

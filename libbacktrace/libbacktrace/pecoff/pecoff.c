@@ -941,6 +941,8 @@ dll_notification(ULONG reason, struct dll_notification_data *notification_data,
   int found_dwarf;
   HMODULE module_handle;
 
+  // What was read about a DLL stays when it is unloaded: another thread may be
+  // reading it, and the program may still want names for old addresses.
   if (reason != LDR_DLL_NOTIFICATION_REASON_LOADED) {
     return;
   }

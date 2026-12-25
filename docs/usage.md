@@ -421,6 +421,17 @@ the symbol table, so function names still appear.
 On macOS, the library reads the debug information from the `.dSYM` directory
 beside the program, which `dsymutil app` creates.
 
+## Programs that unload modules
+
+The library keeps what it has read about a shared library or DLL, also after
+the program has unloaded it. Two limits follow:
+
+- **A module at the address of an unloaded one** can get the names of the old
+  one.
+- **On Windows, a state with the flag THREADED** reads every DLL that is
+  loaded. Loading and unloading DLLs again and again therefore takes more
+  memory each time.
+
 ## Troubleshooting
 
 | Symptom | Cause and remedy |

@@ -22,11 +22,13 @@ enum {
   STACK_SIZE = 128 * 1024,
   // The library allows this many functions inside of each other.
   MAX_FUNCTIONS = 1024,
+  // And this many references from a function to its name.
+  MAX_REFERENCES = 64,
   BLOCKS = 100000,
 };
 
 // The entries that the abbreviations describe.
-enum { END, UNIT, FUNCTION, INLINED, BLOCK };
+enum { END, UNIT, FUNCTION, INLINED, BLOCK, NAME, REFERENCE, CODE };
 
 static const unsigned char abbreviations[] = {
     // Compile unit: name, line table, address and size.
@@ -39,7 +41,12 @@ static const unsigned char abbreviations[] = {
     INLINED, 0x1d, 1, 0x03, FORM_STRING, 0x11, FORM_ADDR, 0x12, FORM_DATA4,
     0x58, FORM_DATA1, 0x59, FORM_DATA2, 0, 0,
     // Block without attributes.
-    BLOCK, 0x0b, 1, 0, 0, 0};
+    BLOCK, 0x0b, 1, 0, 0,
+    // Function without code: with a name, or with a reference to another one.
+    NAME, 0x2e, 0, 0x03, FORM_STRING, 0, 0, REFERENCE, 0x2e, 0, 0x31, FORM_REF4,
+    0, 0,
+    // Function with code and a reference.
+    CODE, 0x2e, 0, 0x31, FORM_REF4, 0x11, FORM_ADDR, 0x12, FORM_DATA4, 0, 0, 0};
 
 // .debug_info with one unit.
 static unsigned char info[4 * BLOCKS];
@@ -232,15 +239,74 @@ static void test_functions(void) {
   }
 }
 
+static void test_too_many_functions(void) {
+  const struct frames frames = look_up_functions(MAX_FUNCTIONS + 1);
+
+  check_that("too many functions inside of each other",
+             frames.errors == 1 &&
+                 strstr(frames.message, "nested too deeply") != NULL &&
+                 frames.count == 1 && frames.has_right_lines &&
+                 frames.last_function[0] == '\0');
+}
+
+// A function that reaches its name with COUNT references, or never.
+static struct frames look_up_references(int count, int has_end) {
+  size_t target;
+
+  begin_unit();
+  target = info_size;
+  if (has_end) {
+    begin_entry(NAME, "outer");
+  }
+  for (int i = has_end ? 1 : 0; i < count; ++i) {
+    const size_t entry = info_size;
+
+    // Without an end, the first one refers to itself.
+    put(REFERENCE, 1);
+    put(target, 4);
+    target = entry;
+  }
+  put(CODE, 1);
+  put(target, 4);
+  put_range();
+  end_entries(1);
+  end_unit();
+  return look_up_in_thread();
+}
+
+static void check_references(const char *test, int count, int has_end,
+                             int is_allowed) {
+  const struct frames frames = look_up_references(count, has_end);
+
+  check_that(test,
+             frames.count == 1 && frames.has_right_lines &&
+                 strcmp(frames.last_function, is_allowed ? "outer" : "") == 0 &&
+                 (is_allowed ? frames.errors == 0
+                             : frames.errors > 0 &&
+                                   strstr(frames.message, "too many") != NULL));
+}
+
+static void test_references(void) {
+  check_references("one reference", 1, 1, 1);
+  check_references("as many references as allowed", MAX_REFERENCES, 1, 1);
+  check_references("too many references", MAX_REFERENCES + 1, 1, 0);
+  check_references("reference to itself", 1, 0, 0);
+}
+
 int main(void) {
   // What is tested: debug information with 100000 blocks inside of each other,
-  //   and with up to 1024 functions that are inlined into each other, read by
+  //   with up to 1025 functions that are inlined into each other, and with up
+  //   to 65 references, or endless ones, from a function to its name, read by
   //   a thread with a stack of 128 KiB.
   // Success criteria: the lookup gives every inlined function, from the
-  //   innermost to the outermost, with the line of its call.
+  //   innermost to the outermost, with the line of its call; beyond the
+  //   limits, 1024 functions and 64 references, there is an error and the line
+  //   without a name.
   // Why it matters: threads and signal handlers can have small stacks, and a
   //   handler that runs out of stack gives no backtrace at all.
   test_blocks();
   test_functions();
+  test_too_many_functions();
+  test_references();
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

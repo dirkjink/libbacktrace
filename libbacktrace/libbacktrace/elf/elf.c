@@ -8,6 +8,7 @@
 #include <libbacktrace/private/config.h>
 
 #include <errno.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -1892,8 +1893,7 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
           elf_uncompress_failed();
           return 0;
         }
-        if (unlikely(len > (unsigned int)(pinend - pin) ||
-                     len > (unsigned int)(poutend - pout))) {
+        if (unlikely(len > pinend - pin || len > poutend - pout)) {
           // Not enough space in buffers.
           elf_uncompress_failed();
           return 0;
@@ -2373,7 +2373,7 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
               return 0;
             }
 
-            if (unlikely((unsigned int)(poutend - pout) < len)) {
+            if (unlikely(poutend - pout < (ptrdiff_t)len)) {
               elf_uncompress_failed();
               return 0;
             }
@@ -2408,12 +2408,12 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
             // Go back dist bytes, and copy len bytes from
             // there.
 
-            if (unlikely((unsigned int)(pout - porigout) < dist)) {
+            if (unlikely(pout - porigout < (ptrdiff_t)dist)) {
               elf_uncompress_failed();
               return 0;
             }
 
-            if (unlikely((unsigned int)(poutend - pout) < len)) {
+            if (unlikely(poutend - pout < (ptrdiff_t)len)) {
               elf_uncompress_failed();
               return 0;
             }

@@ -64,10 +64,10 @@ libbacktrace_add_unit_test(libbacktrace/dwarf_forms.test.c VARIANT alloc
 # which most of them cannot read, and the files that the test of the reader
 # writes.
 if(HAVE_DL_ITERATE_PHDR)
-  # Without the test program and its shared libraries.
-  set(libbacktrace_no_modules dl_iterate_phdr=libbacktrace_test_no_modules)
+  # The modules that the test names, not the test program and its libraries.
+  set(libbacktrace_test_modules dl_iterate_phdr=libbacktrace_test_modules)
 else()
-  set(libbacktrace_no_modules)
+  set(libbacktrace_test_modules)
 endif()
 foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
   string(REGEX MATCH "^[a-z]+" base ${format})
@@ -105,7 +105,7 @@ foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
       # One directory per variant: they run at the same time and write a debug
       # file with the same build ID.
       set(build_id_dir ${PROJECT_BINARY_DIR}/crafted-build-id-${format}${alloc})
-      target_compile_definitions(libbacktrace_${library} PRIVATE ${libbacktrace_no_modules}
+      target_compile_definitions(libbacktrace_${library} PRIVATE ${libbacktrace_test_modules}
         SYSTEM_BUILD_ID_DIR="${build_id_dir}/")
       list(APPEND definitions LIBBACKTRACE_TEST_BUILD_ID_DIR="${build_id_dir}")
     endif()

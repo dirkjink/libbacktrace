@@ -15,6 +15,14 @@
 #ifdef HAVE_READLINK
 #  include <unistd.h>
 #endif
+#ifdef HAVE_DL_ITERATE_PHDR
+#  ifdef HAVE_LINK_H
+#    include <link.h>
+#  endif
+#  ifdef HAVE_SYS_LINK_H
+#    include <sys/link.h>
+#  endif
+#endif
 
 #if BACKTRACE_ELF_SIZE == 64
 enum { IS_64 = 1 };
@@ -56,17 +64,30 @@ struct elf_file {
   size_t count;
 };
 
+#ifdef HAVE_DL_ITERATE_PHDR
+
+// The file that is loaded in addition to the program, or NULL.
+static const char *module_path;
+
 // The library is built with this name instead of dl_iterate_phdr(), so that
 // it reads the files of the test and not the test program and its libraries.
-struct dl_phdr_info;
-extern int libbacktrace_test_no_modules(int (*callback)(struct dl_phdr_info *,
-                                                        size_t, void *),
-                                        void *data);
-int libbacktrace_test_no_modules(int (*callback)(struct dl_phdr_info *, size_t,
-                                                 void *) ATTRIBUTE_UNUSED,
-                                 void *data ATTRIBUTE_UNUSED) {
-  return 0;
+extern int libbacktrace_test_modules(int (*callback)(struct dl_phdr_info *,
+                                                     size_t, void *),
+                                     void *data);
+int libbacktrace_test_modules(int (*callback)(struct dl_phdr_info *, size_t,
+                                              void *),
+                              void *data) {
+  struct dl_phdr_info info;
+
+  if (module_path == NULL) {
+    return 0;
+  }
+  memset(&info, 0, sizeof info);
+  info.dlpi_name = module_path;
+  return callback(&info, sizeof info, data);
 }
+
+#endif  // defined(HAVE_DL_ITERATE_PHDR)
 
 static void add_section(struct elf_file *elf, const char *name, uint32_t type,
                         uint64_t flags, uint64_t address, uint32_t link,
@@ -248,6 +269,27 @@ static void test_lines(const char *path) {
   result = object_file_syminfo(&file, path, TEXT);
   check_error("no symbol table", &result, "no symbol table in ELF");
 }
+
+#ifdef HAVE_DL_ITERATE_PHDR
+
+// A program with symbols and a loaded module that has only DWARF.
+static void test_module(const char *path) {
+  const struct object_file module = debug_file();
+  const struct object_file program = symbols_file();
+  struct lookup result;
+  char name[4200];
+
+  (void)snprintf(name, sizeof name, "%s.module", path);
+  object_file_write(&module, name);
+  module_path = name;
+  check_second("symbols of the program with a module", &program, path);
+  result = object_file_pcinfo(&program, path, TEXT + 4);
+  check_plain_line("lines of the module", &result);
+  module_path = NULL;
+  object_file_remove(name);
+}
+
+#endif  // defined(HAVE_DL_ITERATE_PHDR)
 
 static void check_changed(const char *message, const struct object_file *file,
                           const char *path, size_t offset, uint64_t value,
@@ -571,7 +613,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the reader of ELF files on small executables that the
   //   test writes: symbols, DWARF sections, extended section numbers,
   //   function descriptors, debug files found by .gnu_debuglink,
-  //   .gnu_debugaltlink and build ID, and files with one wrong field. The
+  //   .gnu_debugaltlink and build ID, a program with a loaded module, and
+  //   files with one wrong field. The
   //   variants "alloc" cut the files off or change them at each byte, and
   //   make each allocation fail in turn.
   // Success criteria: an address inside a function gives its name, start and
@@ -587,6 +630,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     object_file_set_flags(flags);
     test_symbols(path);
     test_lines(path);
+#ifdef HAVE_DL_ITERATE_PHDR
+    test_module(path);
+#endif
   }
   object_file_set_flags(0);
   test_errors(path);

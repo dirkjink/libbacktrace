@@ -6957,6 +6957,7 @@ static int
   int does_not_exist;
   struct libbacktrace_base_address base_address;
   fileline elf_fileline_fn;
+  int found_sym;
   int found_dwarf;
 
   // There is not much we can do if we don't have the module name,
@@ -6985,12 +6986,16 @@ static int
 
   base_address.m = info->dlpi_addr;
   if (elf_add(pd->state, filename, descriptor, NULL, 0, base_address, NULL,
-              pd->error_callback, pd->data, &elf_fileline_fn, pd->found_sym,
+              pd->error_callback, pd->data, &elf_fileline_fn, &found_sym,
               &found_dwarf, NULL, 0, 0, NULL, 0)) {
     if (found_dwarf) {
       *pd->found_dwarf = 1;
       *pd->fileline_fn = elf_fileline_fn;
     }
+  }
+  // The symbols are in the list even if a later step failed.
+  if (found_sym) {
+    *pd->found_sym = 1;
   }
 
   return 0;

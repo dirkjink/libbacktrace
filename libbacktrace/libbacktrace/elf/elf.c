@@ -6036,7 +6036,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   size_t gnu_debugdata_uncompressed_size;
   off_t min_offset;
   off_t max_offset;
-  off_t debug_size;
+  uint64_t debug_size;
   struct elf_view debug_view;
   int debug_view_valid;
   unsigned int using_debug_view;
@@ -6577,7 +6577,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       if (end > max_offset) {
         max_offset = end;
       }
-      debug_size += (off_t)sections[i].size;
+      debug_size += sections[i].size;
     }
     if (zsections[i].size != 0) {
       if (min_offset == 0 || zsections[i].offset < min_offset) {
@@ -6587,7 +6587,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       if (end > max_offset) {
         max_offset = end;
       }
-      debug_size += (off_t)zsections[i].size;
+      debug_size += zsections[i].size;
     }
   }
   if (min_offset == 0 || max_offset == 0) {
@@ -6598,10 +6598,11 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   }
 
   // If the total debug section size is large, assume that there are
-  // gaps between the sections, and read them individually.
+  // gaps between the sections, and read them individually.  In a damaged file
+  // the sum of the sizes can wrap; both ways check the range that they read.
 
   if (max_offset - min_offset < 0x20000000 ||
-      max_offset - min_offset < debug_size + 0x10000) {
+      (uint64_t)(max_offset - min_offset) < debug_size + 0x10000) {
     if (!elf_get_view(state, descriptor, memory, memory_size, min_offset,
                       (uint64_t)(max_offset - min_offset), error_callback, data,
                       &debug_view)) {

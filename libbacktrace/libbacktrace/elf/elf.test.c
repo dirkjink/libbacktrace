@@ -498,6 +498,18 @@ static void test_errors(const char *path) {
     result = object_file_pcinfo(&changed, path, TEXT + 4);
     check_that("debug section behind the end of the file",
                result.calls == 0 && result.errors == 1);
+#if BACKTRACE_ELF_SIZE == 64
+    // The largest sizes that the end of a section allows.
+    for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
+      const size_t offset = last - (i * SECTION_SIZE);
+      object_file_set(&changed, offset, 0x40, WORD);
+      object_file_set(&changed, offset + (SECTION_LENGTH - SECTION_OFFSET),
+                      INT64_MAX - 0x40, WORD);
+      result = object_file_pcinfo(&changed, path, TEXT + 4);
+      check_that("debug sections with the largest size",
+                 result.calls == 0 && result.errors == 1);
+    }
+#endif
   }
 
   // The first section with debug information, behind .text.

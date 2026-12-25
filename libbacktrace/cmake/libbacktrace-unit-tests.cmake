@@ -213,6 +213,7 @@ foreach(variant IN ITEMS "" alloc)
 endforeach()
 libbacktrace_add_unit_test(libbacktrace/moredata.test.c OPTIONS -O)
 libbacktrace_add_unit_test(libbacktrace/print.test.c SOURCES ${libbacktrace_object_file_sources})
+libbacktrace_add_unit_test(libbacktrace/skip.test.c SOURCES ${libbacktrace_object_file_sources})
 libbacktrace_add_unit_test(libbacktrace/symtab.test.c OPTIONS -O)
 
 libbacktrace_add_unit_test(libbacktrace/alloc.test.c LIBRARY libbacktrace_instrumented_alloc NO_TEST)

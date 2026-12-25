@@ -85,7 +85,7 @@ typedef struct {
 #else  // BACKTRACE_XCOFF_SIZE != 32
 
 typedef struct {
-  char name[8];
+  char s_name[8];
   uint64_t s_paddr;
   uint64_t s_vaddr;
   uint64_t s_size;

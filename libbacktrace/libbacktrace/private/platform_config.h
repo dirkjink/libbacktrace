@@ -37,6 +37,14 @@
 #  define LIBBACKTRACE_FLAG_DOS_PATHS() 0
 #endif
 
+// Function descriptors with position independent data: the segments of a
+// module are loaded at independent addresses.
+#if defined(__FDPIC__)
+#  define LIBBACKTRACE_FLAG_ABI_FDPIC() 1
+#else
+#  define LIBBACKTRACE_FLAG_ABI_FDPIC() 0
+#endif
+
 #if defined(__hpux__)
 #  define LIBBACKTRACE_FLAG_OS_HPUX() 1
 #else

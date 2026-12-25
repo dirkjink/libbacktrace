@@ -8,6 +8,7 @@
 #pragma once
 
 #include <libbacktrace/backtrace.h>
+#include <libbacktrace/private/platform_config.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -274,7 +275,7 @@ struct dwarf_data;
 
 // The load address mapping.
 
-#if defined(__FDPIC__) && defined(HAVE_DL_ITERATE_PHDR) && \
+#if LIBBACKTRACE_IS(ABI_FDPIC) && defined(HAVE_DL_ITERATE_PHDR) && \
     (defined(HAVE_LINK_H) || defined(HAVE_SYS_LINK_H))
 
 #  ifdef HAVE_LINK_H
@@ -293,7 +294,7 @@ struct libbacktrace_base_address {
 #  define libbacktrace_add_base(pc, base) \
     ((uintptr_t)(__RELOC_POINTER((pc), (base).m)))
 
-#else  // not _FDPIC__
+#else  // not LIBBACKTRACE_IS(ABI_FDPIC)
 
 #  define libbacktrace_using_fdpic() (0)
 
@@ -303,7 +304,7 @@ struct libbacktrace_base_address {
 
 #  define libbacktrace_add_base(pc, base) ((pc) + (base).m)
 
-#endif  // not _FDPIC__
+#endif  // not LIBBACKTRACE_IS(ABI_FDPIC)
 
 // Return whether a section with SIZE bytes at OFFSET can be in a file: not
 // at its start, where the header is, and with an end that off_t can hold.

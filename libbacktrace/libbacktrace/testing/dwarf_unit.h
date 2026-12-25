@@ -83,6 +83,7 @@ enum {
 struct unit_options {
   int version;
   int is_dwarf64;
+  int with_dwarf32_lines;  // Although the unit is in the 64-bit format.
   size_t address_size;
   uint64_t start;  // Of the unit, its function and its lines.
   uint64_t size;

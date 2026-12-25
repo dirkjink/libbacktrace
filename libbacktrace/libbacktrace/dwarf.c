@@ -3102,10 +3102,12 @@ static int read_v2_paths(struct backtrace_state *state, struct unit *u,
 
 // Read a single version 5 LNCT entry for a directory or file name in a
 // line header.  Sets *STRING to the resulting name, ignoring other
-// data.  Return 1 on success, 0 on failure.
+// data.  IS_DWARF64 is the format of the line table, which can differ from
+// the one of U: GCC writes 64-bit units, and the GNU assembler 32-bit line
+// tables for them.  Return 1 on success, 0 on failure.
 
 static int read_lnct(struct backtrace_state *state, struct dwarf_data *ddata,
-                     struct unit *u, struct dwarf_buf *hdr_buf,
+                     struct unit *u, int is_dwarf64, struct dwarf_buf *hdr_buf,
                      const struct line_header *hdr, size_t formats_count,
                      const struct line_header_format *formats,
                      const char **string) {
@@ -3118,13 +3120,14 @@ static int read_lnct(struct backtrace_state *state, struct dwarf_data *ddata,
   for (i = 0; i < formats_count; i++) {
     struct attr_val val;
 
-    if (!read_attribute(formats[i].form, 0, hdr_buf, u->is_dwarf64, u->version,
+    if (!read_attribute(formats[i].form, 0, hdr_buf, is_dwarf64, u->version,
                         hdr->addrsize, &ddata->dwarf_sections, ddata->altlink,
                         &val)) {
       return 0;
     }
     switch (formats[i].lnct) {
       case DW_LNCT_path:
+        // An index refers to the table of string offsets of the unit.
         if (!resolve_string(&ddata->dwarf_sections, u->is_dwarf64,
                             ddata->is_bigendian, u->str_offsets_base, &val,
                             hdr_buf->error_callback, hdr_buf->data, &path)) {
@@ -3176,8 +3179,8 @@ static int read_lnct(struct backtrace_state *state, struct dwarf_data *ddata,
 
 static int read_line_header_format_entries(
     struct backtrace_state *state, struct dwarf_data *ddata, struct unit *u,
-    struct dwarf_buf *hdr_buf, struct line_header *hdr, size_t *pcount,
-    const char ***ppaths) {
+    int is_dwarf64, struct dwarf_buf *hdr_buf, struct line_header *hdr,
+    size_t *pcount, const char ***ppaths) {
   size_t formats_count;
   struct line_header_format *formats;
   size_t paths_count;
@@ -3225,8 +3228,8 @@ static int read_line_header_format_entries(
     goto exit;
   }
   for (i = 0; i < paths_count; i++) {
-    if (!read_lnct(state, ddata, u, hdr_buf, hdr, formats_count, formats,
-                   &paths[i])) {
+    if (!read_lnct(state, ddata, u, is_dwarf64, hdr_buf, hdr, formats_count,
+                   formats, &paths[i])) {
       backtrace_free(state, paths, paths_count * sizeof(const char *),
                      hdr_buf->error_callback, hdr_buf->data);
       ret = 0;
@@ -3319,12 +3322,12 @@ static int read_line_header(struct backtrace_state *state,
       return 0;
     }
   } else {
-    if (!read_line_header_format_entries(state, ddata, u, &hdr_buf, hdr,
-                                         &hdr->dirs_count, &hdr->dirs)) {
+    if (!read_line_header_format_entries(state, ddata, u, is_dwarf64, &hdr_buf,
+                                         hdr, &hdr->dirs_count, &hdr->dirs)) {
       return 0;
     }
-    if (!read_line_header_format_entries(state, ddata, u, &hdr_buf, hdr,
-                                         &hdr->filenames_count,
+    if (!read_line_header_format_entries(state, ddata, u, is_dwarf64, &hdr_buf,
+                                         hdr, &hdr->filenames_count,
                                          &hdr->filenames)) {
       return 0;
     }

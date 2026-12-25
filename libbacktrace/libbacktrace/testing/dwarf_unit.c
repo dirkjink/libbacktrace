@@ -35,7 +35,7 @@ struct builder {
   struct dwarf_unit_sections *out;
   const struct unit_options *options;
   size_t unit_offset;
-  size_t offset_size;
+  size_t offset_size;  // 8 in the 64-bit format, which the line table may lack.
   unsigned entries;
   size_t strings_base;
   size_t addresses_base;
@@ -56,7 +56,7 @@ static void put_uleb(struct object_file *file, uint64_t value) {
 
 // The length field of a unit; end_length() sets it.
 static size_t put_length(const struct builder *b, struct object_file *file) {
-  if (b->options->is_dwarf64) {
+  if (b->offset_size == 8) {
     object_file_put(file, 0xffffffff, 4);
   }
   object_file_put(file, 0, b->offset_size);
@@ -586,6 +586,9 @@ uint64_t add_unit(struct dwarf_unit_sections *sections,
   object_file_put(info, 0, 2);  // The ends of "outer" and of the unit.
   object_file_put(section(&b, DEBUG_ABBREV), 0, 1);
   end_length(&b, info, start);
+  if (options->with_dwarf32_lines) {
+    b.offset_size = 4;
+  }
   put_line_table(&b);
   return inner;
 }

@@ -107,6 +107,16 @@ static void test_versions(void) {
   }
 }
 
+static void test_line_table_format(void) {
+  for (int version = 2; version <= 5; ++version) {
+    struct unit_options options = plain_unit(version, START);
+
+    options.is_dwarf64 = 1;
+    options.with_dwarf32_lines = 1;
+    check_unit("64-bit unit with a 32-bit line table", &options, 0);
+  }
+}
+
 static void test_forms(void) {
   static const unsigned references[] = {FORM_REF1,      FORM_REF2,
                                         FORM_REF4,      FORM_REF8,
@@ -475,11 +485,12 @@ static void test_failing_allocations(void) {
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   // What is tested: the DWARF reader on units that the test builds: versions
-  //   2 to 5, 32-bit and 64-bit DWARF, both byte orders, every form of a
-  //   string, an address, a reference and a range list, names in another
-  //   file, units inside each other, and the flags of the state. Then the
-  //   same units cut off or changed at each byte, and, in the variant
-  //   "alloc", with each allocation failing in turn.
+  //   2 to 5, 32-bit and 64-bit DWARF, also a 64-bit unit with a 32-bit line
+  //   table, both byte orders, every form of a string, an address, a
+  //   reference and a range list, names in another file, units inside each
+  //   other, and the flags of the state. Then the same units cut off or
+  //   changed at each byte, and, in the variant "alloc", with each allocation
+  //   failing in turn.
   // Success criteria: every lookup gives the file, line and function that the
   //   unit describes, inlined functions included; damaged units end without
   //   a crash; a failing allocation is reported.
@@ -489,6 +500,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   test_failing_allocations();
 #endif
   test_versions();
+  test_line_table_format();
   test_forms();
   test_alternate_file();
   test_nested_units();

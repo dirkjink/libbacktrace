@@ -2895,6 +2895,10 @@ static int add_line(struct backtrace_state *state, struct dwarf_data *ddata,
                     struct line_vector *vec) {
   struct line *ln;
 
+  // Add in the base address here, so that we can look up the PC
+  // directly.
+  pc = libbacktrace_add_base(pc, ddata->base_address);
+
   // If we are adding the same mapping, ignore it.  This can happen
   // when using discriminators.
   if (vec->count > 0) {
@@ -2916,10 +2920,7 @@ static int add_line(struct backtrace_state *state, struct dwarf_data *ddata,
     return 0;
   }
 
-  // Add in the base address here, so that we can look up the PC
-  // directly.
-  ln->pc = libbacktrace_add_base(pc, ddata->base_address);
-
+  ln->pc = pc;
   ln->filename = filename;
   ln->lineno = lineno;
   ln->disc = disc;

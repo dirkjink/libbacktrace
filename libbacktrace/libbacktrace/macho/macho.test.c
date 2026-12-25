@@ -272,6 +272,26 @@ static void test_dsym(const char *path) {
   object_file_write(&debug, debug_path);
   result = object_file_pcinfo(&program, path, ADDRESS + 4);
   check_error("dSYM file of another program", &result, "no debug info");
+
+  // A damaged dSYM file, and a program with symbols: macho_file() with the
+  // load command for the UUID in front of the one for the symbols.
+  {
+    const struct object_file symbols = macho_file(1);
+    struct object_file with_uuid = program;
+
+    object_file_set(&with_uuid, 16, 2, 4);   // ncmds
+    object_file_set(&with_uuid, 20, 48, 4);  // sizeofcmds
+    object_file_put_bytes(&with_uuid, symbols.data + 32, symbols.size - 32);
+    object_file_set(&with_uuid, 56 + 8, 56 + 24, 4);  // symoff
+    object_file_set(&with_uuid, 56 + 16, 56 + 24 + (4 * 16), 4);
+    debug.data[0] ^= 0x80;
+    object_file_write(&debug, debug_path);
+    result = object_file_syminfo(&with_uuid, path, ADDRESS + 0x18);
+    check_that("damaged dSYM file is reported and the program is used",
+               result.errors == 1 &&
+                   strstr(result.message, "not in Mach-O format") != NULL &&
+                   result.calls == 1 && strcmp(result.name, "first") == 0);
+  }
   object_file_remove(debug_path);
   for (size_t i = 4; i > 0; --i) {
     (void)snprintf(directory, sizeof directory, "%s%s", path,
@@ -288,8 +308,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   allocation fail in turn.
   // Success criteria: an address inside a function gives its name without
   //   the underscore and its start, or its file and line; an undefined
-  //   symbol and a dSYM file with another UUID do not count; what is missing
-  //   gives one error that says so; a damaged file ends without a crash.
+  //   symbol and a dSYM file with another UUID do not count; a damaged dSYM
+  //   file does not hide the symbols of the program; what is missing gives
+  //   one error that says so; a damaged file ends without a crash.
   // Why it matters: it shows on every system that the directory macho/ works;
   //   the other tests of the reader need macOS.
   char path[1024];

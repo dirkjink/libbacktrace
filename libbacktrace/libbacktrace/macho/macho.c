@@ -1128,11 +1128,10 @@ static int macho_add(struct backtrace_state *state, const char *filename,
     }
   }
 
+  // A damaged dSYM file is reported, but this file is still of use.
   if (!have_dwarf && have_uuid) {
-    if (!macho_add_dsym(state, filename, base_address, &uuid[0], error_callback,
-                        data, fileline_fn)) {
-      goto fail;
-    }
+    (void)macho_add_dsym(state, filename, base_address, &uuid[0],
+                         error_callback, data, fileline_fn);
   }
 
   return 1;
@@ -1193,12 +1192,10 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
 
     base_address.m = _dyld_get_image_vmaddr_slide(i);
 
+    // The symbols are in the list even if a later step fails.
     mff = macho_nodebug;
-    if (!macho_add(state, name, d, 0, NULL, base_address, 0, error_callback,
-                   data, &mff, &mfs)) {
-      continue;
-    }
-
+    (void)macho_add(state, name, d, 0, NULL, base_address, 0, error_callback,
+                    data, &mff, &mfs);
     if (mff != macho_nodebug) {
       macho_fileline_fn = mff;
     }

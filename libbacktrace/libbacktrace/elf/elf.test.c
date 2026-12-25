@@ -1151,8 +1151,8 @@ static void test_damage(const char *path) {
   struct object_file link = {.size = 0};
   struct object_file program;
 
-  object_file_fail_allocations(&symbols, path, TEXT + 0x18);
-  object_file_fail_allocations(&debug, path, TEXT + 0x24);
+  object_file_fail_allocations(&symbols, path, TEXT + 0x18, 1);
+  object_file_fail_allocations(&debug, path, TEXT + 0x24, 0);
   object_file_damage(&symbols, path, TEXT + 0x18);
   object_file_damage(&debug, path, TEXT + 0x24);
   (void)object_file_put_string(&link, "missing");
@@ -1226,7 +1226,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   for (int is_gnu = 0; is_gnu <= 1; ++is_gnu) {
     struct object_file file = compressed_file(is_gnu, 5);
 
-    object_file_fail_allocations(&file, path, TEXT + 0x24);
+    object_file_fail_allocations(&file, path, TEXT + 0x24, 0);
     object_file_damage(&file, path, TEXT + 0x24);
     file = compressed_file(is_gnu, 99);
     check_that("nothing is kept of compressed DWARF that cannot be used",

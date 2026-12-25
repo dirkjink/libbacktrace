@@ -102,9 +102,13 @@ extern int fails_well(const struct lookup *result, const struct lookup *full,
                       uint64_t number);
 // Make each allocation of the lookups fail in turn, alone and with all behind
 // it, in a library with testing/instrumented_alloc.c. Every failure must be
-// reported and give no wrong result.
+// reported and give no wrong result. Without a failure, there must be no error:
+// one that is always there would hide that a failure is not reported. So a file
+// with debug information only, for which HAS_SYMBOLS is 0, is not searched for
+// a symbol.
 extern void object_file_fail_allocations(const struct object_file *file,
-                                         const char *path, uintptr_t address);
+                                         const char *path, uintptr_t address,
+                                         int has_symbols);
 
 // How many blocks of memory the lookup of a line of ADDRESS in FILE leaves, in
 // such a library: views of the file count, and the state is always one.

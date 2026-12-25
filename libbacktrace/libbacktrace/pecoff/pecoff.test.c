@@ -189,8 +189,8 @@ static void test_damage(const char *path) {
     const struct object_file debug = pe_debug_file(is_64);
     const uintptr_t start = IMAGE_BASE + SECTION;
 
-    object_file_fail_allocations(&symbols, path, start + 0x10);
-    object_file_fail_allocations(&debug, path, start + 0x24);
+    object_file_fail_allocations(&symbols, path, start + 0x10, 1);
+    object_file_fail_allocations(&debug, path, start + 0x24, 0);
     object_file_damage(&symbols, path, start + 0x10);
     object_file_damage(&debug, path, start + 0x24);
   }

@@ -651,7 +651,8 @@ static void test_damage(const char *path) {
                                       xcoff_lines_file(1, 10)};
 
   for (size_t i = 0; i < sizeof files / sizeof files[0]; ++i) {
-    object_file_fail_allocations(&files[i], path, text + 0x18);
+    // The second one has no symbols.
+    object_file_fail_allocations(&files[i], path, text + 0x18, i != 1);
     object_file_damage(&files[i], path, text + 0x18);
   }
 }

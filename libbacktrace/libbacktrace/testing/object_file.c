@@ -283,11 +283,12 @@ int fails_well(const struct lookup *result, const struct lookup *full,
 }
 
 void object_file_fail_allocations(const struct object_file *file,
-                                  const char *path, uintptr_t address) {
+                                  const char *path, uintptr_t address,
+                                  int has_symbols) {
   int passed = 1;
 
   object_file_write(file, path);
-  for (int is_line = 0; is_line <= 1; ++is_line) {
+  for (int is_line = has_symbols ? 0 : 1; is_line <= 1; ++is_line) {
     struct lookup (*look_up)(const char *, uintptr_t) =
         is_line ? path_pcinfo : path_syminfo;
     const uint64_t first = get_nr_allocs();
@@ -296,6 +297,11 @@ void object_file_fail_allocations(const struct object_file *file,
 
     full = look_up(path, address);
     count = get_nr_allocs() - first;
+    if (full.errors != 0 || full.calls == 0 || count == 0) {
+      fprintf(stderr, "%s without a failing allocation: %d errors: %s\n",
+              is_line ? "line" : "symbol", full.errors, full.message);
+      passed = 0;
+    }
     for (uint64_t i = 1; i <= count; ++i) {
       struct lookup result;
 

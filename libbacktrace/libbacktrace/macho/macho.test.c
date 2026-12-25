@@ -193,8 +193,8 @@ static void test_damage(const char *path) {
     const struct object_file symbols = macho_file(is_64);
     const struct object_file debug = macho_debug_file(is_64, 1);
 
-    object_file_fail_allocations(&symbols, path, ADDRESS);
-    object_file_fail_allocations(&debug, path, ADDRESS + 0x24);
+    object_file_fail_allocations(&symbols, path, ADDRESS, 1);
+    object_file_fail_allocations(&debug, path, ADDRESS + 0x24, 0);
     object_file_damage(&symbols, path, ADDRESS);
     object_file_damage(&debug, path, ADDRESS + 0x24);
   }

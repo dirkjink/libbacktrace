@@ -5511,7 +5511,7 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
           ++pb;
         }
         lp = 0;
-        while (props > 9) {
+        while (props >= 9) {
           props -= 9;
           ++lp;
         }

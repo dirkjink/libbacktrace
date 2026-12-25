@@ -98,8 +98,8 @@ static int f2(int mdtest, int f1line) {
 
 static int f3(int mdtest, int f1line ATTRIBUTE_UNUSED,
               int f2line ATTRIBUTE_UNUSED) {
-  struct info all[20];
-  struct mdinfo mdall[20];
+  struct info all[20] = {0};
+  struct mdinfo mdall[20] = {0};
   struct bdata bdata;
   struct mddata mddata;
   void *data;

@@ -35,7 +35,7 @@ static void *test1_thread(void *arg ATTRIBUTE_UNUSED) {
 static int f2(int f1line) { return f3(f1line, __LINE__) + 2; }
 
 static int f3(int f1line, int f2line) {
-  struct info all[20];
+  struct info all[20] = {0};
   struct bdata data;
   int f3line;
   int i;

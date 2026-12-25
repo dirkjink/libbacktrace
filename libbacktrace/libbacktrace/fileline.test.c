@@ -29,7 +29,7 @@ static int test1(void) {
 }
 
 int f3(int f1line, int f2line) {
-  struct info all[20];
+  struct info all[20] = {0};
   struct bdata data;
   int f3line;
   int i;

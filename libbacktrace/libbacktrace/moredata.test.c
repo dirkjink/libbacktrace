@@ -97,8 +97,8 @@ static int test1(void) { return f2(__LINE__) + 1; }
 static int f2(int f1line) { return f3(f1line, __LINE__) + 2; }
 
 static int f3(int f1line, int f2line) {
-  struct info all[20];
-  struct mdinfo mdall[20];
+  struct info all[20] = {0};
+  struct mdinfo mdall[20] = {0};
   struct mddata data;
   int f3line;
   int i;
@@ -164,8 +164,8 @@ static inline int f12(int f1line) { return f13(f1line, __LINE__) + 2; }
 
 static inline int f13(int f1line, int f2line) {
   const int f3decl = __LINE__ - 1;
-  struct info all[20];
-  struct mdinfo mdall[20];
+  struct info all[20] = {0};
+  struct mdinfo mdall[20] = {0};
   struct mddata data;
   int f3line;
   int i;

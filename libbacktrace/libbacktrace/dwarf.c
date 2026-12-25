@@ -3713,6 +3713,8 @@ static const char *read_referenced_name(struct dwarf_data *ddata,
   uint64_t code;
   const struct abbrev *abbrev;
   const char *ret;
+  int have_linkage_name;
+  int have_decl_lineno;
   size_t i;
 
   // OFFSET is from the start of the data for this compilation unit.
@@ -3747,7 +3749,10 @@ static const char *read_referenced_name(struct dwarf_data *ddata,
     return NULL;
   }
 
+  // The attributes can be in any order, so read them all.
   ret = NULL;
+  have_linkage_name = 0;
+  have_decl_lineno = 0;
   for (i = 0; i < abbrev->num_attrs; ++i) {
     struct attr_val val;
 
@@ -3785,7 +3790,8 @@ static const char *read_referenced_name(struct dwarf_data *ddata,
             return NULL;
           }
           if (s != NULL) {
-            return s;
+            ret = s;
+            have_linkage_name = 1;
           }
         }
         break;
@@ -3797,14 +3803,20 @@ static const char *read_referenced_name(struct dwarf_data *ddata,
         // one: with -flto GCC emits a concrete instance in the unit it
         // writes at link time whose abstract origin, in the unit written
         // at compile time, has an abstract origin itself.
-        {
+        if (!have_linkage_name || !have_decl_lineno) {
           const char *name;
+          int lineno;
 
+          lineno = 0;
           name = read_referenced_name_from_attr(ddata, u, &abbrev->attrs[i],
                                                 &val, error_callback, data,
-                                                decl_lineno, references_left);
-          if (name != NULL) {
+                                                &lineno, references_left);
+          if (name != NULL && !have_linkage_name) {
             ret = name;
+          }
+          // The line of this DIE goes first.
+          if (lineno != 0 && !have_decl_lineno) {
+            *decl_lineno = lineno;
           }
         }
         break;
@@ -3812,6 +3824,7 @@ static const char *read_referenced_name(struct dwarf_data *ddata,
       case DW_AT_decl_line:
         if (val.encoding == ATTR_VAL_UINT) {
           *decl_lineno = (int)val.u.uint;
+          have_decl_lineno = 1;
         }
         break;
 
@@ -3894,6 +3907,7 @@ static int read_function_entry(struct backtrace_state *state,
     size_t i;
     struct pcrange pcrange;
     int have_linkage_name;
+    int have_decl_lineno;
 
     code = read_uleb128(unit_buf);
     if (code == 0) {
@@ -3927,6 +3941,7 @@ static int read_function_entry(struct backtrace_state *state,
 
     memset(&pcrange, 0, sizeof pcrange);
     have_linkage_name = 0;
+    have_decl_lineno = 0;
     for (i = 0; i < abbrev->num_attrs; ++i) {
       struct attr_val val;
 
@@ -3976,6 +3991,7 @@ static int read_function_entry(struct backtrace_state *state,
           case DW_AT_decl_line:
             if (val.encoding == ATTR_VAL_UINT) {
               function->decl_lineno = (int)val.u.uint;
+              have_decl_lineno = 1;
             }
             break;
 
@@ -3989,19 +4005,21 @@ static int read_function_entry(struct backtrace_state *state,
           case DW_AT_specification:
             // Second name preference: override DW_AT_name, don't override
             // DW_AT_linkage_name.
-            if (have_linkage_name) {
-              break;
-            }
-            {
+            if (!have_linkage_name || !have_decl_lineno) {
               const char *name;
               int references_left;
+              int lineno;
 
               references_left = DWARF_MAX_REFERENCES;
-              name = read_referenced_name_from_attr(
-                  ddata, u, &abbrev->attrs[i], &val, error_callback, data,
-                  &function->decl_lineno, &references_left);
-              if (name != NULL) {
+              lineno = 0;
+              name = read_referenced_name_from_attr(ddata, u, &abbrev->attrs[i],
+                                                    &val, error_callback, data,
+                                                    &lineno, &references_left);
+              if (name != NULL && !have_linkage_name) {
                 function->name = name;
+              }
+              if (lineno != 0 && !have_decl_lineno) {
+                function->decl_lineno = lineno;
               }
             }
             break;

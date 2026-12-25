@@ -101,6 +101,8 @@ struct unit_options {
   // The line table begins with the lines of a function of this size that the
   // linker discarded, at address 0.
   unsigned discarded_size;
+  // "inner" has a linkage name of its own in front of its line.
+  int with_linkage_name;
 };
 
 struct dwarf_unit_sections {

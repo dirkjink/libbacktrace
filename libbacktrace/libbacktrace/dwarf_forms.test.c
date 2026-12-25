@@ -232,9 +232,15 @@ static void test_discarded_function(void) {
   check_plain_line("lines of a discarded function", &result);
 }
 
+// The line of the declaration in the first frame with FLAG_MOREDATA.
+static int first_decl_line;
+
 static int on_moredata_frame(void *data, uintptr_t pc, const char *filename,
                              int line, const char *function) {
   const struct backtrace_moredata *more = data;
+  if (((const struct lookup *)more->backtrace_data)->calls == 0) {
+    first_decl_line = more->backtrace_decl_lineno;
+  }
   return lookup_on_frame(more->backtrace_data, pc, filename, line, function);
 }
 
@@ -283,6 +289,30 @@ static void test_flags(void) {
     check_that("the value of the callback comes back",
                backtrace_pcinfo(dwarf_state, INLINED, stop_with_7,
                                 lookup_on_error, &result) == 7);
+  }
+}
+
+static void test_decl_line(void) {
+  static struct dwarf_unit_sections sections;
+
+  for (int with_linkage_name = 0; with_linkage_name <= 1; ++with_linkage_name) {
+    struct unit_options options = plain_unit(4, START);
+    struct backtrace_state *dwarf_state;
+    struct lookup result;
+
+    memset(&sections, 0, sizeof sections);
+    memset(&result, 0, sizeof result);
+    options.with_linkage_name = with_linkage_name;
+    (void)add_unit(&sections, &options);
+    dwarf_state = read_units(&sections, NULL, 0, FLAG_MOREDATA, &result);
+    assert(dwarf_state != NULL);
+    first_decl_line = 0;
+    (void)backtrace_pcinfo(dwarf_state, INLINED, on_moredata_frame,
+                           lookup_on_error, &result);
+    check_frame("name of an inlined function", &result, 0, 2,
+                "/build/include/inline.h", 5,
+                with_linkage_name ? "inner_linkage" : "inner");
+    check_that("line of its declaration", first_decl_line == 4);
   }
 }
 
@@ -418,6 +448,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   test_type_unit();
   test_discarded_function();
   test_flags();
+  test_decl_line();
   test_damage();
 
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;

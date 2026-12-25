@@ -19,10 +19,12 @@ enum {
   AT_HIGH_PC = 0x12,
   AT_COMP_DIR = 0x1b,
   AT_INLINE = 0x20,
+  AT_DECL_LINE = 0x3b,
   AT_ABSTRACT_ORIGIN = 0x31,
   AT_RANGES = 0x55,
   AT_CALL_FILE = 0x58,
   AT_CALL_LINE = 0x59,
+  AT_LINKAGE_NAME = 0x6e,
   AT_STR_OFFSETS_BASE = 0x72,
   AT_ADDR_BASE = 0x73,
   AT_RNGLISTS_BASE = 0x74,
@@ -528,6 +530,10 @@ uint64_t add_unit(struct dwarf_unit_sections *sections,
   begin_entry(&b, TAG_SUBPROGRAM, 0);
   put_string_attribute(&b, AT_NAME, "inner");
   put_attribute(&b, AT_INLINE, FORM_DATA1, 1);
+  if (options->with_linkage_name) {
+    put_string_attribute(&b, AT_LINKAGE_NAME, "inner_linkage");
+  }
+  put_attribute(&b, AT_DECL_LINE, FORM_DATA1, 4);
   end_attributes(&b);
 
   begin_entry(&b, TAG_SUBPROGRAM, 1);

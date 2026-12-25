@@ -6630,15 +6630,18 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     elf_release_view(state, &gnu_debugdata_view, error_callback, data);
     gnu_debugdata_view_valid = 0;
 
-    if (ret) {
-      ret = elf_add(state, filename, -1, gnu_debugdata_uncompressed,
+    // The symbols in there are in addition to those of this file, whose own
+    // debug sections still count.  There may also be nothing in there.
+    if (ret && gnu_debugdata_uncompressed != NULL) {
+      int mini_found_sym;
+      int mini_found_dwarf;
+
+      (void)elf_add(state, filename, -1, gnu_debugdata_uncompressed,
                     gnu_debugdata_uncompressed_size, base_address, opd,
-                    error_callback, data, fileline_fn, found_sym, found_dwarf,
-                    NULL, 0, 0, NULL, 0);
-      if (ret >= 0 && descriptor >= 0) {
-        backtrace_close(descriptor, error_callback, data);
-      }
-      return ret;
+                    error_callback, data, fileline_fn, &mini_found_sym,
+                    &mini_found_dwarf, NULL, 0, 0, NULL, 0);
+      *found_sym |= mini_found_sym;
+      *found_dwarf |= mini_found_dwarf;
     }
   }
 

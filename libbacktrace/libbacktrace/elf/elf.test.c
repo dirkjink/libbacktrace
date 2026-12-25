@@ -615,6 +615,88 @@ static void test_debugaltlink(const char *path) {
   check_error("name of the other file is cut off", &result, "no debug info");
 }
 
+// Add .gnu_debugdata with SYMBOLS as an xz file with one stored chunk, or
+// with nothing in it.
+static void add_minidebug(struct elf_file *elf,
+                          const struct object_file *symbols) {
+  struct object_file xz = {.swap = LIBBACKTRACE_IS(ORDER_BIG)};
+  struct object_file index = {.swap = LIBBACKTRACE_IS(ORDER_BIG)};
+  struct object_file part = {.swap = LIBBACKTRACE_IS(ORDER_BIG)};
+  // Of the block without its padding: header, chunk, end marker.
+  const size_t unpadded = symbols == NULL ? 0 : 12 + 3 + symbols->size + 1;
+
+  object_file_put_text(&xz,
+                       "\375"
+                       "7zXZ",
+                       6);
+  object_file_put(&part, 0, 2);  // No checksum of the data.
+  object_file_put_bytes(&xz, part.data, part.size);
+  object_file_put(&xz, crc32_of(&part), 4);
+  if (symbols == NULL) {
+    object_file_pad(&index, 4);
+  } else {
+    // The block header: LZMA2 with a dictionary of 4 KiB.
+    static const unsigned char header[] = {2, 0, 0x21, 1, 0, 0, 0, 0};
+
+    memcpy(part.data, header, sizeof header);
+    part.size = sizeof header;
+    object_file_put_bytes(&xz, part.data, part.size);
+    object_file_put(&xz, crc32_of(&part), 4);
+    object_file_put(&xz, 1, 1);
+    object_file_put(&xz, (symbols->size - 1) >> 8, 1);
+    object_file_put(&xz, (symbols->size - 1) & 0xff, 1);
+    object_file_put_bytes(&xz, symbols->data, symbols->size);
+    object_file_put(&xz, 0, 1);
+    object_file_pad(&xz, (xz.size + 3) & ~(size_t)3);
+    object_file_put(&index, 0, 1);
+    object_file_put(&index, 1, 1);
+    object_file_put(&index, 0x80 | (unpadded & 0x7f), 1);
+    object_file_put(&index, unpadded >> 7, 1);
+    object_file_put(&index, 0x80 | (symbols->size & 0x7f), 1);
+    object_file_put(&index, symbols->size >> 7, 1);
+    object_file_pad(&index, 8);
+  }
+  object_file_put_bytes(&xz, index.data, index.size);
+  object_file_put(&xz, crc32_of(&index), 4);
+  part.size = 0;
+  object_file_put(&part, index.size / 4, 4);
+  object_file_put(&part, 0, 2);
+  object_file_put(&xz, crc32_of(&part), 4);
+  object_file_put_bytes(&xz, part.data, part.size);
+  object_file_put_text(&xz, "YZ", 2);
+  add_section(elf, ".gnu_debugdata", PROGBITS, 0, 0, 0, xz.data, xz.size);
+}
+
+// The symbols in .gnu_debugdata are in addition to what the file has.
+static void test_minidebug(const char *path) {
+  const struct object_file symbols = symbols_file();
+  struct object_file program;
+  struct elf_file elf;
+  struct lookup result;
+
+  begin_file(&elf, 0);
+  add_minidebug(&elf, &symbols);
+  program = end_file(&elf);
+  check_second("symbols in .gnu_debugdata", &program, path);
+
+  begin_file(&elf, 0);
+  add_minidebug(&elf, &symbols);
+  add_plain_unit(&elf);
+  program = end_file(&elf);
+  check_second("symbols in .gnu_debugdata, with DWARF", &program, path);
+  result = object_file_pcinfo(&program, path, TEXT + 4);
+  check_plain_line("DWARF next to .gnu_debugdata", &result);
+
+  begin_file(&elf, 0);
+  add_minidebug(&elf, NULL);
+  add_symbols(&elf, SYMTAB, TEXT);
+  add_plain_unit(&elf);
+  program = end_file(&elf);
+  check_second("symbols next to an empty .gnu_debugdata", &program, path);
+  result = object_file_pcinfo(&program, path, TEXT + 4);
+  check_plain_line("DWARF next to an empty .gnu_debugdata", &result);
+}
+
 #ifdef LIBBACKTRACE_TEST_BUILD_ID_DIR
 
 static void test_build_id(const char *path) {
@@ -673,10 +755,10 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the reader of ELF files on small executables that the
   //   test writes: symbols, DWARF sections, extended section numbers,
   //   function descriptors, debug files found by .gnu_debuglink,
-  //   .gnu_debugaltlink and build ID, a program with a loaded module, and
-  //   files with one wrong field. The
-  //   variants "alloc" cut the files off or change them at each byte, and
-  //   make each allocation fail in turn.
+  //   .gnu_debugaltlink and build ID, .gnu_debugdata, a program with a loaded
+  //   module, and files with one wrong field. The variants "alloc" cut the
+  //   files off or change them at each byte, and make each allocation fail in
+  //   turn.
   // Success criteria: an address inside a function gives its name, start and
   //   size, or its file and line; a debug file with another checksum or
   //   build ID does not count; each wrong field gives one error that names
@@ -703,6 +785,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   test_debuglink_padding(path);
   test_damaged_debug_file(path);
   test_debugaltlink(path);
+  test_minidebug(path);
 #ifdef LIBBACKTRACE_TEST_BUILD_ID_DIR
   test_build_id(path);
 #endif

@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 // Print a backtrace with TEST_STATE to a file, and read it into TEXT.
 static size_t __attribute__((noinline)) ATTRIBUTE_NOIPA print_to_text(
@@ -28,6 +29,32 @@ static size_t __attribute__((noinline)) ATTRIBUTE_NOIPA print_to_text(
     perror("fseek");
     exit(EXIT_FAILURE);
   }
+  length = fread(text, 1, size - 1, file);
+  text[length] = '\0';
+  (void)fclose(file);
+  return length;
+}
+
+// The same with the standard error output of the process.
+static size_t print_errors_to_text(struct backtrace_state *test_state,
+                                   char *text, size_t size) {
+  static char output[65536];
+  FILE *file = tmpfile();
+  const int saved = dup(STDERR_FILENO);
+  size_t length;
+
+  if (file == NULL || saved < 0 || fflush(stderr) != 0 ||
+      dup2(fileno(file), STDERR_FILENO) < 0) {
+    perror("redirecting stderr");
+    exit(EXIT_FAILURE);
+  }
+  (void)print_to_text(test_state, 0, output, sizeof output);
+  if (fflush(stderr) != 0 || dup2(saved, STDERR_FILENO) < 0 ||
+      fseek(file, 0, SEEK_SET) != 0) {
+    perror("restoring stderr");
+    exit(EXIT_FAILURE);
+  }
+  (void)close(saved);
   length = fread(text, 1, size - 1, file);
   text[length] = '\0';
   (void)fclose(file);
@@ -109,6 +136,10 @@ static void test_flags(const char *program, int flags) {
   test_state->syminfo_fn = symbol_error;
   check_that("an error does not go into the file",
              print_to_text(test_state, 0, text, sizeof text) == 0);
+  (void)print_errors_to_text(test_state, text, sizeof text);
+  check_that(
+      "an error goes to the standard error output",
+      strstr(text, "libbacktrace: expected message of the test: ") != NULL);
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {

@@ -5783,12 +5783,16 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
   uint64_t index_size;
   size_t footer_offset;
   size_t index_offset;
+  size_t index_entries;
+  uint64_t block_count;
+  uint64_t i;
   uint64_t index_compressed_size;
   uint64_t index_uncompressed_size;
+  size_t total_size;
+  size_t mem_offset;
   unsigned char *mem;
   uint16_t *probs;
   int ok;
-  size_t compressed_block_size;
 
   // The format starts with a stream header and ends with a stream
   // footer.
@@ -5881,27 +5885,33 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
   }
   ++offset;
 
-  // Next is the number of blocks.  We expect zero blocks for an empty
-  // stream, and otherwise a single block.
-  if (unlikely(compressed[offset] == 0)) {
+  // Next is the number of blocks.  An empty stream has none.  The program xz
+  // makes several blocks of a large file.
+  if (!elf_lzma_varint(compressed, compressed_size, &offset, &block_count)) {
+    return 0;
+  }
+  if (unlikely(block_count == 0)) {
     *uncompressed = NULL;
     *uncompressed_size = 0;
     return 1;
   }
-  if (unlikely(compressed[offset] != 1)) {
-    elf_uncompress_failed();
-    return 0;
-  }
-  ++offset;
 
-  // Next is the compressed size and the uncompressed size.
-  if (!elf_lzma_varint(compressed, compressed_size, &offset,
-                       &index_compressed_size)) {
-    return 0;
-  }
-  if (!elf_lzma_varint(compressed, compressed_size, &offset,
-                       &index_uncompressed_size)) {
-    return 0;
+  // Next is the compressed size and the uncompressed size of each block.  A
+  // wrong number of blocks ends at the end of the data.
+  index_entries = offset;
+  total_size = 0;
+  for (i = 0; i < block_count; ++i) {
+    if (!elf_lzma_varint(compressed, compressed_size, &offset,
+                         &index_compressed_size) ||
+        !elf_lzma_varint(compressed, compressed_size, &offset,
+                         &index_uncompressed_size)) {
+      return 0;
+    }
+    if (unlikely(index_uncompressed_size > SIZE_MAX - total_size)) {
+      elf_uncompress_failed();
+      return 0;
+    }
+    total_size += (size_t)index_uncompressed_size;
   }
 
   // Pad to a four byte boundary.
@@ -5922,48 +5932,60 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
 
   // Allocate space to hold the uncompressed data.  If we succeed in
   // uncompressing the LZMA data, we never free this memory.
-  mem = (unsigned char *)backtrace_alloc(state, index_uncompressed_size,
-                                         error_callback, data);
+  mem =
+      (unsigned char *)backtrace_alloc(state, total_size, error_callback, data);
   if (unlikely(mem == NULL)) {
     return 0;
   }
-  *uncompressed = mem;
-  *uncompressed_size = index_uncompressed_size;
 
   // Allocate space for probabilities.
   probs = ((uint16_t *)backtrace_alloc(
       state, LZMA_PROB_TOTAL_COUNT * sizeof(uint16_t), error_callback, data));
   if (unlikely(probs == NULL)) {
-    backtrace_free(state, mem, index_uncompressed_size, error_callback, data);
+    backtrace_free(state, mem, total_size, error_callback, data);
     return 0;
   }
 
-  // Uncompress the block, which follows the header.
-  offset = 12;
-  ok = elf_uncompress_lzma_block(compressed, compressed_size, check, probs, mem,
-                                 index_uncompressed_size, &offset);
+  // Uncompress the blocks, which follow the header.
+  ok = 1;
+  offset = header_size;
+  mem_offset = 0;
+  for (i = 0; ok && i < block_count; ++i) {
+    size_t block_offset;
+
+    // The first loop has checked these numbers.
+    (void)elf_lzma_varint(compressed, compressed_size, &index_entries,
+                          &index_compressed_size);
+    (void)elf_lzma_varint(compressed, compressed_size, &index_entries,
+                          &index_uncompressed_size);
+    block_offset = offset;
+    ok = elf_uncompress_lzma_block(compressed, compressed_size, check, probs,
+                                   mem + mem_offset,
+                                   (size_t)index_uncompressed_size, &offset);
+    mem_offset += (size_t)index_uncompressed_size;
+
+    // The size in the index is without the padding.
+    if (ok && unlikely(offset - block_offset !=
+                       ((index_compressed_size + 3) & ~(uint64_t)3))) {
+      elf_uncompress_failed();
+      ok = 0;
+    }
+  }
   backtrace_free(state, probs, LZMA_PROB_TOTAL_COUNT * sizeof(uint16_t),
                  error_callback, data);
+
+  // The index follows the last block.
+  if (ok && unlikely(offset != index_offset)) {
+    elf_uncompress_failed();
+    ok = 0;
+  }
   if (!ok) {
-    backtrace_free(state, mem, index_uncompressed_size, error_callback, data);
+    backtrace_free(state, mem, total_size, error_callback, data);
     return 0;
   }
 
-  compressed_block_size = offset - 12;
-  if (unlikely(compressed_block_size !=
-               ((index_compressed_size + 3) & ~(size_t)3))) {
-    elf_uncompress_failed();
-    backtrace_free(state, mem, index_uncompressed_size, error_callback, data);
-    return 0;
-  }
-
-  offset = (offset + 3) & ~(size_t)3;
-  if (unlikely(offset != index_offset)) {
-    elf_uncompress_failed();
-    backtrace_free(state, mem, index_uncompressed_size, error_callback, data);
-    return 0;
-  }
-
+  *uncompressed = mem;
+  *uncompressed_size = total_size;
   return 1;
 }
 

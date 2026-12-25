@@ -159,6 +159,22 @@ static const struct lzma_test tests[] = {
          "\x01\x00\x00\x00\x00\x01\x59\x5a"),
         104,
     },
+    {
+        // The program xz splits large files; this has --block-size=16.
+        "three blocks",
+        "hello, blocks\nhello, blocks\nhello, blocks\n",
+        0,
+        ("\xfd\x37\x7a\x58\x5a\x00\x00\x01\x69\x22\xde\x36\x02\x00\x21\x01"
+         "\x16\x00\x00\x00\x74\x2f\xe5\xa3\x01\x00\x0f\x68\x65\x6c\x6c\x6f"
+         "\x2c\x20\x62\x6c\x6f\x63\x6b\x73\x0a\x68\x65\x00\x43\xd7\x60\x70"
+         "\x02\x00\x21\x01\x16\x00\x00\x00\x74\x2f\xe5\xa3\x01\x00\x0f\x6c"
+         "\x6c\x6f\x2c\x20\x62\x6c\x6f\x63\x6b\x73\x0a\x68\x65\x6c\x6c\x00"
+         "\x30\x69\x07\xf3\x02\x00\x21\x01\x16\x00\x00\x00\x74\x2f\xe5\xa3"
+         "\x01\x00\x09\x6f\x2c\x20\x62\x6c\x6f\x63\x6b\x73\x0a\x00\x00\x00"
+         "\x1c\xe9\x7e\xaf\x00\x03\x24\x10\x24\x10\x1e\x0a\x8e\x58\xf5\xaf"
+         "\x3e\x30\x0d\x8b\x02\x00\x00\x00\x00\x01\x59\x5a"),
+        140,
+    },
 };
 
 // Files with valid checksums that the decoder has to reject.
@@ -610,7 +626,8 @@ done:
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
-  // What is tested: the LZMA decompressor of elf.c on small samples and
+  // What is tested: the LZMA decompressor of elf.c on small samples, one of
+  //   them with several blocks, and
   //   on a book that liblzma compresses, where liblzma is installed.
   // Success criteria: the decompressed bytes are the original ones; a sample
   //   that is cut off is reported, and so is one that is changed at any byte

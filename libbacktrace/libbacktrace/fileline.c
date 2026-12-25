@@ -189,14 +189,20 @@ static char *macho_get_executable_path(struct backtrace_state *state,
 static char *windows_get_executable_path(
     char *buf, backtrace_error_callback error_callback, void *data) {
   size_t got;
-  int error;
+  DWORD error;
 
   got = GetModuleFileNameA(NULL, buf, FILENAME_BUF_SIZE - 1);
   error = GetLastError();
   if (got == 0 ||
       (got == FILENAME_BUF_SIZE - 1 && error == ERROR_INSUFFICIENT_BUFFER)) {
-    error_callback(data, "could not get the filename of the current executable",
-                   error);
+    char message[100];
+
+    // The code is not an errno value, so it cannot be the last argument.
+    snprintf(message, sizeof message,
+             "could not get the filename of the current executable: "
+             "Windows error %lu",
+             error);
+    error_callback(data, message, 0);
     return NULL;
   }
   return buf;

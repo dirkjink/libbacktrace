@@ -326,6 +326,8 @@ struct debug_section_info {
   const unsigned char *data;
   // Whether the SHF_COMPRESSED flag is set for the section.
   int compressed;
+  // Whether DATA is memory of its own, with the uncompressed contents.
+  int allocated;
 };
 
 // Information we keep for an ELF symbol.
@@ -6041,6 +6043,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   int debug_view_valid;
   unsigned int using_debug_view;
   uint16_t *zdebug_table;
+  size_t zdebug_table_size;
   struct elf_view split_debug_view[DEBUG_MAX];
   unsigned char split_debug_view_valid[DEBUG_MAX];
   struct elf_ppc64_opd_data opd_data;
@@ -6053,6 +6056,10 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     *found_dwarf = 0;
   }
 
+  memset(sections, 0, sizeof sections);
+  memset(zsections, 0, sizeof zsections);
+  zdebug_table = NULL;
+  zdebug_table_size = 0;
   shdrs_view_valid = 0;
   names_view_valid = 0;
   symtab_view_valid = 0;
@@ -6207,9 +6214,6 @@ static int elf_add(struct backtrace_state *state, const char *filename,
 
   symtab_shndx = 0;
   dynsym_shndx = 0;
-
-  memset(sections, 0, sizeof sections);
-  memset(zsections, 0, sizeof zsections);
 
   // Look for the symbol table.
   for (i = 1; i < shnum; ++i) {
@@ -6675,14 +6679,14 @@ static int elf_add(struct backtrace_state *state, const char *filename,
 
   // Uncompress the old format (--compress-debug-sections=zlib-gnu).
 
-  zdebug_table = NULL;
   for (i = 0; i < (int)DEBUG_MAX; ++i) {
     if (sections[i].size == 0 && zsections[i].size > 0) {
       unsigned char *uncompressed_data;
       size_t uncompressed_size;
 
       if (zdebug_table == NULL) {
-        zdebug_table = ((uint16_t *)backtrace_alloc(state, ZLIB_TABLE_SIZE,
+        zdebug_table_size = ZLIB_TABLE_SIZE;
+        zdebug_table = ((uint16_t *)backtrace_alloc(state, zdebug_table_size,
                                                     error_callback, data));
         if (zdebug_table == NULL) {
           goto fail;
@@ -6699,6 +6703,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       sections[i].data = uncompressed_data;
       sections[i].size = uncompressed_size;
       sections[i].compressed = 0;
+      sections[i].allocated = uncompressed_data != NULL;
 
       if (split_debug_view_valid[i]) {
         elf_release_view(state, &split_debug_view[i], error_callback, data);
@@ -6708,7 +6713,8 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   }
 
   if (zdebug_table != NULL) {
-    backtrace_free(state, zdebug_table, ZLIB_TABLE_SIZE, error_callback, data);
+    backtrace_free(state, zdebug_table, zdebug_table_size, error_callback,
+                   data);
     zdebug_table = NULL;
   }
 
@@ -6723,7 +6729,8 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     }
 
     if (zdebug_table == NULL) {
-      zdebug_table = ((uint16_t *)backtrace_alloc(state, ZDEBUG_TABLE_SIZE,
+      zdebug_table_size = ZDEBUG_TABLE_SIZE;
+      zdebug_table = ((uint16_t *)backtrace_alloc(state, zdebug_table_size,
                                                   error_callback, data));
       if (zdebug_table == NULL) {
         goto fail;
@@ -6740,6 +6747,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     sections[i].data = uncompressed_data;
     sections[i].size = uncompressed_size;
     sections[i].compressed = 0;
+    sections[i].allocated = uncompressed_data != NULL;
 
     if (debug_view_valid) {
       --using_debug_view;
@@ -6750,8 +6758,9 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   }
 
   if (zdebug_table != NULL) {
-    backtrace_free(state, zdebug_table, ZDEBUG_TABLE_SIZE, error_callback,
+    backtrace_free(state, zdebug_table, zdebug_table_size, error_callback,
                    data);
+    zdebug_table = NULL;
   }
 
   if (debug_view_valid && using_debug_view == 0) {
@@ -6776,6 +6785,17 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   return 1;
 
 fail:
+  // backtrace_dwarf_add keeps nothing of what it could not use.
+  for (i = 0; i < (int)DEBUG_MAX; ++i) {
+    if (sections[i].allocated) {
+      backtrace_free(state, (void *)(uintptr_t)sections[i].data,
+                     sections[i].size, error_callback, data);
+    }
+  }
+  if (zdebug_table != NULL) {
+    backtrace_free(state, zdebug_table, zdebug_table_size, error_callback,
+                   data);
+  }
   if (shdrs_view_valid) {
     elf_release_view(state, &shdrs_view, error_callback, data);
   }

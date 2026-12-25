@@ -52,6 +52,7 @@ enum {
   NOTE = 7,
   DYNSYM = 11,
   FLAG_ALLOC = 2,
+  FLAG_COMPRESSED = 0x800,
 
   MACHINE_PPC64 = 21,
   MAX_SECTIONS = 16,
@@ -187,17 +188,17 @@ static void add_symbols(struct elf_file *elf, uint32_t type, uint64_t base) {
   add_section(elf, ".strtab", STRTAB, 0, 0, 0, names.data, names.size);
 }
 
+static const char *const dwarf_names[DEBUG_MAX] = {
+    ".debug_info",        ".debug_line",     ".debug_abbrev",
+    ".debug_ranges",      ".debug_str",      ".debug_addr",
+    ".debug_str_offsets", ".debug_line_str", ".debug_rnglists"};
+
 static void add_dwarf(struct elf_file *elf,
                       const struct dwarf_unit_sections *sections) {
-  static const char *const names[DEBUG_MAX] = {
-      ".debug_info",        ".debug_line",     ".debug_abbrev",
-      ".debug_ranges",      ".debug_str",      ".debug_addr",
-      ".debug_str_offsets", ".debug_line_str", ".debug_rnglists"};
-
   for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
     if (sections->data[i].size != 0) {
-      add_section(elf, names[i], PROGBITS, 0, 0, 0, sections->data[i].data,
-                  sections->data[i].size);
+      add_section(elf, dwarf_names[i], PROGBITS, 0, 0, 0,
+                  sections->data[i].data, sections->data[i].size);
     }
   }
 }
@@ -326,6 +327,81 @@ static void test_late_thread(const char *path) {
   (void)backtrace_pcinfo(thread_state, TEXT + 4, lookup_on_frame,
                          lookup_on_error, &result);
   check_plain_line("line numbers that another thread found", &result);
+}
+
+// Append SIZE bytes at DATA as a zlib stream with one stored block.
+static void put_zlib(struct object_file *file, const unsigned char *data,
+                     size_t size) {
+  uint32_t low = 1;
+  uint32_t high = 0;
+
+  for (size_t i = 0; i < size; ++i) {
+    low = (low + data[i]) % 65521;
+    high = (high + low) % 65521;
+  }
+  object_file_put(file, 0x78, 1);
+  object_file_put(file, 0x01, 1);
+  object_file_put(file, 1, 1);  // The last block, stored.
+  object_file_put(file, size & 0xff, 1);
+  object_file_put(file, size >> 8, 1);
+  object_file_put(file, ~size & 0xff, 1);
+  object_file_put(file, (~size >> 8) & 0xff, 1);
+  object_file_put_bytes(file, data, size);
+  object_file_put(file, high >> 8, 1);
+  object_file_put(file, high & 0xff, 1);
+  object_file_put(file, low >> 8, 1);
+  object_file_put(file, low & 0xff, 1);
+}
+
+// The sections of add_plain_unit(), compressed as the linker does it: with a
+// header of the ELF standard, or in the older format of GNU.
+static struct object_file compressed_file(int is_gnu, int version) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options = plain_unit(5, TEXT);
+  struct elf_file elf;
+
+  memset(&sections, 0, sizeof sections);
+  options.address_size = WORD;
+  (void)add_unit(&sections, &options);
+  object_file_set(&sections.data[DEBUG_INFO], 4, (uint64_t)version, 2);
+  begin_file(&elf, 0);
+  for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
+    const struct object_file *section = &sections.data[i];
+    struct object_file content = {.size = 0};
+    char name[32];
+
+    if (section->size == 0) {
+      continue;
+    }
+    if (is_gnu) {
+      object_file_put_text(&content, "ZLIB", 4);
+      for (int shift = 56; shift >= 0; shift -= 8) {
+        object_file_put(&content, (uint64_t)section->size >> shift & 0xff, 1);
+      }
+      (void)snprintf(name, sizeof name, ".z%s", dwarf_names[i] + 1);
+    } else {
+      object_file_put(&content, 1, WORD);  // ELFCOMPRESS_ZLIB, reserved
+      object_file_put(&content, section->size, WORD);
+      object_file_put(&content, 1, WORD);
+      (void)snprintf(name, sizeof name, "%s", dwarf_names[i]);
+    }
+    put_zlib(&content, section->data, section->size);
+    add_section(&elf, name, PROGBITS, is_gnu ? 0 : FLAG_COMPRESSED, 0, 0,
+                content.data, content.size);
+  }
+  return end_file(&elf);
+}
+
+static void test_compressed(const char *path) {
+  for (int is_gnu = 0; is_gnu <= 1; ++is_gnu) {
+    const struct object_file file = compressed_file(is_gnu, 5);
+    struct lookup result;
+
+    result = object_file_pcinfo(&file, path, TEXT + 4);
+    check_plain_line("line in compressed sections", &result);
+    result = object_file_pcinfo(&file, path, TEXT + 0x24);
+    check_inlined_line("inlined line in compressed sections", &result);
+  }
 }
 
 // Symbols, and DWARF in a version that does not exist.
@@ -1085,6 +1161,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     test_symbols(path);
     test_lines(path);
     check_unusable_dwarf(path);
+    test_compressed(path);
   }
   for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
     test_file_only(path, flags);
@@ -1112,6 +1189,11 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 #endif
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_damage(path);
+  for (int is_gnu = 0; is_gnu <= 1; ++is_gnu) {
+    const struct object_file file = compressed_file(is_gnu, 99);
+    check_that("nothing is kept of compressed DWARF that cannot be used",
+               object_file_kept_blocks(&file, path, TEXT) == 1);
+  }
 #endif
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

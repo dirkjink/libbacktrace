@@ -299,7 +299,7 @@ static int macho_nodebug(struct backtrace_state *state, uintptr_t pc,
 
 static int macho_add_dwarf_section(struct backtrace_state *state,
                                    int descriptor, const char *sectname,
-                                   uint32_t offset, uint64_t size,
+                                   off_t offset, uint64_t size,
                                    backtrace_error_callback error_callback,
                                    void *data,
                                    struct dwarf_sections *dwarf_sections) {
@@ -362,9 +362,8 @@ static int macho_add_dwarf_segment(struct backtrace_state *state,
 
         memcpy(&section, psecs + secoffset, sizeof section);
         macho_add_dwarf_section(state, descriptor, section.sectname,
-                                (uint32_t)(offset + section.offset),
-                                section.size, error_callback, data,
-                                dwarf_sections);
+                                offset + (off_t)section.offset, section.size,
+                                error_callback, data, dwarf_sections);
       } break;
 
       case MACH_O_LC_SEGMENT_64: {
@@ -372,9 +371,8 @@ static int macho_add_dwarf_segment(struct backtrace_state *state,
 
         memcpy(&section, psecs + secoffset, sizeof section);
         macho_add_dwarf_section(state, descriptor, section.sectname,
-                                (uint32_t)(offset + section.offset),
-                                section.size, error_callback, data,
-                                dwarf_sections);
+                                offset + (off_t)section.offset, section.size,
+                                error_callback, data, dwarf_sections);
       } break;
 
       default:

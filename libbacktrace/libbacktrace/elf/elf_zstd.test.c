@@ -206,6 +206,16 @@ static const struct zstd_test tests[] = {
         30,
     },
     {
+        // The last table and the bits behind it take three bytes, fewer than
+        // the reader takes at once.
+        "short table at end",
+        "abcabcd",
+        0,
+        ("\x28\xb5\x2f\xfd\x20\x07\x65\x00\x00\x20\x61\x62\x63\x64\x01\x58"
+         "\x03\x02\x10\x3f\x82"),
+        21,
+    },
+    {
         "rle-sequence-tables",
         "AAAA",
         0,

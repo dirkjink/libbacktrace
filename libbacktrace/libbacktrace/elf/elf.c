@@ -1139,6 +1139,25 @@ static int elf_fetch_bits(const unsigned char **ppin,
   return 1;
 }
 
+// Like elf_fetch_bits, but it is no error if fewer bits are left.  *PVAL has
+// zeros in place of the missing bits, so that the caller can look at them, but
+// it must check *PBITS before it uses bits up.  This is for the end of the
+// input, where the next item may be short.
+
+static int elf_fetch_available_bits(const unsigned char **ppin,
+                                    const unsigned char *pinend, uint64_t *pval,
+                                    unsigned int *pbits) {
+  if (pinend - *ppin >= 4) {
+    return elf_fetch_bits(ppin, pinend, pval, pbits);
+  }
+  while (*pbits < 15 && *ppin < pinend) {
+    *pval |= (uint64_t)**ppin << *pbits;
+    *pbits += 8;
+    ++*ppin;
+  }
+  return 1;
+}
+
 // This is like elf_fetch_bits, but it fetches the bits backward, and ensures at
 // least 16 bits.  This is for zstd.
 
@@ -2638,25 +2657,24 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
   norm = (int16_t *)zdebug_table;
   next = zdebug_table + 256;
 
-  if (unlikely(pin + 3 >= pinend)) {
-    elf_uncompress_failed();
-    return 0;
-  }
-
   // Align PIN to a 32-bit boundary.
 
   val = 0;
   bits = 0;
-  while ((((uintptr_t)pin) & 3) != 0) {
+  while ((((uintptr_t)pin) & 3) != 0 && pin < pinend) {
     val |= (uint64_t)*pin << bits;
     bits += 8;
     ++pin;
   }
 
-  if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
+  if (!elf_fetch_available_bits(&pin, pinend, &val, &bits)) {
     return 0;
   }
 
+  if (unlikely(bits < 4)) {
+    elf_uncompress_failed();
+    return 0;
+  }
   accuracy_log = (int)(val & 0xf) + 5;
   if (accuracy_log > *table_bits) {
     elf_uncompress_failed();
@@ -2688,8 +2706,9 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
   while (remaining > 1 && idx <= maxidx) {
     uint32_t max;
     int32_t count;
+    unsigned int used;
 
-    if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
+    if (!elf_fetch_available_bits(&pin, pinend, &val, &bits)) {
       return 0;
     }
 
@@ -2704,7 +2723,7 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
         zidx += 3 * 6;
         val >>= 12;
         bits -= 12;
-        if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
+        if (!elf_fetch_available_bits(&pin, pinend, &val, &bits)) {
           return 0;
         }
       }
@@ -2712,11 +2731,15 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
         zidx += 3;
         val >>= 2;
         bits -= 2;
-        if (!elf_fetch_bits(&pin, pinend, &val, &bits)) {
+        if (!elf_fetch_available_bits(&pin, pinend, &val, &bits)) {
           return 0;
         }
       }
-      // We have at least 13 bits here, don't need to fetch.
+      // Only at the end of the input can fewer than 13 bits be here.
+      if (unlikely(bits < 2)) {
+        elf_uncompress_failed();
+        return 0;
+      }
       zidx += (int)(val & 3);
       val >>= 2;
       bits -= 2;
@@ -2738,17 +2761,21 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
     if ((val & (threshold - 1)) < max) {
       // A small value.
       count = (int32_t)((uint32_t)val & (threshold - 1));
-      val >>= bits_needed - 1;
-      bits -= (unsigned int)(bits_needed - 1);
+      used = (unsigned int)(bits_needed - 1);
     } else {
       // A large value.
       count = (int32_t)((uint32_t)val & (2 * threshold - 1));
       if (count >= (int32_t)threshold) {
         count -= (int32_t)max;
       }
-      val >>= bits_needed;
-      bits -= (unsigned int)bits_needed;
+      used = (unsigned int)bits_needed;
     }
+    if (unlikely(bits < used)) {
+      elf_uncompress_failed();
+      return 0;
+    }
+    val >>= used;
+    bits -= used;
 
     count--;
     if (count >= 0) {

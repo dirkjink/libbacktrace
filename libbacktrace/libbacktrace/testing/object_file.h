@@ -120,6 +120,12 @@ extern void object_file_fail_allocations(const struct object_file *file,
 // such a library: views of the file count, and the state is always one.
 extern uint64_t object_file_kept_blocks(const struct object_file *file,
                                         const char *path, uintptr_t address);
+// Make each allocation of this lookup fail alone. Whether each time it leaves
+// at most the state, or LEAST to MOST blocks, or as many as without a failure.
+// Prints what is not so.
+extern int object_file_keeps_little(const struct object_file *file,
+                                    const char *path, uintptr_t address,
+                                    uint64_t least, uint64_t most);
 
 // Each check prints a line with PASS or FAIL and TEST, and counts a failure.
 

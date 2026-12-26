@@ -1225,6 +1225,61 @@ static void test_build_id(const char *path) {
 
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
 
+// Two units, of which the second covers a part of the first. A byte of SECTION
+// at OFFSET is wrong, unless SECTION is DEBUG_MAX.
+static struct object_file two_units_file(enum dwarf_section section,
+                                         size_t offset) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options = plain_unit(5, TEXT);
+  struct elf_file elf;
+
+  memset(&sections, 0, sizeof sections);
+  options.address_size = WORD;
+  (void)add_unit(&sections, &options);
+  options.start = TEXT + 0x60;
+  options.size = 0x10;
+  (void)add_unit(&sections, &options);
+  if (section != DEBUG_MAX) {
+    object_file_set(&sections.data[section], offset, 0x7f, 1);
+  }
+  begin_file(&elf, 0);
+  add_dwarf(&elf, &sections);
+  return end_file(&elf);
+}
+
+// What is read before an error must not stay in memory.
+static void test_kept_blocks(const char *path, int flags) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options = plain_unit(5, TEXT);
+  struct object_file file;
+  size_t first_function;
+  size_t unit_end;
+  uint64_t units;
+  uint64_t lines;
+  uint64_t kept;
+
+  memset(&sections, 0, sizeof sections);
+  options.address_size = WORD;
+  first_function = (size_t)add_unit(&sections, &options);
+  unit_end = sections.data[DEBUG_INFO].size - 1;
+
+  // The version of the line table; the first function; the end of the unit.
+  file = two_units_file(DEBUG_LINE, 4);
+  units = object_file_kept_blocks(&file, path, TEXT + 0x24);
+  file = two_units_file(DEBUG_INFO, first_function);
+  lines = object_file_kept_blocks(&file, path, TEXT + 0x24);
+  // Without threads, the next unit uses the memory for the functions again.
+  lines += (flags & 1) != 0 ? 0 : 1;
+  file = two_units_file(DEBUG_INFO, unit_end);
+  kept = object_file_kept_blocks(&file, path, TEXT + 0x24);
+  check_that("no function is kept of a unit with an error",
+             units > 1 && lines > units && kept == lines);
+
+  file = two_units_file(DEBUG_MAX, 0);
+  check_that("failing allocations keep nothing that is not used",
+             object_file_keeps_little(&file, path, TEXT + 0x24, units, lines));
+}
+
 static void test_damage(const char *path) {
   const struct object_file symbols = symbols_file();
   const struct object_file debug = debug_file();
@@ -1259,13 +1314,14 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   apart, and files with one
   //   wrong field. The variants "alloc" cut the files off or change them at
   //   each byte, also those that a program leads to, and make each allocation
-  //   fail in turn.
+  //   fail in turn. They also count the blocks of memory that an error leaves.
   // Success criteria: an address inside a function gives its name, start and
   //   size, also if other symbols are at the same address or inside it, or its
   //   file and line; a debug file with another checksum or build ID does not
   //   count; each wrong field gives one error that names it; a damaged debug
   //   file and unusable DWARF do not hide the symbols of the program; a
-  //   damaged file ends without a crash.
+  //   damaged file ends without a crash; what was read before an error does
+  //   not stay in memory.
   // Why it matters: linkers do not produce these files on request, and a
   //   program with a damaged file must not crash when it reports an error.
   char path[1024];
@@ -1308,6 +1364,11 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 #endif
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_damage(path);
+  for (int flags = 0; flags <= FILE_FLAGS_MAX; ++flags) {
+    object_file_set_flags(flags);
+    test_kept_blocks(path, flags);
+  }
+  object_file_set_flags(0);
   for (int is_gnu = 0; is_gnu <= 1; ++is_gnu) {
     struct object_file file = compressed_file(is_gnu, 5);
 

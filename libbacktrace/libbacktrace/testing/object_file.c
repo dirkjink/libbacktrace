@@ -358,6 +358,28 @@ uint64_t object_file_kept_blocks(const struct object_file *file,
   return get_nr_live_allocs() - before;
 }
 
+int object_file_keeps_little(const struct object_file *file, const char *path,
+                             uintptr_t address, uint64_t least, uint64_t most) {
+  const uint64_t first = get_nr_allocs();
+  const uint64_t full = object_file_kept_blocks(file, path, address);
+  const uint64_t count = get_nr_allocs() - first;
+  int passed = 1;
+
+  for (uint64_t i = 1; i <= count; ++i) {
+    uint64_t kept;
+
+    set_fail_only_at_alloc(get_nr_allocs() + i);
+    kept = object_file_kept_blocks(file, path, address);
+    set_fail_at_alloc(0);
+    if (kept > 1 && (kept < least || kept > most) && kept != full) {
+      fprintf(stderr, "allocation %llu fails and %llu blocks are kept\n",
+              (unsigned long long)i, (unsigned long long)kept);
+      passed = 0;
+    }
+  }
+  return passed;
+}
+
 #endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
 
 void check_that(const char *test, int passed) {

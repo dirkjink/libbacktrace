@@ -174,6 +174,28 @@ static __attribute__((noinline)) int count_errors(
   return result.errors;
 }
 
+// The frames of a backtrace with SKIP, DEPTH calls further down: some systems
+// have no frame below main().
+static __attribute__((noinline)) int count_frames(
+    struct stacktrail_state *flags_state, int flags, int skip,
+    volatile int depth) {
+  struct lookup result;
+
+  if (depth > 0) {
+    const int calls = count_frames(flags_state, flags, skip, depth - 1);
+    // As in collect_all().
+    depth = 0;
+    return calls;
+  }
+  memset(&result, 0, sizeof result);
+  (void)stacktrail_full(flags_state, skip,
+                        (flags & STACKTRAIL_FLAG_MOREDATA) != 0
+                            ? on_moredata_frame
+                            : lookup_on_frame,
+                        lookup_on_error, &result);
+  return result.calls;
+}
+
 // -1 stands for a frame without debug information, which counts as a frame;
 // another number for an error, which nobody asked to skip.
 static void check_errors(int flags) {
@@ -200,20 +222,11 @@ static void check_errors(int flags) {
   // A part of the debug information cannot be read: the frame counts, and not
   // the error.
   flags_state->fileline_fn = partly_failing_fileline;
-  for (int skip = 0; skip <= 2; ++skip) {
-    struct lookup result;
-
-    memset(&result, 0, sizeof result);
-    (void)stacktrail_full(flags_state, skip,
-                          (flags & STACKTRAIL_FLAG_MOREDATA) != 0
-                              ? on_moredata_frame
-                              : lookup_on_frame,
-                          lookup_on_error, &result);
-    if (skip == 0) {
-      all = result.calls;
-    }
+  all = count_frames(flags_state, flags, 0, 3);
+  check_that("the stack has frames to skip", all > 2);
+  for (int skip = 1; skip <= 2; ++skip) {
     check_that("an error before a frame does not count as another frame",
-               all > 2 && result.calls == all - skip);
+               count_frames(flags_state, flags, skip, 3) == all - skip);
   }
 }
 

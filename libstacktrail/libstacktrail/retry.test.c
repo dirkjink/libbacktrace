@@ -69,12 +69,7 @@ static struct stacktrail_state *state_with_memory(const char *program,
   if (result.calls != 1 || block == NULL) {
     exit(EXIT_FAILURE);
   }
-  set_mmap_fails(1);
-  // Also what the state has kept.
-  for (size_t request = BLOCK; request >= 8; request /= 2) {
-    while (stacktrail_alloc(test_state, request, NULL, NULL) != NULL) {
-    }
-  }
+  use_up_memory(test_state);
   stacktrail_free(test_state, block, size, NULL, NULL);
   return test_state;
 }

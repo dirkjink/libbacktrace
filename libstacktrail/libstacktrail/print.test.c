@@ -16,6 +16,23 @@
 #include <string.h>
 #include <unistd.h>
 
+// Whether print_to_text() calls stacktrail_print_demangled(), and with which
+// demangler.
+static int with_demangler;
+static stacktrail_demangle_callback demangle_names;
+
+// Puts "<name>" into the buffer DATA, which is used for every name, and leaves
+// the function main as it is.
+enum { NAME_SIZE = 256 };
+static const char *put_in_brackets(void *data, const char *name) {
+  char *const buffer = data;
+  if (strcmp(name, "main") == 0) {
+    return NULL;
+  }
+  (void)snprintf(buffer, NAME_SIZE, "<%s>", name);
+  return buffer;
+}
+
 // Print a backtrace with TEST_STATE to a file, and read it into TEXT.
 static size_t __attribute__((noinline)) ATTRIBUTE_NOIPA print_to_text(
     struct stacktrail_state *test_state, int skip, char *text, size_t size) {
@@ -26,7 +43,12 @@ static size_t __attribute__((noinline)) ATTRIBUTE_NOIPA print_to_text(
     perror("tmpfile");
     exit(EXIT_FAILURE);
   }
-  stacktrail_print(test_state, skip, file);
+  if (!with_demangler) {
+    stacktrail_print(test_state, skip, file);
+  } else {
+    char name[NAME_SIZE];
+    stacktrail_print_demangled(test_state, skip, file, demangle_names, name);
+  }
   if (fseek(file, 0, SEEK_SET) != 0) {
     perror("fseek");
     exit(EXIT_FAILURE);
@@ -129,6 +151,42 @@ static void symbol_error(struct stacktrail_state *test_state ATTRIBUTE_UNUSED,
   error_callback(data, "expected message of the test", 2);
 }
 
+// Print the names with a demangler. The readers of TEST_STATE are replaced
+// afterwards.
+static void test_demangled(struct stacktrail_state *test_state) {
+  static char text[65536];
+
+  with_demangler = 1;
+  (void)print_to_text(test_state, 0, text, sizeof text);
+  check_that("NULL as the demangler",
+             strncmp(text, "    #0 0x", 9) == 0 &&
+                 strstr(text, " in print_to_text ") != NULL);
+  demangle_names = put_in_brackets;
+  (void)print_to_text(test_state, 0, text, sizeof text);
+  check_that("the innermost function with a demangler",
+             strncmp(text, "    #0 0x", 9) == 0 &&
+                 strstr(text, " in <print_to_text> ") != NULL &&
+                 strstr(text, "stacktrail_print") == NULL);
+  check_that("a name that the demangler does not change",
+             strstr(text, " in main ") != NULL);
+  (void)print_to_text(test_state, 1, text, sizeof text);
+  check_that("the innermost function is skipped with a demangler",
+             strncmp(text, "    #0 0x", 9) == 0 &&
+                 strstr(text, "print_to_text") == NULL &&
+                 strstr(text, " in main ") != NULL);
+  test_state->fileline_fn = no_line;
+  test_state->syminfo_fn = one_symbol;
+  (void)print_to_text(test_state, 0, text, sizeof text);
+  check_that("a symbol with a demangler",
+             strstr(text, " in <a_symbol>+0x12\n") != NULL);
+  test_state->syminfo_fn = no_symbol;
+  (void)print_to_text(test_state, 0, text, sizeof text);
+  check_that("no name for the demangler",
+             strstr(text, " in ???\n") != NULL && strstr(text, "<") == NULL);
+  demangle_names = NULL;
+  with_demangler = 0;
+}
+
 // Print with a state that has FLAGS.
 static void test_flags(const char *program, int flags) {
   static char text[65536];
@@ -158,6 +216,7 @@ static void test_flags(const char *program, int flags) {
                  strstr(text, " in main ") != NULL);
 
   // The state is initialized now; replace the readers.
+  test_demangled(test_state);
   test_state->fileline_fn = no_line;
   test_state->syminfo_fn = one_symbol;
   (void)print_to_text(test_state, 0, text, sizeof text);
@@ -193,15 +252,17 @@ static void test_flags(const char *program, int flags) {
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
-  // What is tested: stacktrail_print() with the debug information of this
-  //   program, and with addresses of which only a symbol, or nothing, is
-  //   known, for each combination of the flags of the state.
+  // What is tested: stacktrail_print(), and stacktrail_print_demangled() with
+  //   a demangler and without one, with the debug information of this program,
+  //   and with addresses of which only a symbol, or nothing, is known, for each
+  //   combination of the flags of the state.
   // Success criteria: each frame is one line with its number; the innermost
   //   one has the name of its function and this file, and is missing if it is
   //   skipped; the end marker of the stack is not printed; a symbol is printed
   //   with the offset of the address, both in full; an unknown address with
-  //   question marks; an error goes to the standard error output and not into
-  //   the file.
+  //   question marks; the demangler gets every name, and what it returns is
+  //   printed, or the name itself if that is NULL; an error goes to the
+  //   standard error output and not into the file.
   // Why it matters: stacktrail_print() is the shortest way to a backtrace,
   //   and what a user sends with an error report.
   for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {

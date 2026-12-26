@@ -121,12 +121,13 @@ callback and returns `NULL`. The macros in the last column are described in
 | Function | Gives you | Needs |
 | --- | --- | --- |
 | `stacktrail_print()` | the current stack, printed to a `FILE *` | debug information |
+| `stacktrail_print_demangled()` | the same, with names that [your demangler](#c-programs) makes readable | debug information |
 | `stacktrail_full()` | the current stack; a callback per frame with file, line and function | debug information |
 | `stacktrail_simple()` | the current stack; a callback per frame with the address only | nothing |
 | `stacktrail_pcinfo()` | file, line and function of one code address | debug information |
 | `stacktrail_syminfo()` | symbol name, start and size for one address | symbol table |
 
-Where debug information is missing, the first two and `stacktrail_pcinfo()`
+Where debug information is missing, the first three and `stacktrail_pcinfo()`
 fall back to the symbol table: you get the function name, but no file or line.
 The same goes for a function that incomplete debug information leaves out.
 
@@ -372,25 +373,54 @@ take one backtrace outside of it first.
 ## C++ programs
 
 The header works in C++ as it is. Function names arrive mangled, for example
-`_ZN1n1W3runIiEEvT_`. Demangle them with the C++ runtime:
+`_ZN1n1W3runIiEEvT_`. The library has no demangler, but
+`stacktrail_print_demangled()` prints what your callback makes of a name. The C++
+runtime can do that:
 
 ```cpp
+#include <libstacktrail/stacktrail.h>
+
 #include <cxxabi.h>
 
+#include <cstdio>
 #include <cstdlib>
-#include <memory>
-#include <string>
+#include <cstring>
 
-std::string demangle(const char *name) {
+// The buffer of the last name; __cxa_demangle() makes it larger if needed.
+struct Demangler {
+  char *buffer = nullptr;
+  std::size_t size = 0;
+  Demangler() = default;
+  Demangler(const Demangler &) = delete;
+  Demangler &operator=(const Demangler &) = delete;
+  ~Demangler() { std::free(buffer); }
+};
+
+extern "C" const char *demangle(void *data, const char *name) {
+  // Without this check, a C function named "i" would become "int".
+  if (std::strncmp(name, "_Z", 2) != 0) {
+    return nullptr;
+  }
+  auto *demangler = static_cast<Demangler *>(data);
   int status = 0;
-  std::unique_ptr<char, decltype(&std::free)> result(
-      abi::__cxa_demangle(name, nullptr, nullptr, &status), &std::free);
-  return status == 0 ? result.get() : name;
+  char *result = abi::__cxa_demangle(name, demangler->buffer, &demangler->size, &status);
+  if (result == nullptr) {
+    return nullptr;  // The name is printed as it is.
+  }
+  demangler->buffer = result;
+  return result;
+}
+
+void print_stack(stacktrail_state *state) {
+  Demangler demangler;
+  stacktrail_print_demangled(state, 0, stderr, demangle, &demangler);
 }
 ```
 
-This allocates memory, so do not call it in a signal handler. Print the
-mangled names there and pipe the output through `c++filt`. Callbacks must not
+The same function serves in the callbacks of `stacktrail_full()` and the others.
+
+`__cxa_demangle()` allocates memory, so do not call it in a signal handler. Call
+`stacktrail_print()` there, and pipe the output through `c++filt`. Callbacks must not
 throw exceptions: they would pass through C code.
 
 ## Get more data per frame

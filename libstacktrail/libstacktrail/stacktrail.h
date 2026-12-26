@@ -205,6 +205,34 @@ LIBSTACKTRAIL_EXPORT extern int stacktrail_simple(
 LIBSTACKTRAIL_EXPORT extern void stacktrail_print(
     struct stacktrail_state *state, int skip, FILE *file);
 
+/// \brief The type of the callback argument to stacktrail_print_demangled(),
+/// which makes the name of a function readable.
+///
+/// It gets every name that is printed, those of C functions too. The string it
+/// returns must stay valid until the next call of the callback or until
+/// stacktrail_print_demangled() returns, whichever comes first; the library
+/// does not free it.
+/// \param data The argument passed to stacktrail_print_demangled().
+/// \param name The name as the compiler has written it, never NULL.
+/// \return The name to print, or NULL to print \p name unchanged.
+typedef const char *(*stacktrail_demangle_callback)(void *data,
+                                                    const char *name);
+
+/// \brief Prints the current backtrace like stacktrail_print(), with names
+/// that a callback makes readable.
+///
+/// The library has no demangler: a C++ program can pass one that calls
+/// abi::__cxa_demangle(). That function allocates memory, so a signal handler
+/// must not use it; call stacktrail_print() there.
+/// \param state The state from stacktrail_create_state().
+/// \param skip The number of frames to skip, as in stacktrail_full().
+/// \param file The file to print to.
+/// \param demangle Called for each name, or NULL to print all names unchanged.
+/// \param data Passed to \p demangle.
+LIBSTACKTRAIL_EXPORT extern void stacktrail_print_demangled(
+    struct stacktrail_state *state, int skip, FILE *file,
+    stacktrail_demangle_callback demangle, void *data);
+
 /// \brief Finds the filename, line number and function name for a program
 /// counter in the current program, or in the file of a state with the
 /// FILE_ONLY flag.

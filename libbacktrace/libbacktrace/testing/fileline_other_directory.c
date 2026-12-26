@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Test for libbacktrace storage allocation stress handling (p2).
+// The functions of fileline.test.c that are in another directory.
 
 // This file intentionally written without any #include's
 

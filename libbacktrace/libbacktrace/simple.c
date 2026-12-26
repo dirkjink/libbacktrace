@@ -12,7 +12,7 @@
 #include <limits.h>
 #include <unwind.h>
 
-// The simple_backtrace routine.
+// The backtrace_simple routine.
 
 // Data passed through _Unwind_Backtrace.
 

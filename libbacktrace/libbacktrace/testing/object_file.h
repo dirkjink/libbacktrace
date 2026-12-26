@@ -121,17 +121,18 @@ extern void object_file_fail_allocations(const struct object_file *file,
 extern uint64_t object_file_kept_blocks(const struct object_file *file,
                                         const char *path, uintptr_t address);
 
-// Count a failure and print TEST, unless RESULT is the symbol NAME (or no
-// symbol, if NAME is NULL) with VALUE and without an error.
+// Each check prints a line with PASS or FAIL and TEST, and counts a failure.
+
+// Passes if RESULT is the symbol NAME (or no symbol, if NAME is NULL) with
+// VALUE and without an error.
 extern void check_symbol(const char *test, const struct lookup *result,
                          const char *name, uintptr_t value);
 // The same for the innermost frame, or frame INDEX of COUNT frames.
 extern void check_frame(const char *test, const struct lookup *result,
                         int index, int count, const char *file, int line,
                         const char *function);
-// Count a failure and print TEST, unless RESULT is one error with MESSAGE
-// in its text.
+// Passes if RESULT is one error with MESSAGE in its text.
 extern void check_error(const char *test, const struct lookup *result,
                         const char *message);
-// Count a failure and print TEST, unless PASSED.
+// Passes if PASSED is not 0.
 extern void check_that(const char *test, int passed);

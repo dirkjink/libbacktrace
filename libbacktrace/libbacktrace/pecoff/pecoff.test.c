@@ -189,11 +189,23 @@ static void test_damage(const char *path) {
     const struct object_file debug = pe_debug_file(is_64);
     const uintptr_t start = IMAGE_BASE + SECTION;
 
-    object_file_fail_allocations(&symbols, path, start + 0x10);
-    object_file_fail_allocations(&debug, path, start + 0x24);
+    object_file_fail_allocations(&symbols, path, start + 0x10, 1);
+    object_file_fail_allocations(&debug, path, start + 0x24, 0);
     object_file_damage(&symbols, path, start + 0x10);
     object_file_damage(&debug, path, start + 0x24);
   }
+}
+
+// Section names in the string table, but neither symbols nor DWARF: the state
+// has nothing to keep.
+static void test_unused_string_table(const char *path) {
+  struct object_file file = pe_debug_file(1);
+
+  for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
+    object_file_set(&file, 0x80 + 4 + 20 + 240 + (i * 40) + 8, 0, 4);
+  }
+  check_that("nothing is kept of a file without symbols and DWARF",
+             object_file_kept_blocks(&file, path, IMAGE_BASE + SECTION) == 1);
 }
 
 #endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
@@ -207,6 +219,74 @@ static void test_similar_section_name(const char *path) {
   memcpy(file.data + name, ".debug_i", 8);
   result = object_file_pcinfo(&file, path, IMAGE_BASE + SECTION + 4);
   check_frame("section with a similar name", &result, 0, 1, "", 0, "");
+}
+
+// The string table is at the end of a page and of the file, and the name of a
+// section is behind it. A view of the table can have the size of a page, but
+// starts in the middle of one: what follows is nothing or another view of the
+// file, where the name of a DWARF section is at the same place.
+static void test_section_name_out_of_range(const char *path) {
+  const struct object_file file = pe_file(1);
+  const size_t section = 0x80 + 4 + 20 + 240;
+  const size_t symbols = section + 40;
+  const size_t page = 0x1000;
+  const size_t place = 0x300;
+  const size_t strings = 20;
+  struct object_file changed = file;
+  struct lookup result;
+  char name[16] = "";
+
+  changed.size = symbols;
+  object_file_pad(&changed, place);
+  (void)object_file_put_string(&changed, ".debug_info");
+  object_file_pad(&changed, page - (file.size - symbols));
+  object_file_set(&changed, 0x80 + 4 + 8, changed.size, 4);
+  object_file_put_bytes(&changed, file.data + symbols, file.size - symbols);
+  (void)snprintf(name, sizeof name, "/%u", (unsigned)(strings + place));
+  memcpy(changed.data + section, name, 8);
+  // At the start of the file, where no DWARF section can be.
+  object_file_set(&changed, section + 16, 0x10, 4);
+  result = object_file_syminfo(&changed, path, IMAGE_BASE + SECTION + 0x40);
+  check_symbol("section name behind the string table", &result,
+               "second_function", IMAGE_BASE + SECTION + 0x40);
+}
+
+// The file of pe_debug_file() with the function "_first" at 0x10, and with
+// DWARF in a version that does not exist.
+static void test_unusable_dwarf(const char *path) {
+  const struct object_file debug = pe_debug_file(1);
+  const size_t debug_info = 0x80 + 4 + 20 + 240 + ((size_t)DEBUG_MAX * 40);
+  struct object_file file = debug;
+  struct lookup result;
+  uint32_t strings;
+
+  memcpy(&strings, debug.data + 0x80 + 4 + 8, sizeof strings);
+  file.size = strings;
+  object_file_put_text(&file, "_first", 8);
+  put_symbol(&file, 0x10, 0x20);
+  object_file_put_bytes(&file, debug.data + strings, debug.size - strings);
+  object_file_set(&file, 0x80 + 4 + 12, 1, 4);  // number of symbols
+  object_file_set(&file, debug_info + 4, 99, 2);
+  result = object_file_syminfo(&file, path, IMAGE_BASE + 0x18);
+  check_that("the symbols stay if the DWARF cannot be used",
+             result.errors == 1 &&
+                 strstr(result.message, "unrecognized DWARF version") != NULL &&
+                 result.calls == 1 && strcmp(result.name, "_first") == 0);
+}
+
+// The last DWARF section ends 4 GiB behind the others: with a size_t of 32
+// bits, its end must not become smaller than its start.
+static void test_far_section(const char *path) {
+  struct object_file file = pe_debug_file(1);
+  const size_t header = 0x80 + 4 + 20 + 240 + ((size_t)(DEBUG_MAX - 1) * 40);
+  struct lookup result;
+
+  object_file_set(&file, header + 8, 0x80000010, 4);
+  object_file_set(&file, header + 16, 0x80000010, 4);
+  object_file_set(&file, header + 20, 0x80000000, 4);
+  result = object_file_pcinfo(&file, path, IMAGE_BASE + SECTION + 4);
+  check_that("debug section behind the end of the file",
+             result.calls == 0 && result.errors == 1);
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
@@ -236,12 +316,16 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   }
   object_file_set_flags(FILE_FLAGS_MIN);
   test_similar_section_name(path);
+  test_section_name_out_of_range(path);
+  test_unusable_dwarf(path);
+  test_far_section(path);
   file.size = 0;
   object_file_put_text(&file, "\177ELF", 256);
   result = object_file_syminfo(&file, path, start);
   check_error("foreign file", &result, "not COFF");
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_damage(path);
+  test_unused_string_table(path);
 #endif
 
 #ifdef HAVE_WINDOWS_H

@@ -40,10 +40,11 @@ enum { ADDRESS = 0x4000 };
 
 static const unsigned char build_id[17] = "0123456789abcdef";
 
-// An executable with the symbols "_first" at ADDRESS, "_second" 0x20 bytes
-// later and an undefined one in between. "_end" follows because the reader
-// does not report the last symbol: nothing says where it ends.
-static struct object_file macho_file(int is_64) {
+// Append the symbols "_first" at ADDRESS, "_second" 0x20 bytes later and an
+// undefined one in between, for the load command at COMMAND. "_end" follows
+// because the reader does not report the last symbol: nothing says where it
+// ends.
+static void put_symbols(struct object_file *file, int is_64, size_t command) {
   static const struct {
     uint32_t name;
     uint32_t type;
@@ -51,40 +52,43 @@ static struct object_file macho_file(int is_64) {
   } symbols[] = {
       {1, 0x0e, 0}, {8, 0x01, 0x10}, {19, 0x0e, 0x20}, {27, 0x0e, 0x30}};
   const size_t count = sizeof symbols / sizeof symbols[0];
+
+  object_file_set(file, command, 2, 4);  // cmd: LC_SYMTAB
+  object_file_set(file, command + 4, 24, 4);
+  object_file_set(file, command + 8, file->size, 4);
+  object_file_set(file, command + 12, count, 4);
+  object_file_set(file, command + 16, file->size + (count * (is_64 ? 16 : 12)),
+                  4);
+  object_file_set(file, command + 20, 32, 4);  // strsize
+
+  for (size_t i = 0; i < count; ++i) {
+    object_file_put(file, symbols[i].name, 4);
+    object_file_put(file, symbols[i].type, 1);
+    object_file_put(file, 1, 1);  // n_sect
+    object_file_put(file, 0, 2);  // n_desc
+    object_file_put(file, ADDRESS + symbols[i].offset, is_64 ? 8 : 4);
+  }
+
+  object_file_put_text(file, "", 1);
+  object_file_put_text(file, "_first", 7);
+  object_file_put_text(file, "_undefined", 11);
+  object_file_put_text(file, "_second", 8);
+  object_file_put_text(file, "_end", 5);
+}
+
+// An executable with these symbols.
+static struct object_file macho_file(int is_64) {
   const size_t header_size = is_64 ? 32 : 28;
-  const size_t symbol_size = is_64 ? 16 : 12;
-  const size_t command_size = 24;
-  const size_t symbols_offset = header_size + command_size;
   struct object_file file = {.size = 0};
 
   object_file_put(&file, is_64 ? 0xfeedfacf : 0xfeedface, 4);
-  object_file_put(&file, 0, 4);  // cputype
-  object_file_put(&file, 0, 4);  // cpusubtype
-  object_file_put(&file, 2, 4);  // filetype: MH_EXECUTE
-  object_file_put(&file, 1, 4);  // ncmds
-  object_file_put(&file, command_size, 4);
-  object_file_pad(&file, header_size);
-
-  object_file_put(&file, 2, 4);  // cmd: LC_SYMTAB
-  object_file_put(&file, command_size, 4);
-  object_file_put(&file, symbols_offset, 4);
-  object_file_put(&file, count, 4);
-  object_file_put(&file, symbols_offset + (count * symbol_size), 4);
-  object_file_put(&file, 32, 4);  // strsize
-
-  for (size_t i = 0; i < count; ++i) {
-    object_file_put(&file, symbols[i].name, 4);
-    object_file_put(&file, symbols[i].type, 1);
-    object_file_put(&file, 1, 1);  // n_sect
-    object_file_put(&file, 0, 2);  // n_desc
-    object_file_put(&file, ADDRESS + symbols[i].offset, is_64 ? 8 : 4);
-  }
-
-  object_file_put_text(&file, "", 1);
-  object_file_put_text(&file, "_first", 7);
-  object_file_put_text(&file, "_undefined", 11);
-  object_file_put_text(&file, "_second", 8);
-  object_file_put_text(&file, "_end", 5);
+  object_file_put(&file, 0, 4);   // cputype
+  object_file_put(&file, 0, 4);   // cpusubtype
+  object_file_put(&file, 2, 4);   // filetype: MH_EXECUTE
+  object_file_put(&file, 1, 4);   // ncmds
+  object_file_put(&file, 24, 4);  // sizeofcmds
+  object_file_pad(&file, header_size + 24);
+  put_symbols(&file, is_64, header_size);
   return file;
 }
 
@@ -145,35 +149,56 @@ static struct object_file macho_debug_file(int is_64, int with_dwarf) {
   return file;
 }
 
-// A file with two architectures: one that no reader wants, and that of the
-// host with the content of PART.
-static struct object_file fat_file(const struct object_file *part, int is_64,
-                                   int is_swapped) {
+// Where .debug_info is in the file above.
+static size_t debug_info_offset(int is_64) {
+  return is_64 ? 32 + 24 + 72 + ((size_t)DEBUG_MAX * 80)
+               : 28 + 24 + 56 + ((size_t)DEBUG_MAX * 68);
+}
+
 #if LIBBACKTRACE_IS(CPU_X86_64)
-  const uint32_t type = 0x01000007;
+enum { HOST_TYPE = 0x01000007 };
 #elif LIBBACKTRACE_IS(CPU_X86)
-  const uint32_t type = 7;
+enum { HOST_TYPE = 7 };
 #elif LIBBACKTRACE_IS(CPU_ARM64)
-  const uint32_t type = 0x0100000c;
+enum { HOST_TYPE = 0x0100000c };
 #else
-  const uint32_t type = 0;
+enum { HOST_TYPE = 0 };
 #endif
-  const uint32_t types[] = {99, type};
-  const size_t offset = 256;
+
+// A file with the parts FIRST and SECOND, the first one for a processor of
+// FIRST_TYPE and the second one for that of the host.
+static struct object_file two_parts_file(const struct object_file *first,
+                                         uint32_t first_type,
+                                         const struct object_file *second,
+                                         int is_64, int is_swapped) {
+  const uint32_t types[] = {first_type, HOST_TYPE};
+  const struct object_file *const parts[] = {first, second};
+  size_t offset = 256;
   struct object_file file = {.size = 0, .swap = is_swapped};
 
   object_file_put(&file, is_64 ? 0xcafebabf : 0xcafebabe, 4);
   object_file_put(&file, 2, 4);
   for (size_t i = 0; i < 2; ++i) {
     object_file_put(&file, types[i], 4);
-    object_file_put(&file, 0, 4);
+    object_file_put(&file, i, 4);  // cpusubtype
     object_file_put(&file, offset, is_64 ? 8 : 4);
-    object_file_put(&file, part->size, is_64 ? 8 : 4);
+    object_file_put(&file, parts[i]->size, is_64 ? 8 : 4);
     object_file_pad(&file, file.size + (is_64 ? 8 : 4));
+    offset += parts[i]->size;
   }
-  object_file_pad(&file, offset);
-  object_file_put_bytes(&file, part->data, part->size);
+  object_file_pad(&file, 256);
+  object_file_put_bytes(&file, first->data, first->size);
+  object_file_put_bytes(&file, second->data, second->size);
   return file;
+}
+
+// A file with two architectures: one that no reader wants, and that of the
+// host with the content of PART.
+static struct object_file fat_file(const struct object_file *part, int is_64,
+                                   int is_swapped) {
+  const struct object_file nothing = {.size = 0};
+
+  return two_parts_file(&nothing, 99, part, is_64, is_swapped);
 }
 
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
@@ -183,14 +208,112 @@ static void test_damage(const char *path) {
     const struct object_file symbols = macho_file(is_64);
     const struct object_file debug = macho_debug_file(is_64, 1);
 
-    object_file_fail_allocations(&symbols, path, ADDRESS);
-    object_file_fail_allocations(&debug, path, ADDRESS + 0x24);
+    object_file_fail_allocations(&symbols, path, ADDRESS, 1);
+    object_file_fail_allocations(&debug, path, ADDRESS + 0x24, 0);
     object_file_damage(&symbols, path, ADDRESS);
     object_file_damage(&debug, path, ADDRESS + 0x24);
   }
 }
 
 #endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
+
+// The symbols of a file whose DWARF has a version that does not exist: the
+// load command for the UUID becomes the one for the symbols.
+static void test_unusable_dwarf(const char *path) {
+  for (int is_64 = 0; is_64 <= 1; ++is_64) {
+    struct object_file file = macho_debug_file(is_64, 1);
+    const size_t header_size = is_64 ? 32 : 28;
+    struct lookup result;
+
+    put_symbols(&file, is_64, header_size);
+    object_file_set(&file, debug_info_offset(is_64) + 4, 99, 2);
+    result = object_file_syminfo(&file, path, ADDRESS + 0x18);
+    check_that(
+        "the symbols stay if the DWARF cannot be used",
+        result.errors == 1 &&
+            strstr(result.message, "unrecognized DWARF version") != NULL &&
+            result.calls == 1 && strcmp(result.name, "first") == 0);
+  }
+}
+
+#if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
+    LIBBACKTRACE_IS(CPU_ARM64)
+
+// Of two parts for the same processor in a single file, the first one counts:
+// nothing says which one is meant.
+static void test_two_parts(const char *path) {
+  for (int is_64 = 0; is_64 <= 1; ++is_64) {
+    const struct object_file symbols = macho_file(is_64);
+    const struct object_file lines = macho_debug_file(is_64, 1);
+    struct object_file file;
+    struct lookup result;
+
+    file = two_parts_file(&symbols, HOST_TYPE, &lines, is_64, 0);
+    result = object_file_syminfo(&file, path, ADDRESS + 0x18);
+    check_symbol("the first part with symbols", &result, "first", ADDRESS);
+    file = two_parts_file(&lines, HOST_TYPE, &symbols, is_64, 0);
+    result = object_file_pcinfo(&file, path, ADDRESS + 4);
+    check_plain_line("the first part with lines", &result);
+  }
+}
+
+// A dSYM file at DEBUG_PATH with two parts for the processor of the host. The
+// one with the UUID of PROGRAM counts, wherever it is.
+static void test_dsym_with_two_parts(const struct object_file *program,
+                                     const char *path, const char *debug_path) {
+  const struct object_file right = macho_debug_file(1, 1);
+  struct object_file other = right;
+  struct object_file debug;
+  struct lookup result;
+
+  other.data[32 + 8] ^= 1;  // In the UUID.
+  for (int is_swapped = 0; is_swapped <= 1; ++is_swapped) {
+    debug = two_parts_file(&right, HOST_TYPE, &other, 0, is_swapped);
+    object_file_write(&debug, debug_path);
+    result = object_file_pcinfo(program, path, ADDRESS + 4);
+    check_plain_line("dSYM file whose first part matches", &result);
+    debug = two_parts_file(&other, HOST_TYPE, &right, 1, is_swapped);
+    object_file_write(&debug, debug_path);
+    result = object_file_pcinfo(program, path, ADDRESS + 4);
+    check_plain_line("dSYM file whose second part matches", &result);
+  }
+#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  object_file_fail_allocations(program, path, ADDRESS + 0x24, 0);
+  // Without the DWARF, which test_dsym() damages: that would take long.
+  other = *program;
+  other.data[32 + 8] ^= 1;
+  debug = two_parts_file(&other, HOST_TYPE, program, 1, 0);
+  object_file_damage_other(&debug, debug_path, program, path, ADDRESS + 0x24);
+  other = right;
+  other.data[32 + 8] ^= 1;
+#  endif
+  debug = two_parts_file(&other, HOST_TYPE, &other, 1, 0);
+  object_file_write(&debug, debug_path);
+  result = object_file_pcinfo(program, path, ADDRESS + 4);
+  check_error("dSYM file without a part that matches", &result,
+              "no debug info");
+}
+
+#endif
+
+// A program with debug information and an empty symbol table at offset 0: the
+// load command for the UUID becomes the one for the symbols.
+static void test_empty_symbol_table(const char *path) {
+  for (int is_64 = 0; is_64 <= 1; ++is_64) {
+    struct object_file file = macho_debug_file(is_64, 1);
+    const size_t command = is_64 ? 32 : 28;
+    struct lookup result;
+
+    object_file_set(&file, command, 2, 4);  // cmd: LC_SYMTAB
+    for (size_t field = 8; field < 24; field += 4) {
+      object_file_set(&file, command + field, 0, 4);
+    }
+    result = object_file_pcinfo(&file, path, ADDRESS + 4);
+    check_plain_line("line next to an empty symbol table", &result);
+    result = object_file_syminfo(&file, path, ADDRESS + 4);
+    check_symbol("empty symbol table", &result, NULL, 0);
+  }
+}
 
 static void test_symbols(const char *path) {
   struct object_file file;
@@ -220,7 +343,7 @@ static void test_symbols(const char *path) {
   check_error("object file", &result, "not an executable");
 }
 
-static void test_lines(const char *path) {
+static void test_lines(const char *path, int flags ATTRIBUTE_UNUSED) {
   struct object_file file;
   struct object_file fat;
   struct lookup result;
@@ -240,6 +363,13 @@ static void test_lines(const char *path) {
       result = object_file_pcinfo(&fat, path, ADDRESS + 4);
       check_plain_line("file with two architectures", &result);
     }
+#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+    if (flags == FILE_FLAGS_MIN) {
+      fat = fat_file(&file, is_64, 0);
+      object_file_fail_allocations(&fat, path, ADDRESS + 0x24, 0);
+      object_file_damage(&fat, path, ADDRESS + 0x24);
+    }
+#  endif
 #endif
 #if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
     LIBBACKTRACE_IS(CPU_ARM64)
@@ -253,6 +383,12 @@ static void test_lines(const char *path) {
     result = object_file_pcinfo(&fat, path, ADDRESS + 4);
     check_error("fat file inside a fat file", &result, "inside a fat file");
 #endif
+    // The size of so many entries of 20 bytes is 4 in 32 bits.
+    fat = fat_file(&file, is_64, 0);
+    object_file_set(&fat, 4, 0x0ccccccd, 4);
+    result = object_file_pcinfo(&fat, path, ADDRESS + 4);
+    check_that("more architectures than the file has room for",
+               result.calls == 0 && result.errors > 0);
     fat = fat_file(&file, is_64, 0);
     object_file_set(&fat, 4, 1, 4);  // Without the one of the host.
     result = object_file_pcinfo(&fat, path, ADDRESS + 4);
@@ -282,11 +418,32 @@ static void test_dsym(const char *path) {
   object_file_write(&debug, debug_path);
   result = object_file_pcinfo(&program, path, ADDRESS + 4);
   check_plain_line("dSYM file", &result);
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  object_file_fail_allocations(&program, path, ADDRESS + 0x24, 0);
+  object_file_damage_other(&debug, debug_path, &program, path, ADDRESS + 0x24);
+#endif
+
+#if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
+    LIBBACKTRACE_IS(CPU_ARM64)
+  test_dsym_with_two_parts(&program, path, debug_path);
+#endif
 
   debug.data[32 + 8] ^= 1;  // In the UUID.
   object_file_write(&debug, debug_path);
   result = object_file_pcinfo(&program, path, ADDRESS + 4);
   check_error("dSYM file of another program", &result, "no debug info");
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  check_that("nothing is kept of the dSYM file of another program",
+             object_file_kept_blocks(&program, path, ADDRESS + 4) == 1);
+  {
+    struct object_file unusable = macho_debug_file(1, 1);
+
+    object_file_set(&unusable, debug_info_offset(1) + 4, 99, 2);
+    object_file_write(&unusable, debug_path);
+    check_that("nothing is kept of a dSYM file with unusable DWARF",
+               object_file_kept_blocks(&program, path, ADDRESS + 4) == 1);
+  }
+#endif
 
   // A damaged dSYM file, and a program with symbols: macho_file() with the
   // load command for the UUID in front of the one for the symbols.
@@ -323,7 +480,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   "alloc" cuts the files off or changes them at each byte, and makes each
   //   allocation fail in turn.
   // Success criteria: an address inside a function gives its name without
-  //   the underscore and its start, or its file and line; an undefined
+  //   the underscore and its start, or its file and line; of two parts for
+  //   the same processor the one with the right UUID counts, otherwise the
+  //   first one; an undefined
   //   symbol and a dSYM file with another UUID do not count; a damaged dSYM
   //   file does not hide the symbols of the program; what is missing gives
   //   one error that says so; a damaged file ends without a crash.
@@ -336,9 +495,15 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   for (int flags = FILE_FLAGS_MIN; flags <= FILE_FLAGS_MAX; ++flags) {
     object_file_set_flags(flags);
     test_symbols(path);
-    test_lines(path);
+    test_lines(path, flags);
+    test_empty_symbol_table(path);
+#if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
+    LIBBACKTRACE_IS(CPU_ARM64)
+    test_two_parts(path);
+#endif
   }
   object_file_set_flags(FILE_FLAGS_MIN);
+  test_unusable_dwarf(path);
   test_dsym(path);
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_damage(path);

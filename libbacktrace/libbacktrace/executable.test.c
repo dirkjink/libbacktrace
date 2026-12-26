@@ -26,6 +26,10 @@ enum { DESCRIPTOR = 1000, NAMES_MAX = 16, ADDRESS = 0x1000 };
 // another reason than that it does not exist.
 static const char *existing;
 static int is_forbidden;
+// Why the other files count as not existing.
+static int missing_errno = ENOENT;
+// The last errno value that the library reported.
+static int reported_errno;
 
 // The names that the library asked for.
 static char names[NAMES_MAX][256];
@@ -46,7 +50,7 @@ static int fake_open(const char *filename,
   if (existing != NULL && strcmp(filename, existing) == 0) {
     return DESCRIPTOR;
   }
-  *does_not_exist = 1;
+  *does_not_exist = missing_errno;
   return -1;
 }
 
@@ -56,6 +60,20 @@ static int fake_fileline(
     backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
   return callback(data, pc, "found.c", 1, "found");
 }
+
+#ifdef HAVE_WINDOWS_H
+
+// The file of the running program does not exist.
+static int fake_open_module(
+    struct backtrace_state *file_state ATTRIBUTE_UNUSED, void *module,
+    backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
+    void *data ATTRIBUTE_UNUSED, int *does_not_exist) {
+  check_that("the program is asked for", module == NULL);
+  *does_not_exist = ENOENT;
+  return -1;
+}
+
+#endif
 
 static int fake_initialize(
     struct backtrace_state *file_state ATTRIBUTE_UNUSED, const char *filename,
@@ -69,12 +87,19 @@ static int fake_initialize(
 
 // All headers are included above, so that only the code calls the replacements.
 #define backtrace_open fake_open
+#define backtrace_open_module fake_open_module
 #define backtrace_initialize fake_initialize
 // The same code with the functions replaced.
 // NOLINTNEXTLINE(bugprone-suspicious-include)
 #include <libbacktrace/fileline.c>
 #undef backtrace_open
+#undef backtrace_open_module
 #undef backtrace_initialize
+
+static void on_file_error(void *data, const char *message, int errnum) {
+  reported_errno = errnum;
+  lookup_on_error(data, message, errnum);
+}
 
 // Look an address up in a new state for the program FILENAME.
 static struct lookup look_up(const char *filename, int flags) {
@@ -89,7 +114,7 @@ static struct lookup look_up(const char *filename, int flags) {
     check_that("create a state", 0);
     return result;
   }
-  (void)backtrace_pcinfo(file_state, ADDRESS, lookup_on_frame, lookup_on_error,
+  (void)backtrace_pcinfo(file_state, ADDRESS, lookup_on_frame, on_file_error,
                          &result);
   return result;
 }
@@ -134,6 +159,15 @@ static void test_search(int threaded) {
   result = look_up("missing", threaded | BACKTRACE_FLAG_FILE_ONLY);
   check_error("only the given file", &result, "missing");
   check_that("no other name is tried for a single file", names_count == 1);
+
+  check_that("a missing file has ENOENT", reported_errno == ENOENT);
+
+  existing = NULL;
+  missing_errno = EACCES;
+  result = look_up("unreadable", threaded | BACKTRACE_FLAG_FILE_ONLY);
+  check_error("a file without permission", &result, "unreadable");
+  check_that("a file without permission has EACCES", reported_errno == EACCES);
+  missing_errno = ENOENT;
 
   is_forbidden = 1;
   result = look_up("forbidden", threaded);
@@ -185,7 +219,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   //   in place of backtrace_open() that decides which files exist; and an
   //   error of the symbol table during a lookup of a line.
   // Success criteria: the given name is tried first, then those of the
-  //   systems, until one exists; if none does, one error names the file; a
+  //   systems, until one exists; if none does, one error names the file and
+  //   says whether it is missing or must not be read; a
   //   file that exists but cannot be opened ends the search with its error;
   //   with a state for a single file, only the given name is tried.
   //   An error of the symbol table reaches the caller, with the data of the

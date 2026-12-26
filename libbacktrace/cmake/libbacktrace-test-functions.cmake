@@ -36,8 +36,9 @@ set(libbacktrace_test_build_id_dir ${PROJECT_BINARY_DIR}/debug/$<CONFIG>/.build-
 # AddressSanitizer without its search for leaks: a state is never released,
 # by design of the API, and the tests keep what they collect until they end. A
 # damaged file can ask for more memory than there is: malloc() then returns NULL,
-# also with ThreadSanitizer.
-set(libbacktrace_test_environment ENVIRONMENT
+# also with ThreadSanitizer. A test that takes longer than the TIMEOUT in seconds has
+# an endless loop: the slowest ones need a tenth of it, also with a sanitizer.
+set(libbacktrace_test_properties TIMEOUT 300 ENVIRONMENT
   "ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1\;TSAN_OPTIONS=allocator_may_return_null=1")
 
 # libbacktrace_test_name(<variable> <source>): the name of a test, its path
@@ -102,7 +103,7 @@ function(libbacktrace_add_unit_test source)
   endif()
   if(NOT arg_NO_TEST)
     add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment})
+    set_tests_properties(${name} PROPERTIES ${libbacktrace_test_properties})
   endif()
 endfunction()
 
@@ -115,6 +116,7 @@ function(libbacktrace_add_processed_test target kind)
     COMMAND ${CMAKE_COMMAND} -E env
       OBJCOPY=${LIBBACKTRACE_OBJCOPY} READELF=${LIBBACKTRACE_READELF} NM=${LIBBACKTRACE_NM}
       XZ=${LIBBACKTRACE_XZ} DWZ=${LIBBACKTRACE_DWZ} BUILD_ID_DIR=${libbacktrace_test_build_id_dir}
+      REQUIRE_ALL_TESTS=$<BOOL:${LIBBACKTRACE_REQUIRE_ALL_TESTS}>
       ${LIBBACKTRACE_SH} ${PROJECT_SOURCE_DIR}/tools/process_test_binary.sh
       ${kind} $<TARGET_FILE:${target}> ${output}
     DEPENDS ${target}
@@ -125,7 +127,7 @@ function(libbacktrace_add_processed_test target kind)
   add_custom_target(${name} ALL DEPENDS ${output})
   # Rationale: in the source of ${target}
   add_test(NAME ${name} COMMAND ${output})
-  set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment} SKIP_RETURN_CODE 77)
+  set_tests_properties(${name} PROPERTIES ${libbacktrace_test_properties} SKIP_RETURN_CODE 77)
 endfunction()
 
 # --- Fuzz targets -------------------------------------------------------------------
@@ -138,7 +140,7 @@ function(libbacktrace_add_fuzz_target source)
   else()
     add_executable(${name} ${source} ${PROJECT_SOURCE_DIR}/fuzz/regression_main.c)
     add_test(NAME ${name} COMMAND ${name} ${PROJECT_SOURCE_DIR}/fuzz/corpus/${name})
-    set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment})
+    set_tests_properties(${name} PROPERTIES ${libbacktrace_test_properties})
   endif()
   target_link_libraries(${name} PRIVATE libbacktrace_fuzz)
   target_compile_definitions(${name} PRIVATE ${libbacktrace_feature_macros})

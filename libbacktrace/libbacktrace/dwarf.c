@@ -722,11 +722,15 @@ struct dwarf_data {
 };
 
 // Limits for corrupt data, which may refer to itself or be nested as deeply as
-// it has bytes; following it would use up the stack.  Compilers stay far below
-// both.
+// it has bytes; following it would use up the stack, which can be small in a
+// thread or a signal handler.  Compilers stay far below both.
 
-// How deeply the entries of a unit may be nested.
+// How deeply functions with a name may be nested in a unit, most of them
+// inlined into each other.  Other entries have no limit: they need no memory.
 #define DWARF_MAX_DEPTH 1024
+
+// How many inlined functions one call of report_inlined_functions handles.
+#define DWARF_INLINED_PER_CALL 32
 
 // How many references to other entries are followed to find one name.
 #define DWARF_MAX_REFERENCES 64
@@ -1443,6 +1447,11 @@ static int units_search(const void *vkey, const void *ventry) {
 static struct unit *find_unit(struct unit **pu, size_t units_count,
                               size_t offset) {
   struct unit **u;
+
+  // PU can be NULL then, which bsearch does not allow.
+  if (units_count == 0) {
+    return NULL;
+  }
   u = bsearch(&offset, pu, units_count, sizeof(struct unit *), units_search);
   return u == NULL ? NULL : *u;
 }
@@ -2520,12 +2529,11 @@ static int find_address_ranges(
     struct dwarf_buf *unit_buf, const struct dwarf_sections *dwarf_sections,
     int is_bigendian, struct dwarf_data *altlink,
     backtrace_error_callback error_callback, void *data, struct unit *u,
-    struct unit_addrs_vector *addrs, enum dwarf_tag *unit_tag, int depth) {
-  if (depth >= DWARF_MAX_DEPTH) {
-    dwarf_buf_error(unit_buf, "DWARF entries nested too deeply", 0);
-    return 0;
-  }
+    struct unit_addrs_vector *addrs, enum dwarf_tag *unit_tag) {
+  // How many entries with children are open.
+  size_t depth;
 
+  depth = 0;
   while (unit_buf->left > 0) {
     uint64_t code;
     const struct abbrev *abbrev;
@@ -2538,7 +2546,11 @@ static int find_address_ranges(
 
     code = read_uleb128(unit_buf);
     if (code == 0) {
-      return 1;
+      if (depth == 0) {
+        return 1;
+      }
+      --depth;
+      continue;
     }
 
     abbrev = lookup_abbrev(&u->abbrevs, code, error_callback, data);
@@ -2546,7 +2558,7 @@ static int find_address_ranges(
       return 0;
     }
 
-    if (unit_tag != NULL) {
+    if (depth == 0) {
       *unit_tag = abbrev->tag;
     }
 
@@ -2676,11 +2688,7 @@ static int find_address_ranges(
     }
 
     if (abbrev->has_children) {
-      if (!find_address_ranges(state, base_address, unit_buf, dwarf_sections,
-                               is_bigendian, altlink, error_callback, data, u,
-                               addrs, NULL, depth + 1)) {
-        return 0;
-      }
+      ++depth;
     }
   }
 
@@ -2836,7 +2844,7 @@ static int build_address_map(struct backtrace_state *state,
 
     if (!find_address_ranges(state, base_address, &unit_buf, dwarf_sections,
                              is_bigendian, altlink, error_callback, data, u,
-                             addrs, &unit_tag, 0)) {
+                             addrs, &unit_tag)) {
       goto fail;
     }
 
@@ -3409,6 +3417,18 @@ static int read_defined_file(struct backtrace_state *state,
   return 1;
 }
 
+// Advance *ADDRESS and *OP_INDEX by ADVANCE operations.  Only a whole
+// instruction changes the address.
+
+static void advance_address(const struct line_header *hdr, uint64_t advance,
+                            uint64_t *address, unsigned int *op_index) {
+  uint64_t operations;
+
+  operations = *op_index + advance;
+  *address += hdr->min_insn_len * (operations / hdr->max_ops_per_insn);
+  *op_index = (unsigned int)(operations % hdr->max_ops_per_insn);
+}
+
 // Read the line program, adding line mappings to VEC.  Return 1 on
 // success, 0 on failure.
 
@@ -3445,9 +3465,7 @@ static int read_line_program(struct backtrace_state *state,
       // Special opcode.
       op -= hdr->opcode_base;
       advance = op / hdr->line_range;
-      address +=
-          (hdr->min_insn_len * (op_index + advance) / hdr->max_ops_per_insn);
-      op_index = (unsigned int)((op_index + advance) % hdr->max_ops_per_insn);
+      advance_address(hdr, advance, &address, &op_index);
       lineno =
           add_to_lineno(lineno, hdr->line_base + (int)(op % hdr->line_range));
       if (!discarded &&
@@ -3508,10 +3526,7 @@ static int read_line_program(struct backtrace_state *state,
           uint64_t advance;
 
           advance = read_uleb128(line_buf);
-          address += (hdr->min_insn_len * (op_index + advance) /
-                      hdr->max_ops_per_insn);
-          op_index =
-              (unsigned int)((op_index + advance) % hdr->max_ops_per_insn);
+          advance_address(hdr, advance, &address, &op_index);
         } break;
         case DW_LNS_advance_line:
           lineno = add_to_lineno(lineno, read_sleb128(line_buf));
@@ -3541,10 +3556,7 @@ static int read_line_program(struct backtrace_state *state,
 
           op = 255 - hdr->opcode_base;
           advance = op / hdr->line_range;
-          address += (hdr->min_insn_len * (op_index + advance) /
-                      hdr->max_ops_per_insn);
-          op_index =
-              (unsigned int)((op_index + advance) % hdr->max_ops_per_insn);
+          advance_address(hdr, advance, &address, &op_index);
         } break;
         case DW_LNS_fixed_advance_pc:
           address += read_uint16(line_buf);
@@ -3909,21 +3921,141 @@ static int add_function_range(struct backtrace_state *state, void *rdata,
   return 1;
 }
 
-// Read one entry plus all its children.  Add function addresses to
-// VEC.  Returns 1 on success, 0 on error.
+// A function whose children are being read.
 
-static int read_function_entry(struct backtrace_state *state,
-                               struct dwarf_data *ddata, struct unit *u,
-                               struct dwarf_buf *unit_buf,
-                               const struct line_header *lhdr,
+struct function_scope {
+  // The function around this one, or the next unused structure.
+  struct function_scope *next;
+  // The function, which gets the functions inlined into it.
+  struct function *function;
+  // The addresses of these functions.
+  struct function_vector inlined;
+  // How many entries with children are open around the function.
+  size_t depth;
+};
+
+// The functions whose children are being read.  This is a list and not a
+// recursion because the stack can be small.
+
+struct function_scopes {
+  // The innermost function, or NULL.
+  struct function_scope *innermost;
+  // How many functions are in this list.
+  int count;
+  // Structures to use again.
+  struct function_scope *unused;
+};
+
+// Begin to read the children of FUNCTION at DEPTH.  Returns 1 on success, 0 on
+// error.
+
+static int open_function_scope(struct backtrace_state *state,
+                               struct function_scopes *scopes,
+                               struct function *function, size_t depth,
                                backtrace_error_callback error_callback,
-                               void *data, struct function_vector *vec_function,
-                               struct function_vector *vec_inlined, int depth) {
-  if (depth >= DWARF_MAX_DEPTH) {
-    dwarf_buf_error(unit_buf, "DWARF entries nested too deeply", 0);
-    return 0;
+                               void *data) {
+  struct function_scope *scope;
+
+  scope = scopes->unused;
+  if (scope != NULL) {
+    scopes->unused = scope->next;
+  } else {
+    scope = ((struct function_scope *)backtrace_alloc(state, sizeof *scope,
+                                                      error_callback, data));
+    if (scope == NULL) {
+      return 0;
+    }
+  }
+  memset(scope, 0, sizeof *scope);
+  scope->function = function;
+  scope->depth = depth;
+  scope->next = scopes->innermost;
+  scopes->innermost = scope;
+  ++scopes->count;
+  return 1;
+}
+
+// All children of the innermost function are read: give it the functions
+// inlined into it.  Returns 1 on success, 0 on error.
+
+static int close_function_scope(struct backtrace_state *state,
+                                struct function_scopes *scopes,
+                                backtrace_error_callback error_callback,
+                                void *data) {
+  struct function_scope *scope;
+  struct function_vector *fvec;
+  struct function_addrs *p;
+  struct function_addrs *faddrs;
+
+  scope = scopes->innermost;
+  fvec = &scope->inlined;
+  if (fvec->count > 0) {
+    // Allocate a trailing entry, but don't include it in fvec->count.
+    p = ((struct function_addrs *)backtrace_vector_grow(
+        state, &fvec->vec, sizeof(struct function_addrs), error_callback,
+        data));
+    if (p == NULL) {
+      return 0;
+    }
+    p->low = 0;
+    --p->low;
+    p->high = p->low;
+    p->function = NULL;
+
+    if (!backtrace_vector_release(state, &fvec->vec, error_callback, data)) {
+      return 0;
+    }
+
+    faddrs = (struct function_addrs *)fvec->vec.base;
+    backtrace_qsort(faddrs, fvec->count, sizeof(struct function_addrs),
+                    function_addrs_compare);
+
+    scope->function->function_addrs = faddrs;
+    scope->function->function_addrs_count = fvec->count;
   }
 
+  scopes->innermost = scope->next;
+  --scopes->count;
+  scope->next = scopes->unused;
+  scopes->unused = scope;
+  return 1;
+}
+
+// Release SCOPES, also after an error.
+
+static void free_function_scopes(struct backtrace_state *state,
+                                 struct function_scopes *scopes,
+                                 backtrace_error_callback error_callback,
+                                 void *data) {
+  struct function_scope *scope;
+
+  while (scopes->innermost != NULL) {
+    scope = scopes->innermost;
+    scopes->innermost = scope->next;
+    backtrace_vector_free(state, &scope->inlined.vec, error_callback, data);
+    backtrace_free(state, scope, sizeof *scope, error_callback, data);
+  }
+  while (scopes->unused != NULL) {
+    scope = scopes->unused;
+    scopes->unused = scope->next;
+    backtrace_free(state, scope, sizeof *scope, error_callback, data);
+  }
+}
+
+// Read entries and all their children up to the end of the unit, or to the end
+// of the entries that UNIT_BUF is in.  Add function addresses to VEC_FUNCTION,
+// or for inlined functions to the function around them in SCOPES.  Returns 1 on
+// success, 0 on error.
+
+static int read_function_entries(
+    struct backtrace_state *state, struct dwarf_data *ddata, struct unit *u,
+    struct dwarf_buf *unit_buf, const struct line_header *lhdr,
+    backtrace_error_callback error_callback, void *data,
+    struct function_vector *vec_function, struct function_scopes *scopes) {
+  // How many entries with children are open.
+  size_t depth;
+
+  depth = 0;
   while (unit_buf->left > 0) {
     uint64_t code;
     const struct abbrev *abbrev;
@@ -3937,7 +4069,15 @@ static int read_function_entry(struct backtrace_state *state,
 
     code = read_uleb128(unit_buf);
     if (code == 0) {
-      return 1;
+      if (depth == 0) {
+        return 1;
+      }
+      --depth;
+      if (scopes->innermost != NULL && scopes->innermost->depth == depth &&
+          !close_function_scope(state, scopes, error_callback, data)) {
+        return 0;
+      }
+      continue;
     }
 
     abbrev = lookup_abbrev(&u->abbrevs, code, error_callback, data);
@@ -3949,8 +4089,8 @@ static int read_function_entry(struct backtrace_state *state,
                    abbrev->tag == DW_TAG_entry_point ||
                    abbrev->tag == DW_TAG_inlined_subroutine);
 
-    if (abbrev->tag == DW_TAG_inlined_subroutine) {
-      vec = vec_inlined;
+    if (abbrev->tag == DW_TAG_inlined_subroutine && scopes->innermost != NULL) {
+      vec = &scopes->innermost->inlined;
     } else {
       vec = vec_function;
     }
@@ -4098,56 +4238,24 @@ static int read_function_entry(struct backtrace_state *state,
     }
 
     if (abbrev->has_children) {
-      if (!is_function) {
-        if (!read_function_entry(state, ddata, u, unit_buf, lhdr,
-                                 error_callback, data, vec_function,
-                                 vec_inlined, depth + 1)) {
+      if (is_function) {
+        if (scopes->count >= DWARF_MAX_DEPTH) {
+          dwarf_buf_error(unit_buf, "DWARF functions nested too deeply", 0);
           return 0;
         }
-      } else {
-        struct function_vector fvec;
-
-        // Gather any information for inlined functions in
-        // FVEC.
-
-        memset(&fvec, 0, sizeof fvec);
-
-        if (!read_function_entry(state, ddata, u, unit_buf, lhdr,
-                                 error_callback, data, vec_function, &fvec,
-                                 depth + 1)) {
+        if (!open_function_scope(state, scopes, function, depth, error_callback,
+                                 data)) {
           return 0;
-        }
-
-        if (fvec.count > 0) {
-          struct function_addrs *p;
-          struct function_addrs *faddrs;
-
-          // Allocate a trailing entry, but don't include it
-          // in fvec.count.
-          p = ((struct function_addrs *)backtrace_vector_grow(
-              state, &fvec.vec, sizeof(struct function_addrs), error_callback,
-              data));
-          if (p == NULL) {
-            return 0;
-          }
-          p->low = 0;
-          --p->low;
-          p->high = p->low;
-          p->function = NULL;
-
-          if (!backtrace_vector_release(state, &fvec.vec, error_callback,
-                                        data)) {
-            return 0;
-          }
-
-          faddrs = (struct function_addrs *)fvec.vec.base;
-          backtrace_qsort(faddrs, fvec.count, sizeof(struct function_addrs),
-                          function_addrs_compare);
-
-          function->function_addrs = faddrs;
-          function->function_addrs_count = fvec.count;
         }
       }
+      ++depth;
+    }
+  }
+
+  // The data can end inside of a function.
+  while (scopes->innermost != NULL) {
+    if (!close_function_scope(state, scopes, error_callback, data)) {
+      return 0;
     }
   }
 
@@ -4155,9 +4263,10 @@ static int read_function_entry(struct backtrace_state *state,
 }
 
 // Read function name information for a compilation unit.  We look
-// through the whole unit looking for function tags.
+// through the whole unit looking for function tags.  Returns 1 on success, 0
+// if there was an error, so that there are no functions.
 
-static void read_function_info(
+static int read_function_info(
     struct backtrace_state *state, struct dwarf_data *ddata,
     const struct line_header *lhdr, backtrace_error_callback error_callback,
     void *data, struct unit *u, struct function_vector *fvec,
@@ -4182,14 +4291,20 @@ static void read_function_info(
       u->unit_data_len, ddata->is_bigendian, error_callback, data);
 
   while (unit_buf.left > 0) {
-    if (!read_function_entry(state, ddata, u, &unit_buf, lhdr, error_callback,
-                             data, pfvec, pfvec, 0)) {
+    struct function_scopes scopes;
+    int ret;
+
+    memset(&scopes, 0, sizeof scopes);
+    ret = read_function_entries(state, ddata, u, &unit_buf, lhdr,
+                                error_callback, data, pfvec, &scopes);
+    free_function_scopes(state, &scopes, error_callback, data);
+    if (!ret) {
       goto fail;
     }
   }
 
   if (pfvec->count == 0) {
-    return;
+    return 1;
   }
 
   // Allocate a trailing entry, but don't include it in
@@ -4208,7 +4323,7 @@ static void read_function_info(
 
   if (fvec == NULL) {
     if (!backtrace_vector_release(state, &lvec.vec, error_callback, data)) {
-      return;
+      return 0;
     }
     addrs = (struct function_addrs *)pfvec->vec.base;
   } else {
@@ -4227,7 +4342,7 @@ static void read_function_info(
 
   *ret_addrs = addrs;
   *ret_addrs_count = addrs_count;
-  return;
+  return 1;
 
 fail:
   // FVEC must not take the functions along to the next unit.
@@ -4237,6 +4352,49 @@ fail:
     fvec->vec.alc += fvec->vec.size;
     fvec->vec.size = 0;
     fvec->count = 0;
+  }
+  return 0;
+}
+
+// Return the function inlined into FUNCTION at PC, or NULL.
+
+static struct function *find_inlined_function(uintptr_t pc,
+                                              struct function *function) {
+  struct function_addrs *p;
+
+  if (function->function_addrs_count == 0) {
+    return NULL;
+  }
+
+  // Our search isn't safe if pc == -1, as that is the sentinel
+  // value.
+  if (pc + 1 == 0) {
+    return NULL;
+  }
+
+  p = ((struct function_addrs *)bsearch(
+      &pc, function->function_addrs, function->function_addrs_count,
+      sizeof(struct function_addrs), function_addrs_search));
+  if (p == NULL) {
+    return NULL;
+  }
+
+  // Here pc >= p->low && pc < (p + 1)->low.  The function_addrs are
+  // sorted by low, so if pc > p->low we are at the end of a range of
+  // function_addrs with the same low value.  If pc == p->low walk
+  // forward to the end of the range with that low value.  Then walk
+  // backward and use the first range that includes pc.
+  while (pc == (p + 1)->low) {
+    ++p;
+  }
+  while (1) {
+    if (pc < p->high) {
+      return p->function;
+    }
+    if (p == function->function_addrs || (p - 1)->low < p->low) {
+      return NULL;
+    }
+    --p;
   }
 }
 
@@ -4249,77 +4407,47 @@ static int report_inlined_functions(struct backtrace_state *state, uintptr_t pc,
                                     backtrace_full_callback callback,
                                     void *data, const char **filename,
                                     int *lineno, unsigned int *disc) {
-  struct function_addrs *p;
-  struct function_addrs *match;
-  struct function *inlined;
+  struct function *inlined[DWARF_INLINED_PER_CALL];
+  int count;
   int ret;
 
-  if (function->function_addrs_count == 0) {
-    return 0;
-  }
-
-  // Our search isn't safe if pc == -1, as that is the sentinel
-  // value.
-  if (pc + 1 == 0) {
-    return 0;
-  }
-
-  p = ((struct function_addrs *)bsearch(
-      &pc, function->function_addrs, function->function_addrs_count,
-      sizeof(struct function_addrs), function_addrs_search));
-  if (p == NULL) {
-    return 0;
-  }
-
-  // Here pc >= p->low && pc < (p + 1)->low.  The function_addrs are
-  // sorted by low, so if pc > p->low we are at the end of a range of
-  // function_addrs with the same low value.  If pc == p->low walk
-  // forward to the end of the range with that low value.  Then walk
-  // backward and use the first range that includes pc.
-  while (pc == (p + 1)->low) {
-    ++p;
-  }
-  match = NULL;
-  while (1) {
-    if (pc < p->high) {
-      match = p;
+  // The innermost function is reported first, so collect them.
+  count = 0;
+  while (count < DWARF_INLINED_PER_CALL) {
+    function = find_inlined_function(pc, function);
+    if (function == NULL) {
       break;
     }
-    if (p == function->function_addrs) {
-      break;
+    inlined[count] = function;
+    ++count;
+  }
+
+  // Report any calls inlined into the last one.
+  if (count == DWARF_INLINED_PER_CALL) {
+    ret = report_inlined_functions(state, pc, inlined[count - 1], callback,
+                                   data, filename, lineno, disc);
+    if (ret != 0) {
+      return ret;
     }
-    if ((p - 1)->low < p->low) {
-      break;
+  }
+
+  while (count > 0) {
+    --count;
+
+    // Report this inlined call.
+    ret =
+        call_callback(state, callback, data, pc, *filename, *lineno,
+                      inlined[count]->name, *disc, inlined[count]->decl_lineno);
+    if (ret != 0) {
+      return ret;
     }
-    --p;
+
+    // Our caller will report the caller of the inlined function; tell
+    // it the appropriate filename, line number, and discriminator.
+    *filename = inlined[count]->caller_filename;
+    *lineno = inlined[count]->caller_lineno;
+    *disc = inlined[count]->caller_disc;
   }
-  if (match == NULL) {
-    return 0;
-  }
-
-  // We found an inlined call.
-
-  inlined = match->function;
-
-  // Report any calls inlined into this one.
-  ret = report_inlined_functions(state, pc, inlined, callback, data, filename,
-                                 lineno, disc);
-  if (ret != 0) {
-    return ret;
-  }
-
-  // Report this inlined call.
-  ret = call_callback(state, callback, data, pc, *filename, *lineno,
-                      inlined->name, *disc, inlined->decl_lineno);
-  if (ret != 0) {
-    return ret;
-  }
-
-  // Our caller will report the caller of the inlined function; tell
-  // it the appropriate filename, line number, and discriminator.
-  *filename = inlined->caller_filename;
-  *lineno = inlined->caller_lineno;
-  *disc = inlined->caller_disc;
 
   return 0;
 }
@@ -4335,14 +4463,15 @@ static const struct unit_code *load_unit_code(struct backtrace_state *state,
 }
 
 // Read the lines and functions of U.  Returns &unusable_unit_code if that
-// fails, or if there are none.
+// fails, or if there are none.  Sets *IS_COMPLETE to whether nothing failed.
 
 static const struct unit_code *read_unit_code(
     struct backtrace_state *state, struct dwarf_data *ddata, struct unit *u,
-    backtrace_error_callback error_callback, void *data) {
+    backtrace_error_callback error_callback, void *data, int *is_complete) {
   struct unit_code *code;
   struct line_header lhdr;
 
+  *is_complete = 0;
   code = ((struct unit_code *)backtrace_alloc(state, sizeof *code,
                                               error_callback, data));
   if (code == NULL) {
@@ -4356,9 +4485,10 @@ static const struct unit_code *read_unit_code(
   }
 
   // If not threaded, reuse DDATA->FVEC for better memory consumption.
-  read_function_info(state, ddata, &lhdr, error_callback, data, u,
-                     state->threaded ? NULL : &ddata->fvec,
-                     &code->function_addrs, &code->function_addrs_count);
+  *is_complete =
+      read_function_info(state, ddata, &lhdr, error_callback, data, u,
+                         state->threaded ? NULL : &ddata->fvec,
+                         &code->function_addrs, &code->function_addrs_count);
   free_line_header(state, &lhdr, error_callback, data);
   return code;
 }
@@ -4501,18 +4631,23 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
 
   new_data = 0;
   if (code == NULL) {
+    int is_complete;
+
     // We have never read the line information for this unit.  Read
     // it now.
-    code = read_unit_code(state, ddata, u, error_callback, data);
+    code = read_unit_code(state, ddata, u, error_callback, data, &is_complete);
     new_data = 1;
 
     // If another thread is simultaneously writing, it presumably read the same
     // information, and we don't care which one we wind up with; we just leak
-    // the other one.
+    // the other one.  But if something failed here, for example because
+    // memory ran out, keep what another thread has read.
     if (!state->threaded) {
       u->code = code;
-    } else {
+    } else if (is_complete) {
       backtrace_atomic_store_pointer(&u->code, code);
+    } else if (!__sync_bool_compare_and_swap(&u->code, NULL, code)) {
+      code = load_unit_code(state, u);
     }
   }
 

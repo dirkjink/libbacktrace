@@ -35,9 +35,11 @@ static void check_no_view(const char *test, struct backtrace_state *file_state,
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: views of a file, with mmap() and, in the variant "alloc",
-  //   with read(): the file, a descriptor that is not open, and one that may
-  //   only be written; and closing a descriptor that is not open.
-  // Success criteria: the view has the bytes of the file; everything else
+  //   with read(): the file, nothing of it, a descriptor that is not open, and
+  //   one that may only be written, on 32-bit systems a view of 4 GiB; and
+  //   closing a descriptor that is not open.
+  // Success criteria: the view has the bytes of the file; an empty one is no
+  //   error, because a file may have an empty table; everything else
   //   returns 0 and reports one error.
   // Why it matters: the readers go on with a view only if there is one; a
   //   failure without a result of 0 would make them read any memory.
@@ -64,9 +66,36 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   }
   check_that("view of a file", memcmp(view.data, file.data, FILE_SIZE) == 0);
   backtrace_release_view(file_state, &view, lookup_on_error, &result);
+  // At the start of a page and inside of it.
+  for (off_t offset = 0; offset <= 1; ++offset) {
+    check_that("empty view",
+               backtrace_get_view(file_state, descriptor, offset, 0,
+                                  lookup_on_error, &result, &view) &&
+                   view.data != NULL && view.len == 0);
+    backtrace_release_view(file_state, &view, lookup_on_error, &result);
+    check_that("empty view without an error", result.errors == 0);
+  }
   check_that("close the file",
              backtrace_close(descriptor, lookup_on_error, &result) == 1 &&
                  result.errors == 0);
+
+#if SIZE_MAX == UINT32_MAX && !LIBBACKTRACE_IS(DOS_PATHS)
+  // A part of 4 GiB - 1 in a larger file fits size_t, but its pages do not.
+  if (sizeof(off_t) == sizeof(uint64_t)) {
+    struct lookup large;
+
+    descriptor = open(path, O_RDWR);
+    check_that("make the file larger",
+               descriptor >= 0 &&
+                   ftruncate(descriptor, (off_t)(UINT64_C(5) << 30)) == 0);
+    memset(&large, 0, sizeof large);
+    check_that("view of all addresses",
+               backtrace_get_view(file_state, descriptor, 0x40, UINT32_MAX,
+                                  lookup_on_error, &large, &view) == 0);
+    check_error("view of all addresses", &large, "");
+    (void)close(descriptor);
+  }
+#endif
 
   // The C library of Windows ends the program for a descriptor that is not
   // open.

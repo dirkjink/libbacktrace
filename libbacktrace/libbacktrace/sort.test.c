@@ -65,10 +65,13 @@ static struct test tests[] = {
     },
 };
 
+static size_t comparisons;
+
 static int compare(const void *a, const void *b) {
   const int *ai = (const int *)a;
   const int *bi = (const int *)b;
 
+  ++comparisons;
   return *ai - *bi;
 }
 
@@ -113,6 +116,12 @@ static void make_slow_keys(void) {
 
 #define MAX_WORDS 6
 
+// Quicksort may use up its depth, twice the logarithm of LARGE, with a
+// comparison of every element for each level; heapsort then needs about as
+// many again. Without the change to heapsort, the slow keys need about
+// LARGE * LARGE / 4 = 1000000.
+#define MAX_COMPARISONS ((size_t)LARGE * 4 * 11)
+
 static int sorts_large(const int *keys, size_t words) {
   static int elements[LARGE * MAX_WORDS];
   static char seen[LARGE];
@@ -125,7 +134,12 @@ static int sorts_large(const int *keys, size_t words) {
       element[word] = i * (int)word;
     }
   }
+  comparisons = 0;
   backtrace_qsort(elements, LARGE, words * sizeof(int), compare);
+  if (comparisons > MAX_COMPARISONS) {
+    fprintf(stderr, "%zu comparisons\n", comparisons);
+    return 0;
+  }
   for (int i = 0; i < LARGE; ++i) {
     const int *element = &elements[(size_t)i * words];
     const int index = element[1];
@@ -174,8 +188,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   //   reversed, mixed or have equal elements; and on large ones with elements
   //   of several sizes, also in an order that is slow for a quicksort, for
   //   which it changes to a heapsort.
-  // Success criteria: each array is in ascending order afterwards, and its
-  //   elements are still complete.
+  // Success criteria: each array is in ascending order afterwards, its
+  //   elements are still complete, and no large one needs more comparisons
+  //   than a multiple of n log n.
   // Why it matters: the symbol tables are searched by bisection; an array
   //   that is not sorted gives wrong names without an error.
   int failures;

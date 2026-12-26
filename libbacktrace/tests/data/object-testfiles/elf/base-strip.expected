@@ -2,9 +2,9 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# Without symbols and debug information: an error says so.
+# Without section headers, so without names: an error says so.
 
 syminfo 0x1000
-  error no symbol table in ELF executable (-1)
+  error no section headers in ELF executable (0)
 pcinfo 0x1000
-  error no debug info in ELF executable (make sure to compile with -g) (-1)
+  error failed to read executable information (-1)

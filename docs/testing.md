@@ -107,7 +107,7 @@ Several kinds of tests share the work:
 | [Own program](#own-program) | the test program itself | the whole path, from the call to the line | the system of the build |
 | [Crafted files](#crafted) | small files that the test writes | each branch of a reader, also for damaged files | every system |
 | [Programs for other systems](#foreign-programs) | one program, built by several compilers | that the readers understand today's compilers | 64-bit Linux |
-| [Files of other tools](#object-testfiles) | files that other people built | that they understand tools that are not at hand | 64-bit little-endian, not macOS or Windows |
+| [Files of other tools](#object-testfiles) | files that other people built | that they understand tools that are not at hand | 64-bit little-endian |
 | [Parts of the library](#parts) | data in memory | sorting, allocation, decompression, DWARF | every system |
 | [Fuzzing](#fuzzing) | arbitrary bytes | that no input leads to a crash or an endless loop | ELF systems |
 | [Functional tests](#functional) | an installed library | that a user can link and call it | the system of the build |
@@ -221,7 +221,7 @@ change.
 
 ### Parts of the library {#parts}
 
-`sort.test.c`, `mmap.test.c`, `view.test.c`, `read.test.c`, `dwarf_forms.test.c` and
+`sort.test.c`, `mmap.test.c`, `publish.test.c`, `view.test.c`, `read.test.c`, `dwarf_forms.test.c`, `dwarf_nesting.test.c` and
 `elf/elf_{zlib,zstd,lzma}.test.c` call internal functions. They find the cause of a
 failure faster than a wrong backtrace does. The tests
 `libbacktrace.private.platform_config.*` check that certain mistakes do not compile.
@@ -281,7 +281,7 @@ setarch --addr-no-randomize ctest --test-dir build/tsan -R '^libbacktrace\.threa
 | Change | Test |
 | --- | --- |
 | a branch of a reader, a damaged file | a case in the `*.test.c` of that reader, with a [crafted file](#crafted) |
-| a form of debug information | `dwarf_forms.test.c` |
+| a form of debug information | `dwarf_forms.test.c`; `dwarf_nesting.test.c` for depth |
 | something that a compiler writes | [the program for other systems](#foreign-programs) |
 | behavior of the running program | `backtrace.test.c`, or a test of its own |
 | a crash with some input | the input in the [corpus](#fuzzing), and a case that names the cause |
@@ -410,12 +410,12 @@ unless it changes documentation only:
 
 | Job | Tests |
 | --- | --- |
-| Linux with GCC 13 and 14, Clang 18 and 20 | preset `ci`, with object-testfiles |
+| Linux with GCC 13 and 14, Clang 18 and 20 | preset `ci`, with object-testfiles; with GCC 13, a missing tool is an error |
 | Linux i386, arm64, `-O0`, LTO | all but the files of other tools; a missing tool is an error. The programs for other systems only with 64 bits |
 | ThreadSanitizer | `libbacktrace.threads.test` |
-| musl | in Alpine, without `dwz` and the programs for other systems of Clang and MinGW |
+| musl | in Alpine, for x86-64 and i386, without `dwz` and the programs for other systems of Clang and MinGW |
 | macOS, Windows (UCRT64, CLANGARM64) | on the real system |
-| presets | `asan`, `shared`, `multi`, `tidy` |
+| presets | `asan` (a missing tool is an error), `shared`, `multi`, `tidy` |
 | rationale | the three statements of each test |
 
 Fuzzing runs every night. GitHub often has no free macOS machine; a cancelled macOS job
@@ -431,4 +431,4 @@ does not fail the build, but then macOS was not tested.
 | `foreign_program` fails after a compiler update | compare with `llvm-symbolizer -i -f -e <program> <address>`. If it says the same as the library, the compiler writes something else |
 | `foreign_program` reports `expected:` and `found:` | the program was changed without its expected files, or the library finds something else |
 | `object_testfiles` fails | the clone has another commit, or the reader changed |
-| a test hangs | an endless loop in a damaged file; `ctest --timeout 60` stops it |
+| a test hangs | an endless loop in a damaged file. CTest stops it after 300 seconds; for less, set `TIMEOUT` in `libbacktrace-test-functions.cmake` |

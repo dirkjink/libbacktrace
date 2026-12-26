@@ -114,6 +114,8 @@ struct backtrace_state {
   syminfo syminfo_fn;
   // The data to pass to SYMINFO_FN.
   void *syminfo_data;
+  // For Windows: what is known of the DLLs that the program loads later.
+  void *follower;
   // Whether initializing the file/line information failed.
   int fileline_initialization_failed;
   // The lock for the freelist.
@@ -123,14 +125,26 @@ struct backtrace_state {
 };
 
 // Open a file for reading.  Returns -1 on error.  If DOES_NOT_EXIST
-// is not NULL, *DOES_NOT_EXIST will be set to 0 normally and set to 1
-// if the file does not exist.  If the file does not exist and
-// DOES_NOT_EXIST is not NULL, the function will return -1 and will
-// not call ERROR_CALLBACK.  On other errors, or if DOES_NOT_EXIST is
-// NULL, the function will call ERROR_CALLBACK before returning.
+// is not NULL, *DOES_NOT_EXIST will be set to 0 normally and set to the
+// errno value if the file does not exist or must not be read.  If the file does
+// not exist and DOES_NOT_EXIST is not NULL, the function will return -1 and
+// will not call ERROR_CALLBACK.  On other errors, or if DOES_NOT_EXIST is NULL,
+// the function will call ERROR_CALLBACK before returning.
 extern int backtrace_open(const char *filename,
                           backtrace_error_callback error_callback, void *data,
                           int *does_not_exist);
+
+#ifdef HAVE_WINDOWS_H
+
+// Open the file of the loaded MODULE, an HMODULE, or of the program if it is
+// NULL.  The path can have any length and characters that a file name in the
+// code page of the program cannot have.  Returns and reports errors like
+// backtrace_open.
+extern int backtrace_open_module(struct backtrace_state *state, void *module,
+                                 backtrace_error_callback error_callback,
+                                 void *data, int *does_not_exist);
+
+#endif
 
 // A view of the contents of a file.  This supports mmap when
 // available.  A view will remain in memory even after backtrace_close
@@ -319,14 +333,17 @@ struct backtrace_base_address {
 
 #endif  // not LIBBACKTRACE_IS(ABI_FDPIC)
 
-// Return whether a section with SIZE bytes at OFFSET can be in a file: not
-// at its start, where the header is, and with an end that off_t can hold.
-// The readers calculate with both before they read the section.
+// Return whether a section with SIZE bytes at OFFSET can be in a file and in
+// memory: not at the start of the file, where the header is, with an end that
+// off_t can hold and a size that size_t can hold.  size_t can be the smaller
+// one: the readers calculate with both before they read the section, and an end
+// belongs into off_t.
 
 static inline int backtrace_is_file_range(uint64_t offset, uint64_t size) {
   const uint64_t max = sizeof(off_t) < sizeof(int64_t) ? INT32_MAX : INT64_MAX;
 
-  return offset != 0 && offset <= max && size <= max - offset;
+  return offset != 0 && offset <= max && size <= max - offset &&
+         (uint64_t)(size_t)size == size;
 }
 
 // Add file/line information for a DWARF module.

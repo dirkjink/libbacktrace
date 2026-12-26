@@ -265,7 +265,7 @@ static void test_samples(struct backtrace_state *state) {
       v = strlen(tests[i].uncompressed);
     }
     for (j = 0; j < 8; ++j) {
-      p[j + 4] = (char)((v >> ((7 - j) * 8)) & 0xff);
+      p[j + 4] = (char)(((uint64_t)v >> ((7 - j) * 8)) & 0xff);
     }
     memcpy(p + 12, tests[i].compressed, tests[i].compressed_len);
     uncompressed = NULL;
@@ -276,7 +276,11 @@ static void test_samples(struct backtrace_state *state) {
       fprintf(stderr, "test %s: uncompress failed\n", tests[i].name);
       ++failures;
     } else {
-      if (uncompressed_len != v) {
+      // Without a result, the function returns 1 and leaves the variables.
+      if (uncompressed == NULL) {
+        fprintf(stderr, "test %s: no result\n", tests[i].name);
+        ++failures;
+      } else if (uncompressed_len != v) {
         fprintf(stderr, "test %s: got uncompressed length %zu, want %zu\n",
                 tests[i].name, uncompressed_len, v);
         ++failures;
@@ -405,7 +409,8 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   // Prepare the header that our library expects.
   memcpy(compressed_buf, "ZLIB", 4);
   for (i = 0; i < 8; ++i) {
-    compressed_buf[i + 4] = (char)((orig_bufsize >> ((7 - i) * 8)) & 0xff);
+    compressed_buf[i + 4] =
+        (char)(((uint64_t)orig_bufsize >> ((7 - i) * 8)) & 0xff);
   }
 
   if (!backtrace_uncompress_zdebug(state, (unsigned char *)compressed_buf,
@@ -447,6 +452,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
             &uncompressed_bufsize)) {
       fprintf(stderr, ("inflate large: "
                        "benchmark backtrace_uncompress_zdebug failed\n"));
+      ++failures;
       goto done;
     }
 

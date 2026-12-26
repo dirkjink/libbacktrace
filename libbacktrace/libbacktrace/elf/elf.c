@@ -326,6 +326,8 @@ struct debug_section_info {
   const unsigned char *data;
   // Whether the SHF_COMPRESSED flag is set for the section.
   int compressed;
+  // Whether DATA is memory of its own, with the uncompressed contents.
+  int allocated;
 };
 
 // Information we keep for an ELF symbol.
@@ -4077,7 +4079,9 @@ static int elf_zstd_decompress_frame(const unsigned char **ppin,
     return 0;
   }
 
-  // These values are the zstd magic number.
+  // These values are the zstd magic number.  RFC 8878 also allows skippable
+  // frames (0x184d2a50 to 0x184d2a5f) in front of the data and behind it.  No
+  // linker is known to write them, so they are treated as damage.
   if (unlikely(pin[0] != 0x28 || pin[1] != 0xb5 || pin[2] != 0x2f ||
                pin[3] != 0xfd)) {
     elf_uncompress_failed();
@@ -5778,15 +5782,19 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
   uint32_t computed_crc;
   uint32_t stream_crc;
   size_t offset;
-  size_t index_size;
+  uint64_t index_size;
   size_t footer_offset;
   size_t index_offset;
+  size_t index_entries;
+  uint64_t block_count;
+  uint64_t i;
   uint64_t index_compressed_size;
   uint64_t index_uncompressed_size;
+  size_t total_size;
+  size_t mem_offset;
   unsigned char *mem;
   uint16_t *probs;
   int ok;
-  size_t compressed_block_size;
 
   // The format starts with a stream header and ends with a stream
   // footer.
@@ -5850,7 +5858,7 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
   // Before that is the size of the index field, which precedes the
   // footer.
   index_size = elf_read_le32(compressed + offset - 4);
-  index_size = (index_size + 1) * 4;
+  index_size = (index_size + 1) * 4;  // In 64 bits: this can't wrap.
   offset -= 4;
 
   // Before that is a footer CRC.
@@ -5869,7 +5877,7 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
   }
 
   footer_offset = offset;
-  offset -= index_size;
+  offset -= (size_t)index_size;
   index_offset = offset;
 
   // The index starts with a zero byte.
@@ -5879,27 +5887,33 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
   }
   ++offset;
 
-  // Next is the number of blocks.  We expect zero blocks for an empty
-  // stream, and otherwise a single block.
-  if (unlikely(compressed[offset] == 0)) {
+  // Next is the number of blocks.  An empty stream has none.  The program xz
+  // makes several blocks of a large file.
+  if (!elf_lzma_varint(compressed, compressed_size, &offset, &block_count)) {
+    return 0;
+  }
+  if (unlikely(block_count == 0)) {
     *uncompressed = NULL;
     *uncompressed_size = 0;
     return 1;
   }
-  if (unlikely(compressed[offset] != 1)) {
-    elf_uncompress_failed();
-    return 0;
-  }
-  ++offset;
 
-  // Next is the compressed size and the uncompressed size.
-  if (!elf_lzma_varint(compressed, compressed_size, &offset,
-                       &index_compressed_size)) {
-    return 0;
-  }
-  if (!elf_lzma_varint(compressed, compressed_size, &offset,
-                       &index_uncompressed_size)) {
-    return 0;
+  // Next is the compressed size and the uncompressed size of each block.  A
+  // wrong number of blocks ends at the end of the data.
+  index_entries = offset;
+  total_size = 0;
+  for (i = 0; i < block_count; ++i) {
+    if (!elf_lzma_varint(compressed, compressed_size, &offset,
+                         &index_compressed_size) ||
+        !elf_lzma_varint(compressed, compressed_size, &offset,
+                         &index_uncompressed_size)) {
+      return 0;
+    }
+    if (unlikely(index_uncompressed_size > SIZE_MAX - total_size)) {
+      elf_uncompress_failed();
+      return 0;
+    }
+    total_size += (size_t)index_uncompressed_size;
   }
 
   // Pad to a four byte boundary.
@@ -5920,48 +5934,60 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
 
   // Allocate space to hold the uncompressed data.  If we succeed in
   // uncompressing the LZMA data, we never free this memory.
-  mem = (unsigned char *)backtrace_alloc(state, index_uncompressed_size,
-                                         error_callback, data);
+  mem =
+      (unsigned char *)backtrace_alloc(state, total_size, error_callback, data);
   if (unlikely(mem == NULL)) {
     return 0;
   }
-  *uncompressed = mem;
-  *uncompressed_size = index_uncompressed_size;
 
   // Allocate space for probabilities.
   probs = ((uint16_t *)backtrace_alloc(
       state, LZMA_PROB_TOTAL_COUNT * sizeof(uint16_t), error_callback, data));
   if (unlikely(probs == NULL)) {
-    backtrace_free(state, mem, index_uncompressed_size, error_callback, data);
+    backtrace_free(state, mem, total_size, error_callback, data);
     return 0;
   }
 
-  // Uncompress the block, which follows the header.
-  offset = 12;
-  ok = elf_uncompress_lzma_block(compressed, compressed_size, check, probs, mem,
-                                 index_uncompressed_size, &offset);
+  // Uncompress the blocks, which follow the header.
+  ok = 1;
+  offset = header_size;
+  mem_offset = 0;
+  for (i = 0; ok && i < block_count; ++i) {
+    size_t block_offset;
+
+    // The first loop has checked these numbers.
+    (void)elf_lzma_varint(compressed, compressed_size, &index_entries,
+                          &index_compressed_size);
+    (void)elf_lzma_varint(compressed, compressed_size, &index_entries,
+                          &index_uncompressed_size);
+    block_offset = offset;
+    ok = elf_uncompress_lzma_block(compressed, compressed_size, check, probs,
+                                   mem + mem_offset,
+                                   (size_t)index_uncompressed_size, &offset);
+    mem_offset += (size_t)index_uncompressed_size;
+
+    // The size in the index is without the padding.
+    if (ok && unlikely(offset - block_offset !=
+                       ((index_compressed_size + 3) & ~(uint64_t)3))) {
+      elf_uncompress_failed();
+      ok = 0;
+    }
+  }
   backtrace_free(state, probs, LZMA_PROB_TOTAL_COUNT * sizeof(uint16_t),
                  error_callback, data);
+
+  // The index follows the last block.
+  if (ok && unlikely(offset != index_offset)) {
+    elf_uncompress_failed();
+    ok = 0;
+  }
   if (!ok) {
-    backtrace_free(state, mem, index_uncompressed_size, error_callback, data);
+    backtrace_free(state, mem, total_size, error_callback, data);
     return 0;
   }
 
-  compressed_block_size = offset - 12;
-  if (unlikely(compressed_block_size !=
-               ((index_compressed_size + 3) & ~(size_t)3))) {
-    elf_uncompress_failed();
-    backtrace_free(state, mem, index_uncompressed_size, error_callback, data);
-    return 0;
-  }
-
-  offset = (offset + 3) & ~(size_t)3;
-  if (unlikely(offset != index_offset)) {
-    elf_uncompress_failed();
-    backtrace_free(state, mem, index_uncompressed_size, error_callback, data);
-    return 0;
-  }
-
+  *uncompressed = mem;
+  *uncompressed_size = total_size;
   return 1;
 }
 
@@ -6036,11 +6062,12 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   size_t gnu_debugdata_uncompressed_size;
   off_t min_offset;
   off_t max_offset;
-  off_t debug_size;
+  uint64_t debug_size;
   struct elf_view debug_view;
   int debug_view_valid;
   unsigned int using_debug_view;
   uint16_t *zdebug_table;
+  size_t zdebug_table_size;
   struct elf_view split_debug_view[DEBUG_MAX];
   unsigned char split_debug_view_valid[DEBUG_MAX];
   struct elf_ppc64_opd_data opd_data;
@@ -6053,6 +6080,10 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     *found_dwarf = 0;
   }
 
+  memset(sections, 0, sizeof sections);
+  memset(zsections, 0, sizeof zsections);
+  zdebug_table = NULL;
+  zdebug_table_size = 0;
   shdrs_view_valid = 0;
   names_view_valid = 0;
   symtab_view_valid = 0;
@@ -6207,9 +6238,6 @@ static int elf_add(struct backtrace_state *state, const char *filename,
 
   symtab_shndx = 0;
   dynsym_shndx = 0;
-
-  memset(sections, 0, sizeof sections);
-  memset(zsections, 0, sizeof zsections);
 
   // Look for the symbol table.
   for (i = 1; i < shnum; ++i) {
@@ -6375,6 +6403,11 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     }
   }
 
+  // The caller asks for a file with a build ID, and this one has none.
+  if (with_buildid_size != 0 && !buildid_view_valid) {
+    goto fail;
+  }
+
   // A debuginfo file may not have a useful .opd section, but we can use the
   // one from the original executable.
   if (opd == NULL) {
@@ -6449,7 +6482,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   names_view_valid = 0;
 
   // If the debug info is in a separate file, read that one instead.  If it
-  // cannot be used, go on with what this file has.
+  // cannot be used or has only symbols, go on with what this file has.
 
   int has_debugfile = 0;
   struct elf_debugfile debugfile;
@@ -6459,7 +6492,8 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     has_debugfile =
         elf_add(state, debugfile.filename, debugfile.descriptor, NULL, 0,
                 base_address, opd, error_callback, data, fileline_fn, found_sym,
-                found_dwarf, NULL, 0, 1, NULL, 0);
+                found_dwarf, NULL, 0, 1, NULL, 0) &&
+        *found_dwarf;
     backtrace_free(state, debugfile.filename, debugfile.filename_size,
                    error_callback, data);
   }
@@ -6476,7 +6510,8 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     has_debugfile =
         elf_add(state, debugfile.filename, debugfile.descriptor, NULL, 0,
                 base_address, opd, error_callback, data, fileline_fn, found_sym,
-                found_dwarf, NULL, 0, 1, NULL, 0);
+                found_dwarf, NULL, 0, 1, NULL, 0) &&
+        *found_dwarf;
     backtrace_free(state, debugfile.filename, debugfile.filename_size,
                    error_callback, data);
   }
@@ -6573,21 +6608,21 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       if (min_offset == 0 || sections[i].offset < min_offset) {
         min_offset = sections[i].offset;
       }
-      end = (off_t)((size_t)(sections[i].offset) + sections[i].size);
+      end = sections[i].offset + (off_t)sections[i].size;
       if (end > max_offset) {
         max_offset = end;
       }
-      debug_size += (off_t)sections[i].size;
+      debug_size += sections[i].size;
     }
     if (zsections[i].size != 0) {
       if (min_offset == 0 || zsections[i].offset < min_offset) {
         min_offset = zsections[i].offset;
       }
-      end = (off_t)((size_t)(zsections[i].offset) + zsections[i].size);
+      end = zsections[i].offset + (off_t)zsections[i].size;
       if (end > max_offset) {
         max_offset = end;
       }
-      debug_size += (off_t)zsections[i].size;
+      debug_size += zsections[i].size;
     }
   }
   if (min_offset == 0 || max_offset == 0) {
@@ -6598,10 +6633,11 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   }
 
   // If the total debug section size is large, assume that there are
-  // gaps between the sections, and read them individually.
+  // gaps between the sections, and read them individually.  In a damaged file
+  // the sum of the sizes can wrap; both ways check the range that they read.
 
   if (max_offset - min_offset < 0x20000000 ||
-      max_offset - min_offset < debug_size + 0x10000) {
+      (uint64_t)(max_offset - min_offset) < debug_size + 0x10000) {
     if (!elf_get_view(state, descriptor, memory, memory_size, min_offset,
                       (uint64_t)(max_offset - min_offset), error_callback, data,
                       &debug_view)) {
@@ -6667,14 +6703,14 @@ static int elf_add(struct backtrace_state *state, const char *filename,
 
   // Uncompress the old format (--compress-debug-sections=zlib-gnu).
 
-  zdebug_table = NULL;
   for (i = 0; i < (int)DEBUG_MAX; ++i) {
     if (sections[i].size == 0 && zsections[i].size > 0) {
       unsigned char *uncompressed_data;
       size_t uncompressed_size;
 
       if (zdebug_table == NULL) {
-        zdebug_table = ((uint16_t *)backtrace_alloc(state, ZLIB_TABLE_SIZE,
+        zdebug_table_size = ZLIB_TABLE_SIZE;
+        zdebug_table = ((uint16_t *)backtrace_alloc(state, zdebug_table_size,
                                                     error_callback, data));
         if (zdebug_table == NULL) {
           goto fail;
@@ -6691,6 +6727,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
       sections[i].data = uncompressed_data;
       sections[i].size = uncompressed_size;
       sections[i].compressed = 0;
+      sections[i].allocated = uncompressed_data != NULL;
 
       if (split_debug_view_valid[i]) {
         elf_release_view(state, &split_debug_view[i], error_callback, data);
@@ -6700,7 +6737,8 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   }
 
   if (zdebug_table != NULL) {
-    backtrace_free(state, zdebug_table, ZLIB_TABLE_SIZE, error_callback, data);
+    backtrace_free(state, zdebug_table, zdebug_table_size, error_callback,
+                   data);
     zdebug_table = NULL;
   }
 
@@ -6715,7 +6753,8 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     }
 
     if (zdebug_table == NULL) {
-      zdebug_table = ((uint16_t *)backtrace_alloc(state, ZDEBUG_TABLE_SIZE,
+      zdebug_table_size = ZDEBUG_TABLE_SIZE;
+      zdebug_table = ((uint16_t *)backtrace_alloc(state, zdebug_table_size,
                                                   error_callback, data));
       if (zdebug_table == NULL) {
         goto fail;
@@ -6732,6 +6771,7 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     sections[i].data = uncompressed_data;
     sections[i].size = uncompressed_size;
     sections[i].compressed = 0;
+    sections[i].allocated = uncompressed_data != NULL;
 
     if (debug_view_valid) {
       --using_debug_view;
@@ -6742,8 +6782,9 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   }
 
   if (zdebug_table != NULL) {
-    backtrace_free(state, zdebug_table, ZDEBUG_TABLE_SIZE, error_callback,
+    backtrace_free(state, zdebug_table, zdebug_table_size, error_callback,
                    data);
+    zdebug_table = NULL;
   }
 
   if (debug_view_valid && using_debug_view == 0) {
@@ -6768,6 +6809,17 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   return 1;
 
 fail:
+  // backtrace_dwarf_add keeps nothing of what it could not use.
+  for (i = 0; i < (int)DEBUG_MAX; ++i) {
+    if (sections[i].allocated) {
+      backtrace_free(state, (void *)(uintptr_t)sections[i].data,
+                     sections[i].size, error_callback, data);
+    }
+  }
+  if (zdebug_table != NULL) {
+    backtrace_free(state, zdebug_table, zdebug_table_size, error_callback,
+                   data);
+  }
   if (shdrs_view_valid) {
     elf_release_view(state, &shdrs_view, error_callback, data);
   }
@@ -6820,6 +6872,8 @@ struct phdr_data {
   int *found_dwarf;
   const char *exe_filename;
   int exe_descriptor;
+  // Whether the next module is the first one.
+  int is_first;
 };
 
 // Callback passed to dl_iterate_phdr.  Load debug info from shared
@@ -6840,10 +6894,19 @@ static int
   int found_sym;
   int found_dwarf;
 
+  int is_first;
+
+  is_first = pd->is_first;
+  pd->is_first = 0;
+
   // The first call is for the executable.  If its descriptor is still open, it
   // is a PIE, whose address we learn here.  Most systems give it no name.
   // musl gives the one it was started with, which can be a relative path that
-  // means another file by now, so don't open it again by that name.
+  // means another file by now, so don't open it again by that name.  If it is
+  // at the addresses in the file, backtrace_initialize has read it already.
+  if (is_first && pd->exe_descriptor == -1 && info->dlpi_addr == 0) {
+    return 0;
+  }
   if (pd->exe_descriptor != -1) {
     filename = pd->exe_filename;
     descriptor = pd->exe_descriptor;
@@ -6905,7 +6968,8 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
     ret = elf_add(state, filename, descriptor, NULL, 0, zero_base_address, NULL,
                   error_callback, data, &elf_fileline_fn, &found_sym,
                   &found_dwarf, NULL, 1, 0, NULL, 0);
-    if (!ret) {
+    // The symbols are in the list even if a later step failed.
+    if (!ret && !found_sym) {
       return 0;
     }
   }
@@ -6919,6 +6983,7 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
     pd.found_dwarf = &found_dwarf;
     pd.exe_filename = filename;
     pd.exe_descriptor = ret < 0 ? descriptor : -1;
+    pd.is_first = 1;
 
     dl_iterate_phdr(phdr_callback, (void *)&pd);
   }

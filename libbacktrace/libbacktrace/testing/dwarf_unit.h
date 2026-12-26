@@ -80,6 +80,14 @@ enum {
       0x101,  // Offsets from the start of the unit, also for the unit.
 };
 
+// The opcode that advances the address in the line table.
+enum {
+  ADVANCE_PC,
+  ADVANCE_SPECIAL,
+  ADVANCE_CONST_ADD_PC,  // As far as it goes, then ADVANCE_PC.
+  ADVANCE_FIXED_PC,
+};
+
 struct unit_options {
   int version;
   int is_dwarf64;
@@ -113,6 +121,12 @@ struct unit_options {
   int with_defined_file;
   // This many rows of the line table are at the start; line 10 is the last.
   int first_rows;
+  int advance;
+  // The length of an instruction and its number of operations; 0 means 1.
+  // Before version 4, there is only one operation. With several, the first row
+  // is not at the first operation.
+  unsigned instruction_length;
+  unsigned operations;
 };
 
 struct dwarf_unit_sections {

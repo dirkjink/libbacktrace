@@ -117,6 +117,33 @@ static void test_line_table_format(void) {
   }
 }
 
+// Every opcode that advances the address, and instructions that are longer or
+// have several operations, as those of VLIW processors.
+static void test_advances(void) {
+  static const unsigned lengths[] = {1, 4, 16, 16};
+  static const unsigned operations[] = {1, 1, 1, 3};
+  char test[64];
+
+  for (int version = 2; version <= 5; ++version) {
+    for (int advance = ADVANCE_PC; advance <= ADVANCE_FIXED_PC; ++advance) {
+      for (size_t i = 0; i < sizeof lengths / sizeof lengths[0]; ++i) {
+        struct unit_options options = plain_unit(version, START);
+
+        if (version < 4 && operations[i] > 1) {
+          continue;
+        }
+        options.advance = advance;
+        options.instruction_length = lengths[i];
+        options.operations = operations[i];
+        (void)snprintf(test, sizeof test,
+                       "version %d, opcode %d, length %u, %u operations",
+                       version, advance, lengths[i], operations[i]);
+        check_unit(test, &options, 0);
+      }
+    }
+  }
+}
+
 // Small processors have such addresses.
 static void test_address_sizes(void) {
   static struct dwarf_unit_sections sections;
@@ -208,12 +235,8 @@ static void test_missing_references(void) {
     options.reference_form = i == 0 ? FORM_REF_SIG8 : FORM_GNU_REF_ALT;
     (void)add_unit(&sections, &options);
     result = look_up(&sections, &alternate, 0, INLINED);
-    check_that(
-        "the inlined function has no name",
-        result.errors == 0 && result.calls > 0 &&
-            strcmp(result.frames[0].file, "/build/include/inline.h") == 0 &&
-            result.frames[0].line == 5 &&
-            strcmp(result.frames[0].function, "inner") != 0);
+    check_frame("the inlined function has no name", &result, 0, 1,
+                "/build/include/inline.h", 5, "outer");
     result = look_up(&sections, &alternate, 0, START + 4);
     check_plain_line("next to a missing reference", &result);
   }
@@ -286,6 +309,25 @@ static void test_alternate_file(void) {
     result = look_up(&sections, &alternate, 0, INLINED);
     check_inlined_line("names in another file", &result);
   }
+}
+
+// The other file has the right build ID, but no unit for the reference.
+static void test_alternate_file_without_units(void) {
+  static struct dwarf_unit_sections sections;
+  static struct dwarf_unit_sections alternate;
+  struct unit_options options = plain_unit(4, START);
+  struct lookup result;
+
+  memset(&sections, 0, sizeof sections);
+  memset(&alternate, 0, sizeof alternate);
+  (void)object_file_put_string(&alternate.data[DEBUG_STR], "text");
+  options.reference_form = FORM_GNU_REF_ALT;
+  options.alternate_inner = 11;
+  (void)add_unit(&sections, &options);
+  result = look_up(&sections, &alternate, 0, INLINED);
+  check_that("reference into a file without units",
+             result.calls == 1 && result.frames[0].line == 5 &&
+                 strcmp(result.frames[0].function, "outer") == 0);
 }
 
 static void test_nested_units(void) {
@@ -515,29 +557,46 @@ static void test_decl_line(void) {
   }
 }
 
-static void look_up_copy(const struct dwarf_unit_sections *sections) {
-  // Copies of the exact size, so that the address sanitizer notices a read
-  // beyond them.
-  struct backtrace_base_address base_address;
-  struct dwarf_sections data;
-  unsigned char *copies[DEBUG_MAX];
-  struct lookup result;
-  struct backtrace_state *dwarf_state;
-  fileline fileline_fn = NULL;
-
-  memset(&base_address, 0, sizeof base_address);
-  memset(&result, 0, sizeof result);
+// Copies of SECTIONS with the exact size, so that the address sanitizer notices
+// a read beyond them.
+static void copy_sections(unsigned char *copies[DEBUG_MAX],
+                          struct dwarf_sections *data,
+                          const struct dwarf_unit_sections *sections) {
   for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
     const size_t size = sections->data[i].size;
     copies[i] = malloc(size == 0 ? 1 : size);
     assert(copies[i] != NULL);
     memcpy(copies[i], sections->data[i].data, size);
-    data.data[i] = copies[i];
-    data.size[i] = size;
+    data->data[i] = copies[i];
+    data->size[i] = size;
   }
+}
+
+static void look_up_copy(const struct dwarf_unit_sections *sections,
+                         const struct dwarf_unit_sections *alternate) {
+  struct backtrace_base_address base_address;
+  struct dwarf_sections data;
+  unsigned char *copies[DEBUG_MAX];
+  unsigned char *alternate_copies[DEBUG_MAX] = {NULL};
+  struct dwarf_data *alternate_data = NULL;
+  struct lookup result;
+  struct backtrace_state *dwarf_state;
+  fileline fileline_fn = NULL;
+  int is_read = 1;
+
+  memset(&base_address, 0, sizeof base_address);
+  memset(&result, 0, sizeof result);
   dwarf_state = backtrace_create_state(NULL, 0, lookup_on_error, &result);
   assert(dwarf_state != NULL);
-  if (backtrace_dwarf_add(dwarf_state, base_address, &data, 0, NULL,
+  if (alternate != NULL) {
+    copy_sections(alternate_copies, &data, alternate);
+    is_read = backtrace_dwarf_add(dwarf_state, base_address, &data, 0, NULL,
+                                  lookup_on_error, &result, &fileline_fn,
+                                  &alternate_data);
+  }
+  copy_sections(copies, &data, sections);
+  if (is_read &&
+      backtrace_dwarf_add(dwarf_state, base_address, &data, 0, alternate_data,
                           lookup_on_error, &result, &fileline_fn, NULL)) {
     dwarf_state->fileline_fn = fileline_fn;
     for (uintptr_t address = START; address < START + 0x40; address += 0x18) {
@@ -547,11 +606,38 @@ static void look_up_copy(const struct dwarf_unit_sections *sections) {
   }
   for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
     free(copies[i]);
+    free(alternate_copies[i]);
+  }
+}
+
+// Cut each section of DAMAGED off and change it, at each byte, and look
+// addresses of SECTIONS up. DAMAGED is SECTIONS or ALTERNATE.
+static void damage_sections(struct dwarf_unit_sections *damaged,
+                            const struct dwarf_unit_sections *sections,
+                            const struct dwarf_unit_sections *alternate) {
+  for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
+    struct object_file *section = &damaged->data[i];
+    const size_t full_size = section->size;
+
+    for (section->size = 0; section->size < full_size; ++section->size) {
+      look_up_copy(sections, alternate);
+    }
+    for (size_t j = 0; j < full_size; ++j) {
+      const unsigned char byte = section->data[j];
+      const unsigned char values[] = {0, 0xff, 0x80, (unsigned char)(byte + 1),
+                                      (unsigned char)(byte ^ 0x80)};
+      for (size_t k = 0; k < sizeof values; ++k) {
+        section->data[j] = values[k];
+        look_up_copy(sections, alternate);
+      }
+      section->data[j] = byte;
+    }
   }
 }
 
 static void test_damage(void) {
   static struct dwarf_unit_sections sections;
+  static struct dwarf_unit_sections alternate;
 
   for (int version = 4; version <= 5; ++version) {
     struct unit_options options = plain_unit(version, START);
@@ -561,27 +647,29 @@ static void test_damage(void) {
     options.string_form = version == 4 ? FORM_STRP : FORM_STRX1;
     options.address_form = version == 4 ? FORM_ADDR : FORM_ADDRX;
     (void)add_unit(&sections, &options);
-    for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
-      struct object_file *section = &sections.data[i];
-      const size_t full_size = section->size;
-
-      for (section->size = 0; section->size < full_size; ++section->size) {
-        look_up_copy(&sections);
-      }
-      for (size_t j = 0; j < full_size; ++j) {
-        const unsigned char byte = section->data[j];
-        const unsigned char values[] = {0, 0xff, 0x80,
-                                        (unsigned char)(byte + 1),
-                                        (unsigned char)(byte ^ 0x80)};
-        for (size_t k = 0; k < sizeof values; ++k) {
-          section->data[j] = values[k];
-          look_up_copy(&sections);
-        }
-        section->data[j] = byte;
-      }
-    }
+    damage_sections(&sections, &sections, NULL);
   }
   check_that("damaged sections", 1);
+
+  // Names and references that lead to another file, with damage in either.
+  for (int version = 4; version <= 5; ++version) {
+    struct unit_options options = plain_unit(version, START + 0x1000);
+    struct lookup result;
+
+    memset(&sections, 0, sizeof sections);
+    memset(&alternate, 0, sizeof alternate);
+    options.alternate_inner = add_unit(&alternate, &options);
+    options.start = START;
+    options.alternate = &alternate;
+    options.string_form = version == 4 ? FORM_GNU_STRP_ALT : FORM_STRP_SUP;
+    options.reference_form = FORM_GNU_REF_ALT;
+    (void)add_unit(&sections, &options);
+    result = look_up(&sections, &alternate, 0, INLINED);
+    check_inlined_line("two files without damage", &result);
+    damage_sections(&sections, &sections, &alternate);
+    damage_sections(&alternate, &sections, &alternate);
+  }
+  check_that("damaged sections of two files", 1);
 }
 
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
@@ -624,32 +712,99 @@ static void test_failing_allocations(void) {
   check_that("failing allocations are reported", all_reported);
 }
 
+// An error callback in place of a second thread: when an allocation of the
+// first lookup fails, the other one reads the same unit without a failure.
+struct second_thread {
+  struct backtrace_state *dwarf_state;
+  struct lookup result;
+  int has_run;
+};
+
+static void on_error_look_up(void *data, const char *message ATTRIBUTE_UNUSED,
+                             int errnum ATTRIBUTE_UNUSED) {
+  struct second_thread *second = data;
+
+  if (!second->has_run) {
+    second->has_run = 1;
+    (void)backtrace_pcinfo(second->dwarf_state, INLINED, lookup_on_frame,
+                           lookup_on_error, &second->result);
+  }
+}
+
+static int ignore_frame(void *data ATTRIBUTE_UNUSED,
+                        uintptr_t pc ATTRIBUTE_UNUSED,
+                        const char *filename ATTRIBUTE_UNUSED,
+                        int line ATTRIBUTE_UNUSED,
+                        const char *function ATTRIBUTE_UNUSED) {
+  return 0;
+}
+
+static void test_failure_of_one_thread(void) {
+  static struct dwarf_unit_sections sections;
+  const struct unit_options options = plain_unit(4, START);
+  struct second_thread second;
+  int runs = 0;
+
+  memset(&sections, 0, sizeof sections);
+  (void)add_unit(&sections, &options);
+  do {
+    struct lookup result;
+
+    memset(&second, 0, sizeof second);
+    memset(&result, 0, sizeof result);
+    second.dwarf_state =
+        read_units(&sections, NULL, 0, BACKTRACE_FLAG_THREADED, &result);
+    if (second.dwarf_state == NULL) {
+      check_that("read the units", 0);
+      return;
+    }
+    set_fail_only_at_alloc(get_nr_allocs() + (uint64_t)runs + 1);
+    (void)backtrace_pcinfo(second.dwarf_state, INLINED, ignore_frame,
+                           on_error_look_up, &second);
+    set_fail_at_alloc(0);
+    if (second.has_run) {
+      ++runs;
+      check_inlined_line("the thread without a failure", &second.result);
+    }
+    (void)backtrace_pcinfo(second.dwarf_state, INLINED, lookup_on_frame,
+                           lookup_on_error, &result);
+    check_inlined_line("lookup after the failure of one thread", &result);
+  } while (second.has_run);
+  check_that("allocations have failed", runs > 0);
+}
+
 #endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   // What is tested: the DWARF reader on units that the test builds: versions
   //   2 to 5, 32-bit and 64-bit DWARF, also a 64-bit unit with a 32-bit line
-  //   table, both byte orders, addresses of 1, 2 and 3 bytes, numbers and
-  //   references that lead nowhere, every form of a string, an address, a
-  //   reference and a range list, names in another file, units inside each
-  //   other, and the flags of the state. Then the same units cut off or
-  //   changed at each byte, and, in the variant "alloc", with each allocation
-  //   failing in turn.
+  //   table, both byte orders, the opcodes that advance the address, addresses
+  //   of 1, 2 and 3 bytes, numbers and references that lead nowhere, every form
+  //   of a string, an address, a reference and a range list, names in another
+  //   file, units inside each other, and the flags of the state. Then the same
+  //   units, also those in the other file, cut off or changed at each byte,
+  //   and, in the variant "alloc", with each allocation failing in turn.
   // Success criteria: every lookup gives the file, line and function that the
   //   unit describes, inlined functions included; damaged units end without
-  //   a crash; a failing allocation is reported.
+  //   a crash; a failing allocation is reported, and does not take away what
+  //   another thread has read.
   // Why it matters: a compiler produces few of these forms, so the
   //   backtrace of a real program does not cover them.
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_failing_allocations();
+#  if BACKTRACE_SUPPORTS_THREADS
+  test_failure_of_one_thread();
+#  endif
 #endif
   test_versions();
   test_line_table_format();
+  test_advances();
   test_address_sizes();
   test_long_numbers();
   test_forms();
   test_missing_references();
   test_alternate_file();
+  test_alternate_file_without_units();
   test_nested_units();
   test_type_unit();
   test_discarded_function();

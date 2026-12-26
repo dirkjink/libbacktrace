@@ -249,9 +249,10 @@ As of 2026-12-24, no upstream issue or PR describes the following bugs or their 
 - **Evidence:** a test program on Windows x86-64 and arm64. Without the PR, a DLL did not find its own symbols, and the
   program crashed after unloading the DLL. The PR alone fixes both, but symbols of DLLs loaded later are missing. With the
   follow-up, all cases work. The program is not part of the test suite.
-- **Remaining limitation:** if a DLL that contains libbacktrace passes no file name to `backtrace_create_state`, the
-  program can still crash when it loads another DLL after unloading that one. libbacktrace has no function to undo the
-  registration. Pass the file name of the DLL to avoid this.
+- **Remaining limitation of this commit:** if a DLL that contains libbacktrace passes no file name to
+  `backtrace_create_state`, the program can still crash when it loads another DLL after unloading that one.
+  libbacktrace has no function to undo the registration. Pass the file name of the DLL to avoid this. On `master`, the
+  library removes its registrations itself when the DLL is unloaded, so the crash cannot happen there.
 
 #### Missing function names if only another module has debug info
 

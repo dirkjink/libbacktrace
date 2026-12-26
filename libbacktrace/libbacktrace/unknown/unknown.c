@@ -40,14 +40,13 @@ static void unknown_syminfo(
 }
 
 // Initialize the backtrace data when we don't know how to read the
-// debug info.
+// debug info.  This closes descriptor.
 
-int backtrace_initialize(
-    struct backtrace_state *state, const char *filename ATTRIBUTE_UNUSED,
-    int descriptor ATTRIBUTE_UNUSED,
-    backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
-    void *data ATTRIBUTE_UNUSED, fileline *fileline_fn) {
-  state->fileline_data = NULL;
+int backtrace_initialize(struct backtrace_state *state,
+                         const char *filename ATTRIBUTE_UNUSED, int descriptor,
+                         backtrace_error_callback error_callback, void *data,
+                         fileline *fileline_fn) {
+  backtrace_close(descriptor, error_callback, data);
   if (!state->threaded) {
     state->syminfo_fn = unknown_syminfo;
   } else {

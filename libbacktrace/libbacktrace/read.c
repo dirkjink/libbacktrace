@@ -34,6 +34,14 @@ int backtrace_get_view(struct backtrace_state *state, int descriptor,
     return 0;
   }
 
+  // An allocation of nothing fails on some systems.
+  if (size == 0) {
+    view->data = "";
+    view->base = NULL;
+    view->len = 0;
+    return 1;
+  }
+
   view->base = backtrace_alloc(state, size, error_callback, data);
   if (view->base == NULL) {
     return 0;
@@ -73,7 +81,9 @@ void backtrace_release_view(struct backtrace_state *state,
                             struct backtrace_view *view,
                             backtrace_error_callback error_callback,
                             void *data) {
-  backtrace_free(state, view->base, view->len, error_callback, data);
+  if (view->len != 0) {
+    backtrace_free(state, view->base, view->len, error_callback, data);
+  }
   view->data = NULL;
   view->base = NULL;
 }

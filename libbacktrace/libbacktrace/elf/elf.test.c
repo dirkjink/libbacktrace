@@ -52,6 +52,7 @@ enum {
   NOTE = 7,
   DYNSYM = 11,
   FLAG_ALLOC = 2,
+  FLAG_COMPRESSED = 0x800,
 
   MACHINE_PPC64 = 21,
   MAX_SECTIONS = 16,
@@ -68,6 +69,9 @@ struct elf_file {
 
 #ifdef HAVE_DL_ITERATE_PHDR
 
+// What the system lists first: the program, which most systems give no name.
+static const char *program_name = "";
+static uintptr_t program_address;
 // The file that is loaded in addition to the program, or NULL, and its address.
 static const char *module_path;
 static uintptr_t module_address;
@@ -81,11 +85,15 @@ int libbacktrace_test_modules(int (*callback)(struct dl_phdr_info *, size_t,
                                               void *),
                               void *data) {
   struct dl_phdr_info info;
+  int status;
 
-  if (module_path == NULL) {
-    return 0;
-  }
   memset(&info, 0, sizeof info);
+  info.dlpi_name = program_name;
+  info.dlpi_addr = program_address;
+  status = callback(&info, sizeof info, data);
+  if (status != 0 || module_path == NULL) {
+    return status;
+  }
   info.dlpi_name = module_path;
   info.dlpi_addr = module_address;
   return callback(&info, sizeof info, data);
@@ -180,17 +188,17 @@ static void add_symbols(struct elf_file *elf, uint32_t type, uint64_t base) {
   add_section(elf, ".strtab", STRTAB, 0, 0, 0, names.data, names.size);
 }
 
+static const char *const dwarf_names[DEBUG_MAX] = {
+    ".debug_info",        ".debug_line",     ".debug_abbrev",
+    ".debug_ranges",      ".debug_str",      ".debug_addr",
+    ".debug_str_offsets", ".debug_line_str", ".debug_rnglists"};
+
 static void add_dwarf(struct elf_file *elf,
                       const struct dwarf_unit_sections *sections) {
-  static const char *const names[DEBUG_MAX] = {
-      ".debug_info",        ".debug_line",     ".debug_abbrev",
-      ".debug_ranges",      ".debug_str",      ".debug_addr",
-      ".debug_str_offsets", ".debug_line_str", ".debug_rnglists"};
-
   for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
     if (sections->data[i].size != 0) {
-      add_section(elf, names[i], PROGBITS, 0, 0, 0, sections->data[i].data,
-                  sections->data[i].size);
+      add_section(elf, dwarf_names[i], PROGBITS, 0, 0, 0,
+                  sections->data[i].data, sections->data[i].size);
     }
   }
 }
@@ -321,7 +329,219 @@ static void test_late_thread(const char *path) {
   check_plain_line("line numbers that another thread found", &result);
 }
 
+// Append SIZE bytes at DATA as a zlib stream with one stored block.
+static void put_zlib(struct object_file *file, const unsigned char *data,
+                     size_t size) {
+  uint32_t low = 1;
+  uint32_t high = 0;
+
+  for (size_t i = 0; i < size; ++i) {
+    low = (low + data[i]) % 65521;
+    high = (high + low) % 65521;
+  }
+  object_file_put(file, 0x78, 1);
+  object_file_put(file, 0x01, 1);
+  object_file_put(file, 1, 1);  // The last block, stored.
+  object_file_put(file, size & 0xff, 1);
+  object_file_put(file, size >> 8, 1);
+  object_file_put(file, ~size & 0xff, 1);
+  object_file_put(file, (~size >> 8) & 0xff, 1);
+  object_file_put_bytes(file, data, size);
+  object_file_put(file, high >> 8, 1);
+  object_file_put(file, high & 0xff, 1);
+  object_file_put(file, low >> 8, 1);
+  object_file_put(file, low & 0xff, 1);
+}
+
+// The sections of add_plain_unit(), compressed as the linker does it: with a
+// header of the ELF standard, or in the older format of GNU.
+static struct object_file compressed_file(int is_gnu, int version) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options = plain_unit(5, TEXT);
+  struct elf_file elf;
+
+  memset(&sections, 0, sizeof sections);
+  options.address_size = WORD;
+  (void)add_unit(&sections, &options);
+  object_file_set(&sections.data[DEBUG_INFO], 4, (uint64_t)version, 2);
+  begin_file(&elf, 0);
+  for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
+    const struct object_file *section = &sections.data[i];
+    struct object_file content = {.size = 0};
+    char name[32];
+
+    if (section->size == 0) {
+      continue;
+    }
+    if (is_gnu) {
+      object_file_put_text(&content, "ZLIB", 4);
+      for (int shift = 56; shift >= 0; shift -= 8) {
+        object_file_put(&content, (uint64_t)section->size >> shift & 0xff, 1);
+      }
+      (void)snprintf(name, sizeof name, ".z%s", dwarf_names[i] + 1);
+    } else {
+      object_file_put(&content, 1, WORD);  // ELFCOMPRESS_ZLIB, reserved
+      object_file_put(&content, section->size, WORD);
+      object_file_put(&content, 1, WORD);
+      (void)snprintf(name, sizeof name, "%s", dwarf_names[i]);
+    }
+    put_zlib(&content, section->data, section->size);
+    add_section(&elf, name, PROGBITS, is_gnu ? 0 : FLAG_COMPRESSED, 0, 0,
+                content.data, content.size);
+  }
+  return end_file(&elf);
+}
+
+static void test_compressed(const char *path) {
+  for (int is_gnu = 0; is_gnu <= 1; ++is_gnu) {
+    const struct object_file file = compressed_file(is_gnu, 5);
+    struct lookup result;
+
+    result = object_file_pcinfo(&file, path, TEXT + 4);
+    check_plain_line("line in compressed sections", &result);
+    result = object_file_pcinfo(&file, path, TEXT + 0x24);
+    check_inlined_line("inlined line in compressed sections", &result);
+  }
+}
+
+#if !LIBBACKTRACE_IS(DOS_PATHS)
+
+// The number that object_file_set() has written.
+static size_t get_number(const struct object_file *file, size_t offset,
+                         size_t width) {
+  size_t value = 0;
+
+  for (size_t i = 0; i < width; ++i) {
+    const size_t at = LIBBACKTRACE_IS(ORDER_BIG) ? i : width - 1 - i;
+    value = value << 8 | file->data[offset + at];
+  }
+  return value;
+}
+
+// The first debug section is so far behind the others that the reader takes
+// each one alone. The file has a hole in between, which Windows would fill.
+static void test_distant_sections(const char *path) {
+  static const char *const tests[] = {"distant section",
+                                      "distant section, zlib-gabi",
+                                      "distant section, zlib-gnu"};
+  enum { DISTANT = 0x20010000, INDEX = 2 };  // 0 is empty, 1 is .text.
+
+  for (size_t i = 0; i < sizeof tests / sizeof tests[0]; ++i) {
+    struct object_file file =
+        i == 0 ? debug_file() : compressed_file(i == 2, 5);
+    const size_t count = get_number(&file, HEADER_COUNT, 2);
+    const size_t header = file.size - ((count - INDEX) * SECTION_SIZE);
+    // The sections are in the order of their headers, with .text empty.
+    const size_t offset = 64;
+    const size_t size = get_number(&file, header + SECTION_LENGTH, WORD);
+    unsigned char content[sizeof file.data];
+    struct lookup result;
+    FILE *stream;
+
+    memcpy(content, file.data + offset, size);
+    memset(file.data + offset, 0xff, size);
+    object_file_set(&file, header + SECTION_OFFSET, DISTANT, WORD);
+    object_file_write(&file, path);
+    stream = fopen(path, "r+b");
+    if (stream == NULL || fseek(stream, DISTANT, SEEK_SET) != 0 ||
+        fwrite(content, 1, size, stream) != size || fclose(stream) != 0) {
+      perror(path);
+      exit(EXIT_FAILURE);
+    }
+    result = path_pcinfo(path, TEXT + 4);
+    check_plain_line(tests[i], &result);
+    result = path_pcinfo(path, TEXT + 0x24);
+    check_inlined_line(tests[i], &result);
+    object_file_remove(path);
+  }
+}
+
+#endif  // !LIBBACKTRACE_IS(DOS_PATHS)
+
+// A compressed section that the reader cannot use counts as empty: the
+// program has no debug information then, and nothing else happens.
+static void test_unusable_compression(const char *path) {
+  struct object_file content = {.size = 0};
+  struct object_file file;
+  struct elf_file elf;
+  struct lookup result;
+
+  for (int i = 0; i < 4; ++i) {
+    static const char *const tests[] = {
+        "compressed section without contents behind its header",
+        "unknown kind of compression", "section shorter than its header",
+        "damaged zstd section"};
+    const uint64_t kinds[] = {1, 77, 1, 2};
+
+    content.size = 0;
+    object_file_put(&content, kinds[i], WORD);
+    object_file_put(&content, 0x40, WORD);
+    object_file_put(&content, 1, WORD);
+    object_file_pad(&content, content.size + (i == 0 ? 0 : 0x20));
+    if (i == 2) {
+      content.size = (size_t)2 * WORD;
+    }
+    begin_file(&elf, 0);
+    add_symbols(&elf, SYMTAB, TEXT);
+    add_section(&elf, ".debug_info", PROGBITS, FLAG_COMPRESSED, 0, 0,
+                content.data, content.size);
+    file = end_file(&elf);
+    result = object_file_pcinfo(&file, path, TEXT + 0x48);
+    check_frame(tests[i], &result, 0, 1, "", 0, "second");
+  }
+}
+
+// Symbols, and DWARF in a version that does not exist.
+static struct object_file unusable_dwarf_file(void) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options = plain_unit(4, TEXT);
+  struct elf_file elf;
+
+  memset(&sections, 0, sizeof sections);
+  options.address_size = WORD;
+  (void)add_unit(&sections, &options);
+  object_file_set(&sections.data[DEBUG_INFO], 4, 99, 2);
+  begin_file(&elf, 0);
+  add_symbols(&elf, SYMTAB, TEXT);
+  add_dwarf(&elf, &sections);
+  return end_file(&elf);
+}
+
+static void check_unusable_dwarf(const char *path) {
+  const struct object_file file = unusable_dwarf_file();
+  struct lookup result;
+
+  result = object_file_syminfo(&file, path, TEXT + 0x48);
+  check_that("the symbols stay if the DWARF cannot be used",
+             result.errors == 1 &&
+                 strstr(result.message, "unrecognized DWARF version") != NULL &&
+                 result.calls == 1 && strcmp(result.name, "second") == 0);
+  result = object_file_pcinfo(&file, path, TEXT + 0x48);
+  check_that("a line has the name of the symbol then",
+             result.errors == 1 && result.calls == 1 &&
+                 result.frames[0].file[0] == '\0' &&
+                 strcmp(result.frames[0].function, "second") == 0);
+}
+
 #ifdef HAVE_DL_ITERATE_PHDR
+
+// The loaded modules are still read if the DWARF of the program is unusable.
+static void test_module_of_unusable_program(const char *path) {
+  const struct object_file module = debug_file();
+  const struct object_file program = unusable_dwarf_file();
+  struct lookup result;
+  char name[4200];
+
+  (void)snprintf(name, sizeof name, "%s.module", path);
+  object_file_write(&module, name);
+  module_path = name;
+  result = object_file_pcinfo(&program, path, TEXT + 4);
+  check_that(
+      "lines of a module next to a program with unusable DWARF",
+      result.errors == 1 && result.calls == 1 && result.frames[0].line == 10);
+  module_path = NULL;
+  object_file_remove(name);
+}
 
 // A program with symbols and a loaded module that has only DWARF.
 static void test_module(const char *path) {
@@ -340,20 +560,34 @@ static void test_module(const char *path) {
   object_file_remove(name);
 }
 
-// A position-independent program whose name in the list of modules leads to no
-// file: musl gives the path of the start, which can be relative.
+// A program whose name in the list of modules leads to another file: musl gives
+// the path of the start, which can be relative.
 static void test_program_with_name(const char *path) {
+  const struct object_file other = debug_file();
   struct object_file program = symbols_file();
   struct lookup result;
+  char name[4200];
+
+  (void)snprintf(name, sizeof name, "%s.other", path);
+  object_file_write(&other, name);
+  program_name = name;
+  result = object_file_syminfo(&program, path, TEXT + 0x48);
+  check_symbol("program with a name in the list of modules", &result, "second",
+               TEXT + 0x40);
+  result = object_file_pcinfo(&program, path, TEXT + 0x48);
+  check_frame("the other file does not count", &result, 0, 1, "", 0, "second");
 
   object_file_set(&program, HEADER_TYPE, 3, 2);  // ET_DYN
-  module_path = "./no-such-file";
-  module_address = 0x100000;
-  result = object_file_syminfo(&program, path, module_address + TEXT + 0x48);
-  check_symbol("program with a name in the list of modules", &result, "second",
-               module_address + TEXT + 0x40);
-  module_path = NULL;
-  module_address = 0;
+  program_address = 0x100000;
+  result = object_file_syminfo(&program, path, program_address + TEXT + 0x48);
+  check_symbol("position-independent program with a name", &result, "second",
+               program_address + TEXT + 0x40);
+  result = object_file_pcinfo(&program, path, program_address + TEXT + 0x48);
+  check_frame("the other file does not count for it", &result, 0, 1, "", 0,
+              "second");
+  program_name = "";
+  program_address = 0;
+  object_file_remove(name);
 }
 
 #endif  // defined(HAVE_DL_ITERATE_PHDR)
@@ -378,8 +612,7 @@ static void test_file_only(const char *path, int flags) {
   result = object_file_syminfo(&program, path, 0x100000 + TEXT + 0x48);
   check_symbol("not at the address of the program", &result, NULL, 0);
   result = object_file_pcinfo(&program, path, 0x100000 + TEXT + 4);
-  check_that("not the lines of a loaded module",
-             result.frames[0].file[0] == '\0');
+  check_frame("not the lines of a loaded module", &result, 0, 1, "", 0, "");
 #ifdef HAVE_DL_ITERATE_PHDR
   module_path = NULL;
   module_address = 0;
@@ -433,6 +666,33 @@ static void test_errors(const char *path) {
     object_file_set(&changed, HEADER_SECTIONS, 0, WORD);
     result = object_file_syminfo(&changed, path, TEXT + 0x18);
     check_error("no section headers", &result, "no section headers");
+  }
+
+  {
+    // Two sections whose ends are 4 GiB apart: with a size_t of 32 bits, the
+    // end of the second one must not become smaller than its start.
+    struct object_file changed = debug;
+    const size_t last =
+        debug.size - ((size_t)2 * SECTION_SIZE) + SECTION_OFFSET;
+
+    object_file_set(&changed, last, 0x80000000, WORD);
+    object_file_set(&changed, last + (SECTION_LENGTH - SECTION_OFFSET),
+                    0x80000010, WORD);
+    result = object_file_pcinfo(&changed, path, TEXT + 4);
+    check_that("debug section behind the end of the file",
+               result.calls == 0 && result.errors == 1);
+#if BACKTRACE_ELF_SIZE == 64
+    // The largest sizes that the end of a section allows.
+    for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
+      const size_t offset = last - (i * SECTION_SIZE);
+      object_file_set(&changed, offset, 0x40, WORD);
+      object_file_set(&changed, offset + (SECTION_LENGTH - SECTION_OFFSET),
+                      INT64_MAX - 0x40, WORD);
+      result = object_file_pcinfo(&changed, path, TEXT + 4);
+      check_that("debug sections with the largest size",
+                 result.calls == 0 && result.errors == 1);
+    }
+#endif
   }
 
   // The first section with debug information, behind .text.
@@ -532,6 +792,31 @@ static void test_damaged_debug_file(const char *path) {
   object_file_remove(debug_path);
 }
 
+// A debug file with symbols only does not hide the DWARF of the program.
+static void test_debug_file_without_dwarf(const char *path) {
+  const struct object_file debug = symbols_file();
+  struct object_file link = {.size = 0};
+  struct object_file program;
+  struct elf_file elf;
+  struct lookup result;
+  char debug_path[4200];
+
+  (void)snprintf(debug_path, sizeof debug_path, "%s.debug", path);
+  (void)object_file_put_string(&link, base_name(debug_path));
+  object_file_pad(&link, (link.size + 3) & ~(size_t)3);
+  object_file_put(&link, crc32_of(&debug), 4);
+  begin_file(&elf, 0);
+  add_section(&elf, ".gnu_debuglink", PROGBITS, 0, 0, 0, link.data, link.size);
+  add_plain_unit(&elf);
+  program = end_file(&elf);
+
+  object_file_write(&debug, debug_path);
+  check_second("symbols of a debug file without DWARF", &program, path);
+  result = object_file_pcinfo(&program, path, TEXT + 4);
+  check_plain_line("DWARF of the program next to such a file", &result);
+  object_file_remove(debug_path);
+}
+
 #ifdef HAVE_READLINK
 
 // PATH is a link to a link to PROGRAM, by a relative and by a long absolute
@@ -606,6 +891,13 @@ static void test_debuglink(const char *path) {
   program = link_file(".gnu_debuglink", PROGBITS, &link);
   result = object_file_pcinfo(&program, path, TEXT + 4);
   check_error("debug file with another checksum", &result, "no debug info");
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  // Without a checksum, which would refuse every damaged file.
+  object_file_set(&link, link.size - 4, 0, 4);
+  program = link_file(".gnu_debuglink", PROGBITS, &link);
+  object_file_fail_allocations(&program, path, TEXT + 0x24, 0);
+  object_file_damage_other(&debug, debug_path, &program, path, TEXT + 0x24);
+#endif
   object_file_remove(debug_path);
 
   object_file_set(&link, link.size - 4, crc32_of(&debug), 4);
@@ -697,6 +989,9 @@ static void test_debugaltlink(const char *path) {
   file = end_file(&elf);
   (void)snprintf(alternate_path, sizeof alternate_path, "%s.alt", path);
   object_file_write(&file, alternate_path);
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  const struct object_file common = file;
+#endif
 
   (void)object_file_put_string(&link, base_name(alternate_path));
   object_file_put_text(&link, "elftest", 7);
@@ -708,6 +1003,11 @@ static void test_debugaltlink(const char *path) {
   file = end_file(&elf);
   result = object_file_pcinfo(&file, path, TEXT + 0x24);
   check_inlined_line("names in another file", &result);
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  object_file_fail_allocations(&file, path, TEXT + 0x24, 0);
+  object_file_damage(&file, path, TEXT + 0x24);
+  object_file_damage_other(&common, alternate_path, &file, path, TEXT + 0x24);
+#endif
 
   link.data[link.size - 1] = 2;
   begin_file(&elf, 0);
@@ -716,8 +1016,22 @@ static void test_debugaltlink(const char *path) {
   add_dwarf(&elf, &sections);
   file = end_file(&elf);
   result = object_file_pcinfo(&file, path, TEXT + 0x24);
-  check_that("other file with another build ID",
-             strcmp(result.frames[0].function, "inner") != 0);
+  // Without the directory and the names, which are in the other file.
+  check_frame("other file with another build ID", &result, 0, 1,
+              "include/inline.h", 5, "");
+  link.data[link.size - 1] = 1;
+  begin_file(&elf, 0);
+  add_dwarf(&elf, &alternate);
+  file = end_file(&elf);
+  object_file_write(&file, alternate_path);
+  begin_file(&elf, 0);
+  add_section(&elf, ".gnu_debugaltlink", PROGBITS, 0, 0, 0, link.data,
+              link.size);
+  add_dwarf(&elf, &sections);
+  file = end_file(&elf);
+  result = object_file_pcinfo(&file, path, TEXT + 0x24);
+  check_frame("other file without a build ID", &result, 0, 1,
+              "include/inline.h", 5, "");
   // A file that is its own common debug file, by a name that gets longer.
   {
     char self_name[4300];
@@ -742,9 +1056,13 @@ static void test_debugaltlink(const char *path) {
   object_file_remove(alternate_path);
 
   link.size = 3;  // A name without its end.
-  file = link_file(".gnu_debugaltlink", PROGBITS, &link);
+  begin_file(&elf, 0);
+  add_section(&elf, ".gnu_debugaltlink", PROGBITS, 0, 0, 0, link.data,
+              link.size);
+  add_plain_unit(&elf);
+  file = end_file(&elf);
   result = object_file_pcinfo(&file, path, TEXT + 4);
-  check_error("name of the other file is cut off", &result, "no debug info");
+  check_plain_line("name of the other file is cut off", &result);
 }
 
 // Symbols at the same address and inside each other.
@@ -851,6 +1169,10 @@ static void test_minidebug(const char *path) {
   add_minidebug(&elf, &symbols);
   program = end_file(&elf);
   check_second("symbols in .gnu_debugdata", &program, path);
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  object_file_fail_allocations(&program, path, TEXT + 0x18, 1);
+  object_file_damage(&program, path, TEXT + 0x18);
+#endif
 
   begin_file(&elf, 0);
   add_minidebug(&elf, &symbols);
@@ -891,6 +1213,9 @@ static void test_build_id(const char *path) {
   object_file_write(&debug, debug_path);
   result = object_file_pcinfo(&program, path, TEXT + 4);
   check_plain_line("debug file with the build ID", &result);
+#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  object_file_fail_allocations(&program, path, TEXT + 0x24, 0);
+#  endif
   object_file_remove(debug_path);
   result = object_file_pcinfo(&program, path, TEXT + 4);
   check_error("no debug file with the build ID", &result, "no debug info");
@@ -906,8 +1231,8 @@ static void test_damage(const char *path) {
   struct object_file link = {.size = 0};
   struct object_file program;
 
-  object_file_fail_allocations(&symbols, path, TEXT + 0x18);
-  object_file_fail_allocations(&debug, path, TEXT + 0x24);
+  object_file_fail_allocations(&symbols, path, TEXT + 0x18, 1);
+  object_file_fail_allocations(&debug, path, TEXT + 0x24, 0);
   object_file_damage(&symbols, path, TEXT + 0x18);
   object_file_damage(&debug, path, TEXT + 0x24);
   (void)object_file_put_string(&link, "missing");
@@ -926,19 +1251,21 @@ static void test_damage(const char *path) {
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the reader of ELF files on small executables that the
-  //   test writes: symbols, DWARF sections, extended section numbers,
-  //   function descriptors, debug files found by .gnu_debuglink,
+  //   test writes: symbols, DWARF sections, also compressed, extended section
+  //   numbers, function descriptors, debug files found by .gnu_debuglink,
   //   .gnu_debugaltlink and build ID, .gnu_debugdata, a program with a loaded
   //   module, a program that the system lists by a name, a single file
-  //   without the loaded modules, and files with one
+  //   without the loaded modules, debug sections that are more than 512 MiB
+  //   apart, and files with one
   //   wrong field. The variants "alloc" cut the files off or change them at
-  //   each byte, and make each allocation fail in turn.
+  //   each byte, also those that a program leads to, and make each allocation
+  //   fail in turn.
   // Success criteria: an address inside a function gives its name, start and
   //   size, also if other symbols are at the same address or inside it, or its
   //   file and line; a debug file with another checksum or build ID does not
   //   count; each wrong field gives one error that names it; a damaged debug
-  //   file does not hide the symbols of the program; a damaged file ends
-  //   without a crash.
+  //   file and unusable DWARF do not hide the symbols of the program; a
+  //   damaged file ends without a crash.
   // Why it matters: linkers do not produce these files on request, and a
   //   program with a damaged file must not crash when it reports an error.
   char path[1024];
@@ -948,12 +1275,19 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     object_file_set_flags(flags);
     test_symbols(path);
     test_lines(path);
+    check_unusable_dwarf(path);
+    test_compressed(path);
+    test_unusable_compression(path);
+#if !LIBBACKTRACE_IS(DOS_PATHS)
+    test_distant_sections(path);
+#endif
   }
   for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
     test_file_only(path, flags);
     object_file_set_flags(flags);
 #ifdef HAVE_DL_ITERATE_PHDR
     test_module(path);
+    test_module_of_unusable_program(path);
     test_program_with_name(path);
 #endif
   }
@@ -966,6 +1300,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   test_debuglink(path);
   test_debuglink_padding(path);
   test_damaged_debug_file(path);
+  test_debug_file_without_dwarf(path);
   test_debugaltlink(path);
   test_minidebug(path);
 #ifdef LIBBACKTRACE_TEST_BUILD_ID_DIR
@@ -973,6 +1308,15 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 #endif
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_damage(path);
+  for (int is_gnu = 0; is_gnu <= 1; ++is_gnu) {
+    struct object_file file = compressed_file(is_gnu, 5);
+
+    object_file_fail_allocations(&file, path, TEXT + 0x24, 0);
+    object_file_damage(&file, path, TEXT + 0x24);
+    file = compressed_file(is_gnu, 99);
+    check_that("nothing is kept of compressed DWARF that cannot be used",
+               object_file_kept_blocks(&file, path, TEXT) == 1);
+  }
 #endif
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

@@ -13,10 +13,15 @@ if [ ! -f "$program" ]; then
 fi
 
 allocs=$("$program" 2>&1)
-if [ "$allocs" = "" ]; then
-    # Hard failure.
+# A program for Windows ends its lines with a carriage return, too.
+allocs=$(printf '%s' "$allocs" | tr -d '\r')
+case $allocs in
+"" | 0 | *[!0-9]*)
+    # Hard failure: without a number, the loop below would do nothing.
+    echo "not a number of allocations: $allocs"
     exit 99
-fi
+    ;;
+esac
 
 # This generates the following output:
 # ...
@@ -46,6 +51,7 @@ export ASAN_OPTIONS UBSAN_OPTIONS
 step=1
 i=1
 passes=0
+fails=0
 prev_status=-1
 while [ $i -le $allocs ]; do
     if "$program" $i >/dev/null 2>&1; status=$?; then
@@ -69,6 +75,7 @@ while [ $i -le $allocs ]; do
 	fi
     elif [ $status -eq 1 ]; then
 	passes=0
+	fails=$(($fails + 1))
 	step=1
     fi
 
@@ -79,6 +86,12 @@ while [ $i -le $allocs ]; do
 
     i=$(($i + $step))
 done
+
+if [ $fails -eq 0 ]; then
+    echo "No failing allocation had an effect"
+    # Failure.
+    exit 1
+fi
 
 # Success.
 exit 0

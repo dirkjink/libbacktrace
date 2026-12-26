@@ -796,6 +796,13 @@ static int xcoff_lookup_pc(
     lineptr += LINESZ;
   }
 
+  // Before the first line entry of a function, its first line is the best
+  // answer.  If that is not known either, the result below is 0.
+  if (lnno == 0) {
+    match = fn->lnnoptr;
+    lnno = 1;
+  }
+
   // If part of a function other than the beginning comes from an
   // include file, the line numbers are absolute, rather than
   // relative to the beginning of the function.
@@ -811,11 +818,11 @@ static int xcoff_lookup_pc(
         sizeof(struct xcoff_incl), xcoff_incl_search));
     if (bincl != NULL && bincl->filename != NULL &&
         strcmp(incl->filename, bincl->filename) == 0) {
-      lnno += (uint32_t)(fn->lnno - 1);
+      lnno += (uint32_t)fn->lnno - 1;
     }
     filename = incl->filename;
   } else {
-    lnno += (uint32_t)(fn->lnno - 1);
+    lnno += (uint32_t)fn->lnno - 1;
   }
 
   function = fn->name;
@@ -1160,8 +1167,8 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     goto fail;
   }
 
-  // Verify object is of expected type.
-  if ((exe && (fhdr.f_flags & F_SHROBJ)) ||
+  // Verify object is of expected type.  A single file can be of either.
+  if ((exe && !state->file_only && (fhdr.f_flags & F_SHROBJ)) ||
       (!exe && !(fhdr.f_flags & F_SHROBJ))) {
     if (exe) {
       error_callback(data, "executable file is a shared object", 0);
@@ -1204,8 +1211,11 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   // On AIX, virtual address is either fixed for executable
   // or given by ldinfo.  This address will include the XCOFF
   // headers.
-  base_address.m = ((exe ? XCOFF_AIX_TEXTBASE : base_address.m) +
-                    stext->s_scnptr - stext->s_paddr);
+  // A single file is not loaded: its addresses count as they are.
+  if (!state->file_only) {
+    base_address.m = ((exe ? XCOFF_AIX_TEXTBASE : base_address.m) +
+                      stext->s_scnptr - stext->s_paddr);
+  }
 
   lnnoptr = stext->s_lnnoptr;
   nlnno = stext->s_nlnno;
@@ -1297,7 +1307,10 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     if ((sects[i].s_flags & 0xffff) != STYP_DWARF || sects[i].s_size == 0) {
       continue;
     }
-    if (!backtrace_is_file_range(sects[i].s_scnptr, sects[i].s_size)) {
+    // In an archive, the member starts at OFFSET.
+    if (!backtrace_is_file_range(sects[i].s_scnptr, sects[i].s_size) ||
+        !backtrace_is_file_range((uint64_t)offset + sects[i].s_scnptr,
+                                 sects[i].s_size)) {
       error_callback(data, "XCOFF section out of range", 0);
       goto fail;
     }

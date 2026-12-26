@@ -10,6 +10,8 @@
 
 // The number of allocations that succeeded so far.
 extern uint64_t get_nr_allocs(void);
+// The number of blocks that are not freed yet.
+extern uint64_t get_nr_live_allocs(void);
 // Make every allocation fail that comes when NR - 1 have succeeded; 0 for none.
 extern void set_fail_at_alloc(uint64_t nr);
 // The same, but only the first of them fails.

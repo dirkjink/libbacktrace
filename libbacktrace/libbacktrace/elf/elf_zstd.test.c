@@ -233,6 +233,27 @@ static const struct zstd_test tests[] = {
          "\x80"),  // bitstream end marker
         17,
     },
+    {
+        // Offsets 8, 7, 6 and again 8: without literals, the value 2 means the
+        // third last offset, and 3 the last one minus 1.
+        "repeated offset minus one",
+        "abcdefghabcefgabcbce",
+        0,
+        ("\x28\xb5\x2f\xfd"
+         "\x20"          // Single_Segment_flag; Frame_Content_Size_flag = 0
+         "\x14"          // Frame_Content_Size
+         "\x40\x00\x00"  // Raw_Block, size 8
+         "abcdefgh"
+         "\x3d\x00\x00"  // Last_Block, Compressed_Block, size 7
+         "\x00"          // Raw_Literals_Block, Regenerated_Size 0
+         "\x04"          // Number_of_Sequences
+         "\x54"          // RLE literals length, offset, and match length tables
+         "\x00"          // literal length code: 0
+         "\x01"          // offset code: 2 or 3, with one bit for each
+         "\x00"          // match length code: 3
+         "\x16"),        // end marker, then the bits 0, 1, 1, 0
+        27,
+    },
 };
 
 // Uncompress TEST from a buffer that is OFFSET bytes away from an aligned one:
@@ -350,6 +371,57 @@ static void test_damaged_samples(struct backtrace_state *state) {
 }
 
 // Test the hand coded samples.
+
+// A block with so many sequences that their number takes three bytes. Each one
+// copies three bytes from the third last offset, so 8, 4 and 1 in turn.
+static void test_many_sequences(struct backtrace_state *state) {
+  enum {
+    SEQUENCES = 0x7f00 + 0x0105,
+    START = 8,
+    SIZE = START + (3 * SEQUENCES)
+  };
+  static const size_t offsets[] = {8, 4, 1};
+  static const unsigned char header[] = {
+      0x28, 0xb5, 0x2f, 0xfd,
+      0xa0,  // Single_Segment_flag; Frame_Content_Size_flag = 2
+      SIZE & 0xff, (SIZE >> 8) & 0xff, (SIZE >> 16) & 0xff, 0,
+      // Raw_Block, size 8
+      0x40, 0x00, 0x00, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'};
+  static const unsigned char block[] = {
+      0x00,              // Raw_Literals_Block, Regenerated_Size 0
+      0xff, 0x05, 0x01,  // Number_of_Sequences
+      0x54,              // RLE literals length, offset, match length tables
+      0x00, 0x01, 0x00};
+  static unsigned char
+      compressed[sizeof header + 3 + sizeof block + (SEQUENCES / 8) + 1];
+  static unsigned char expected[SIZE];
+  static unsigned char uncompressed[SIZE];
+  // Of the block: Last_Block, Compressed_Block.
+  const size_t block_size = sizeof block + (SEQUENCES / 8) + 1;
+  const size_t block_header = (block_size << 3) | (2 << 1) | 1;
+  size_t size = sizeof header;
+  int passed;
+
+  // One bit for each sequence, all 0, and the end marker above them.
+  memcpy(compressed, header, sizeof header);
+  for (int i = 0; i < 3; ++i) {
+    compressed[size] = (unsigned char)(block_header >> (8 * i));
+    ++size;
+  }
+  memcpy(compressed + size, block, sizeof block);
+  compressed[sizeof compressed - 1] = 1 << (SEQUENCES % 8);
+
+  memcpy(expected, "abcdefgh", START);
+  for (size_t i = START; i < SIZE; ++i) {
+    expected[i] = expected[i - offsets[((i - START) / 3) % 3]];
+  }
+  passed = backtrace_uncompress_zstd(state, compressed, sizeof compressed,
+                                     error_callback_compress, NULL,
+                                     uncompressed, SIZE) &&
+           memcmp(uncompressed, expected, SIZE) == 0;
+  printf("%s: many sequences\n", passed ? "PASS" : "FAIL");
+  failures += !passed;
+}
 
 static void test_samples(struct backtrace_state *state) {
   size_t i;
@@ -522,6 +594,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
                                    NULL, uncompressed_buf, orig_bufsize)) {
       fprintf(stderr, ("zstd large: "
                        "benchmark backtrace_uncompress_zstd failed\n"));
+      ++failures;
       goto done;
     }
 
@@ -598,6 +671,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
                                  error_callback_create, NULL);
 
   test_samples(state);
+  test_many_sequences(state);
   test_damaged_samples(state);
   test_large(state);
 

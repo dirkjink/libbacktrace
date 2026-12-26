@@ -11,6 +11,7 @@
 # A test is named like its source (CMK-7), a variant after a further dot:
 # libbacktrace.backtrace.test, libbacktrace.backtrace.test.alloc.
 
+include(CheckLibraryExists)
 include(CheckLinkerFlag)
 
 # --- What tests are left out for ------------------------------------------------------
@@ -43,6 +44,47 @@ foreach(tool IN LISTS libbacktrace_test_tools)
     list(APPEND libbacktrace_missing ${tool})
   endif()
 endforeach()
+# Compilers and linkers do not know every form of debug information.
+set(libbacktrace_compressions zlib-gnu zlib-gabi zstd)
+if(libbacktrace_platform_is_native)
+  check_c_compiler_flag(-gdwarf-5 LIBBACKTRACE_HAVE_DWARF5)
+  if(NOT LIBBACKTRACE_HAVE_DWARF5)
+    list(APPEND libbacktrace_missing "DWARF 5")
+  endif()
+endif()
+if(libbacktrace_platform_is_native AND libbacktrace_platform STREQUAL "elf")
+  check_c_compiler_flag(-flto LIBBACKTRACE_HAVE_LTO)
+  if(NOT LIBBACKTRACE_HAVE_LTO)
+    list(APPEND libbacktrace_missing "link time optimization")
+  endif()
+  check_c_compiler_flag(-gdwarf64 LIBBACKTRACE_HAVE_DWARF64)
+  if(NOT LIBBACKTRACE_HAVE_DWARF64)
+    list(APPEND libbacktrace_missing "64-bit DWARF")
+  endif()
+  foreach(format IN LISTS libbacktrace_compressions)
+    string(MAKE_C_IDENTIFIER LIBBACKTRACE_LINKER_COMPRESSES_${format} supported)
+    check_linker_flag(C LINKER:--compress-debug-sections=${format} ${supported})
+    if(NOT ${supported})
+      list(APPEND libbacktrace_missing "a linker that compresses with ${format}")
+    endif()
+  endforeach()
+  check_linker_flag(C LINKER:--build-id LIBBACKTRACE_HAVE_BUILD_ID)
+  if(NOT LIBBACKTRACE_HAVE_BUILD_ID)
+    list(APPEND libbacktrace_missing "a linker with build IDs")
+  endif()
+endif()
+if(libbacktrace_platform STREQUAL "elf")
+  # The tests of the decompressors compare with the original libraries.
+  check_library_exists(z compress "" LIBBACKTRACE_HAVE_ZLIB)
+  check_library_exists(zstd ZSTD_compress "" LIBBACKTRACE_HAVE_ZSTD)
+  check_library_exists(lzma lzma_auto_decoder "" LIBBACKTRACE_HAVE_LIBLZMA)
+  foreach(library IN ITEMS zlib zstd liblzma)
+    string(TOUPPER LIBBACKTRACE_HAVE_${library} found)
+    if(NOT ${found})
+      list(APPEND libbacktrace_missing "the library ${library}")
+    endif()
+  endforeach()
+endif()
 if(libbacktrace_missing)
   list(JOIN libbacktrace_missing ", " libbacktrace_missing)
   if(LIBBACKTRACE_REQUIRE_ALL_TESTS)
@@ -101,6 +143,12 @@ libbacktrace_add_unit_test(libbacktrace/dwarf_forms.test.c VARIANT alloc
   LIBRARY libbacktrace_instrumented_alloc
   DEFINITIONS LIBBACKTRACE_TEST_FAILING_ALLOC
   SOURCES ${libbacktrace_object_file_sources})
+
+if(CMAKE_USE_PTHREADS_INIT)
+  libbacktrace_add_unit_test(libbacktrace/dwarf_nesting.test.c
+    SOURCES ${libbacktrace_object_file_sources}
+    LIBRARIES Threads::Threads)
+endif()
 
 # The reader of each object file format, on every platform: the test program,
 # which most of them cannot read, and the files that the test of the reader
@@ -170,12 +218,10 @@ endforeach()
 # The files of https://github.com/gimli-rs/object-testfiles are not copied
 # here, because that repository has no license; what the library has to report for them is
 # in tests/data/object-testfiles/. The readers use the byte order and the pointers of the host:
-# little-endian and 64 bits fit all of these files. On Windows and macOS the
-# readers take the loaded modules, not the given file.
+# little-endian and 64 bits fit all of these files.
 if(LIBBACKTRACE_OBJECT_TESTFILES_DIR)
-  if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_C_BYTE_ORDER STREQUAL "LITTLE_ENDIAN" OR APPLE OR WIN32 OR CYGWIN)
-    message(FATAL_ERROR "LIBBACKTRACE_OBJECT_TESTFILES_DIR needs a 64-bit little-endian target "
-                        "other than macOS and Windows.")
+  if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_C_BYTE_ORDER STREQUAL "LITTLE_ENDIAN")
+    message(FATAL_ERROR "LIBBACKTRACE_OBJECT_TESTFILES_DIR needs a 64-bit little-endian target.")
   endif()
   if(NOT EXISTS "${LIBBACKTRACE_OBJECT_TESTFILES_DIR}/elf/base")
     message(FATAL_ERROR "LIBBACKTRACE_OBJECT_TESTFILES_DIR: no object-testfiles in "
@@ -259,6 +305,13 @@ if(LIBBACKTRACE_OBJECT_TESTFILES_DIR)
   set(libbacktrace_testfiles_xcoff_64
     xcoff/base.xcoff
   )
+  if(WIN32 OR CYGWIN)
+    # The results differ there: C:\ is the start of an absolute path, and an
+    # offset behind the end of all files is another error.
+    list(REMOVE_ITEM libbacktrace_testfiles_pecoff pe/base-gnu.exe)
+    list(REMOVE_ITEM libbacktrace_testfiles_elf_32
+      elf/yara-fuzzing/crash-f1fd008da535b110853885221ebfaac3f262a1c1e280f10929f7b353c44996c8)
+  endif()
   foreach(format IN ITEMS elf_32 elf_64 macho pecoff xcoff_32 xcoff_64)
     libbacktrace_add_unit_test(libbacktrace/object_testfiles.test.c VARIANT ${format} NO_TEST
       LIBRARY libbacktrace_crafted_${format})
@@ -267,7 +320,7 @@ if(LIBBACKTRACE_OBJECT_TESTFILES_DIR)
     add_test(NAME ${name} COMMAND ${name}
       ${LIBBACKTRACE_OBJECT_TESTFILES_DIR} ${PROJECT_SOURCE_DIR}/tests/data/object-testfiles
       ${libbacktrace_testfiles_${format}})
-    set_tests_properties(${name} PROPERTIES ${libbacktrace_test_environment})
+    set_tests_properties(${name} PROPERTIES ${libbacktrace_test_properties})
   endforeach()
 endif()
 
@@ -283,8 +336,11 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_NAME STREQUAL "Linux
   function(libbacktrace_add_foreign_program_test name format target)
     set(tools CLANG=${LIBBACKTRACE_CLANG} LLD=${libbacktrace_lld_directory} NM=${LIBBACKTRACE_LLVM_NM}
       STRIP=${LIBBACKTRACE_LLVM_STRIP} DSYMUTIL=${LIBBACKTRACE_LLVM_DSYMUTIL})
+    set(tool_files ${LIBBACKTRACE_CLANG} ${LIBBACKTRACE_LD64_LLD} ${LIBBACKTRACE_LLVM_NM}
+      ${LIBBACKTRACE_LLVM_STRIP} ${LIBBACKTRACE_LLVM_DSYMUTIL})
     if(ARGC GREATER 3)
       set(tools GCC=${ARGV3} NM=${ARGV4} STRIP=${ARGV5})
+      set(tool_files ${ARGV3} ${ARGV4} ${ARGV5})
     endif()
     set(source ${PROJECT_SOURCE_DIR}/libbacktrace/testing/foreign_program)
     set(output ${PROJECT_BINARY_DIR}/foreign-programs/${name})
@@ -302,6 +358,8 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_NAME STREQUAL "Linux
         ${target} ${source} ${output}
       DEPENDS ${PROJECT_SOURCE_DIR}/tools/build_foreign_program.sh
         ${source}/main.c ${source}/second.c ${source}/inlined.h
+        # An update of a tool keeps its path, but changes the programs.
+        ${tool_files}
       COMMENT "Building the program for ${target}"
       VERBATIM)
     set(test libbacktrace.foreign_program.test.${format}.${name})
@@ -309,7 +367,7 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_NAME STREQUAL "Linux
     # Rationale: in the source of libbacktrace.foreign_program.test.${format}
     add_test(NAME ${test} COMMAND libbacktrace.foreign_program.test.${format} ${source} ${output}/programs
       ${PROJECT_SOURCE_DIR}/tests/data/foreign-program/${name}.txt)
-    set_tests_properties(${test} PROPERTIES ${libbacktrace_test_environment})
+    set_tests_properties(${test} PROPERTIES ${libbacktrace_test_properties})
   endfunction()
 
   if(LIBBACKTRACE_CLANG AND LIBBACKTRACE_LD64_LLD AND LIBBACKTRACE_LLVM_NM AND LIBBACKTRACE_LLVM_STRIP
@@ -396,6 +454,10 @@ add_test(NAME libbacktrace.private.platform_config.unsupported-compiler
     "-DEXPECTED=unsupported compiler"
     ${libbacktrace_compile_check_script})
 
+set_tests_properties(libbacktrace.private.platform_config.unknown-flag
+  libbacktrace.private.platform_config.not-included libbacktrace.private.platform_config.unsupported-compiler
+  PROPERTIES ${libbacktrace_test_properties})
+
 # --- The program's own debug information ------------------------------------------------
 # Only where the platform directory reads the format of the target: with
 # another one, the library cannot read the test program.
@@ -424,6 +486,11 @@ foreach(variant IN ITEMS "" alloc)
 endforeach()
 libbacktrace_add_unit_test(libbacktrace/moredata.test.c OPTIONS -O)
 libbacktrace_add_unit_test(libbacktrace/print.test.c SOURCES ${libbacktrace_object_file_sources})
+libbacktrace_add_unit_test(libbacktrace/publish.test.c SOURCES ${libbacktrace_object_file_sources})
+if(HAVE_GETIPINFO AND NOT WIN32 AND NOT CYGWIN)
+  # Signals of POSIX, and an unwinder that knows an interrupted frame.
+  libbacktrace_add_unit_test(libbacktrace/signal.test.c)
+endif()
 libbacktrace_add_unit_test(libbacktrace/skip.test.c SOURCES ${libbacktrace_object_file_sources})
 libbacktrace_add_unit_test(libbacktrace/skip.test.c VARIANT alloc
   LIBRARY libbacktrace_instrumented_alloc
@@ -441,10 +508,9 @@ if(LIBBACKTRACE_SH)
   #   of memory must not turn into a crash or an endless loop.
   add_test(NAME libbacktrace.alloc.test COMMAND ${LIBBACKTRACE_SH}
     ${PROJECT_SOURCE_DIR}/tools/run_alloc_test.sh $<TARGET_FILE:libbacktrace.alloc.test>)
-  set_tests_properties(libbacktrace.alloc.test PROPERTIES ${libbacktrace_test_environment})
+  set_tests_properties(libbacktrace.alloc.test PROPERTIES ${libbacktrace_test_properties})
 endif()
 
-check_c_compiler_flag(-gdwarf-5 LIBBACKTRACE_HAVE_DWARF5)
 if(LIBBACKTRACE_HAVE_DWARF5)
   libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT dwarf5 OPTIONS -gdwarf-5)
   libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT dwarf5-alloc
@@ -475,6 +541,46 @@ if(WIN32 AND libbacktrace_platform STREQUAL "pecoff")
     DEFINITIONS LIBBACKTRACE_TEST_DLL="$<TARGET_FILE:libbacktrace_loaded_module>"
     LINK_OPTIONS LINKER:--strip-debug)
   add_dependencies(libbacktrace.pecoff.pecoff_dll.test libbacktrace_loaded_module)
+
+  foreach(source IN ITEMS pecoff_follow pecoff_loader_lock)
+    # The first test counts the allocations.
+    if(source STREQUAL "pecoff_follow")
+      set(library libbacktrace_instrumented_alloc)
+    else()
+      set(library libbacktrace)
+    endif()
+    libbacktrace_add_unit_test(libbacktrace/pecoff/${source}.test.c LIBRARY ${library}
+      SOURCES ${libbacktrace_object_file_sources}
+      DEFINITIONS LIBBACKTRACE_TEST_DLL="$<TARGET_FILE:libbacktrace_loaded_module>")
+    add_dependencies(libbacktrace.pecoff.${source}.test libbacktrace_loaded_module)
+  endforeach()
+
+  # A plugin with its own copy of the library.
+  add_library(libbacktrace_plugin MODULE libbacktrace/testing/plugin.c)
+  target_link_libraries(libbacktrace_plugin PRIVATE libbacktrace)
+  libbacktrace_add_unit_test(libbacktrace/pecoff/pecoff_unload.test.c
+    SOURCES ${libbacktrace_object_file_sources}
+    DEFINITIONS LIBBACKTRACE_TEST_DLL="$<TARGET_FILE:libbacktrace_loaded_module>"
+      LIBBACKTRACE_TEST_PLUGIN="$<TARGET_FILE:libbacktrace_plugin>")
+  add_dependencies(libbacktrace.pecoff.pecoff_unload.test libbacktrace_loaded_module libbacktrace_plugin)
+endif()
+
+# --- Loaded modules of macOS ----------------------------------------------------------------
+if(APPLE AND libbacktrace_platform STREQUAL "macho" AND CMAKE_C_COMPILER_ID STREQUAL "AppleClang"
+    AND NOT CMAKE_OSX_ARCHITECTURES)
+  # The variants of a processor that one file can have.
+  if(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")
+    set(libbacktrace_architectures arm64 arm64e)
+  else()
+    set(libbacktrace_architectures x86_64 x86_64h)
+  endif()
+  add_library(libbacktrace_universal_module SHARED libbacktrace/testing/universal_module.c)
+  set_target_properties(libbacktrace_universal_module PROPERTIES
+    OSX_ARCHITECTURES "${libbacktrace_architectures}")
+  libbacktrace_add_unit_test(libbacktrace/macho/macho_universal.test.c
+    SOURCES ${libbacktrace_object_file_sources}
+    DEFINITIONS LIBBACKTRACE_TEST_MODULE="$<TARGET_FILE:libbacktrace_universal_module>")
+  add_dependencies(libbacktrace.macho.macho_universal.test libbacktrace_universal_module)
 endif()
 
 if(NOT libbacktrace_platform STREQUAL "elf")
@@ -482,23 +588,20 @@ if(NOT libbacktrace_platform STREQUAL "elf")
 endif()
 
 # --- ELF only -------------------------------------------------------------------------------
-check_c_compiler_flag(-flto LIBBACKTRACE_HAVE_LTO)
 if(LIBBACKTRACE_HAVE_LTO)
   libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT lto OPTIONS -O -flto LINK_OPTIONS -flto)
 endif()
 
 # 64-bit DWARF: with GCC, the line tables come from the assembler, which writes
 # them in the 32-bit format.
-check_c_compiler_flag(-gdwarf64 LIBBACKTRACE_HAVE_DWARF64)
 if(LIBBACKTRACE_HAVE_DWARF5 AND LIBBACKTRACE_HAVE_DWARF64)
   libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT dwarf64
     OPTIONS -gdwarf-5 -gdwarf64)
 endif()
 
 # Compressed debug sections.
-foreach(format IN ITEMS zlib-gnu zlib-gabi zstd)
+foreach(format IN LISTS libbacktrace_compressions)
   string(MAKE_C_IDENTIFIER LIBBACKTRACE_LINKER_COMPRESSES_${format} supported)
-  check_linker_flag(C LINKER:--compress-debug-sections=${format} ${supported})
   if(${supported})
     libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT ${format}
       LINK_OPTIONS LINKER:--compress-debug-sections=${format})
@@ -530,7 +633,6 @@ if(LIBBACKTRACE_XZ AND LIBBACKTRACE_NM)
 endif()
 
 # Debug files found by build ID, in a directory of the build tree.
-check_linker_flag(C LINKER:--build-id LIBBACKTRACE_HAVE_BUILD_ID)
 if(LIBBACKTRACE_HAVE_BUILD_ID AND LIBBACKTRACE_READELF)
   libbacktrace_add_variant(elf_for_test ${libbacktrace_unwind_sources} libbacktrace/elf/elf.c
     ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})

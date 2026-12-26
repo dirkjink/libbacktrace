@@ -101,7 +101,9 @@ contain it.
   build the ones with DWARF 5 for Windows.
 
 The test also checks what these files do not show: every address of every function,
-not only the first one of a chain.
+not only the first one of a chain. Nothing may be known only for up to 15 addresses
+between two functions, which are padding, and behind the last function. Compilers give
+some instructions the line 0; these may be less than half of a function.
 
 ## Update
 

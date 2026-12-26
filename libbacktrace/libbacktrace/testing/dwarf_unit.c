@@ -31,6 +31,9 @@ enum {
   AT_USER = 0x2100,  // For the vendor; the reader does not know it.
 };
 
+// Of the line table; its line_base is -5.
+enum { LINE_RANGE = 14 };
+
 struct builder {
   struct dwarf_unit_sections *out;
   const struct unit_options *options;
@@ -431,12 +434,59 @@ static void put_unused_opcodes(struct object_file *line) {
   object_file_put_bytes(line, opcodes, sizeof opcodes);
 }
 
-static void put_row(struct object_file *line, unsigned file, unsigned advance,
+static unsigned instruction_length(const struct unit_options *options) {
+  return options->instruction_length == 0 ? 1 : options->instruction_length;
+}
+
+static unsigned operations(const struct unit_options *options) {
+  return options->operations == 0 ? 1 : options->operations;
+}
+
+static unsigned opcode_base(const struct unit_options *options) {
+  return options->with_unused ? 14 : 13;
+}
+
+// Advance the address by SIZE bytes with the opcode of the options.
+static void put_advance(struct builder *b, unsigned size) {
+  const struct unit_options *options = b->options;
+  struct object_file *line = section(b, DEBUG_LINE);
+  unsigned left = size / instruction_length(options) * operations(options);
+
+  if (options->advance == ADVANCE_FIXED_PC) {
+    object_file_put(line, 9, 1);
+    object_file_put(line, size, 2);
+    return;
+  }
+  if (options->advance == ADVANCE_SPECIAL) {
+    // A row without a change of the line, LINE_BASE.
+    const unsigned most = (255 - opcode_base(options) - 5) / LINE_RANGE;
+
+    while (left > 0) {
+      const unsigned part = left < most ? left : most;
+
+      object_file_put(line, opcode_base(options) + 5 + (part * LINE_RANGE), 1);
+      left -= part;
+    }
+    return;
+  }
+  if (options->advance == ADVANCE_CONST_ADD_PC) {
+    const unsigned part = (255 - opcode_base(options)) / LINE_RANGE;
+
+    for (; left >= part; left -= part) {
+      object_file_put(line, 8, 1);
+    }
+  }
+  object_file_put(line, 2, 1);
+  put_uleb(line, left);
+}
+
+static void put_row(struct builder *b, unsigned file, unsigned advance,
                     int line_advance) {
+  struct object_file *line = section(b, DEBUG_LINE);
+
   object_file_put(line, 4, 1);  // DW_LNS_set_file
   put_uleb(line, file);
-  object_file_put(line, 2, 1);  // DW_LNS_advance_pc
-  put_uleb(line, advance);
+  put_advance(b, advance);
   object_file_put(line, 3, 1);  // DW_LNS_advance_line
   object_file_put(line, (unsigned)line_advance & 0x7fU, 1);
   object_file_put(line, 1, 1);  // DW_LNS_copy
@@ -471,14 +521,14 @@ static void put_line_table(struct builder *b) {
   }
   object_file_put(line, 0, b->offset_size);
   header = line->size;
-  object_file_put(line, 1, 1);  // minimum_instruction_length
+  object_file_put(line, instruction_length(options), 1);
   if (options->version >= 4) {
-    object_file_put(line, 1, 1);  // maximum_operations_per_instruction
+    object_file_put(line, operations(options), 1);
   }
-  object_file_put(line, 1, 1);                               // default_is_stmt
-  object_file_put(line, 0xfb, 1);                            // line_base: -5
-  object_file_put(line, 14, 1);                              // line_range
-  object_file_put(line, options->with_unused ? 14 : 13, 1);  // opcode_base
+  object_file_put(line, 1, 1);     // default_is_stmt
+  object_file_put(line, 0xfb, 1);  // line_base: -5
+  object_file_put(line, LINE_RANGE, 1);
+  object_file_put(line, opcode_base(options), 1);
   object_file_put_bytes(line, lengths, sizeof lengths);
   if (options->with_unused) {
     object_file_put(line, 1, 1);
@@ -488,19 +538,23 @@ static void put_line_table(struct builder *b) {
 
   if (options->discarded_size != 0) {
     put_set_address(b, 0);
-    put_row(line, 2, 0, 1);
-    put_row(line, 2, options->discarded_size, 1);
+    put_row(b, 2, 0, 1);
+    put_row(b, 2, options->discarded_size, 1);
     put_end_sequence(line);
   }
   put_set_address(b, options->start + options->first_line);
   if (options->with_unused) {
     put_unused_opcodes(line);
   }
-  put_row(line, 1, 0, 9);  // line 10
-  for (int i = 1; i < options->first_rows; ++i) {
-    put_row(line, 1, 0, i == 1 ? 2 - options->first_rows : 1);
+  if (operations(options) > 1) {
+    object_file_put(line, 2, 1);
+    put_uleb(line, 1);
   }
-  put_row(line, 2, 0x20, -5);  // line 5
+  put_row(b, 1, 0, 9);  // line 10
+  for (int i = 1; i < options->first_rows; ++i) {
+    put_row(b, 1, 0, i == 1 ? 2 - options->first_rows : 1);
+  }
+  put_row(b, 2, 0x20, -5);  // line 5
   if (options->with_defined_file) {
     static const char define[] =
         "\x03"
@@ -511,9 +565,8 @@ static void put_line_table(struct builder *b) {
     put_uleb(line, sizeof define);
     object_file_put_bytes(line, define, sizeof define);
   }
-  put_row(line, options->with_defined_file ? 3 : 1, 0x10, 8);  // line 13
-  object_file_put(line, 2, 1);
-  put_uleb(line, options->size - 0x30 - options->first_line);
+  put_row(b, options->with_defined_file ? 3 : 1, 0x10, 8);  // line 13
+  put_advance(b, (unsigned)options->size - 0x30 - options->first_line);
   put_end_sequence(line);
   end_length(b, line, start);
 }

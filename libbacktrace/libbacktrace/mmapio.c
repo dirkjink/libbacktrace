@@ -38,7 +38,11 @@ int backtrace_get_view(struct backtrace_state *state ATTRIBUTE_UNUSED,
   off_t pageoff;
   void *map;
 
-  if ((uint64_t)(size_t)size != size) {
+  pagesize = (size_t)getpagesize();
+  inpage = (unsigned int)((size_t)offset % pagesize);
+
+  // The size must also fit when it is rounded to whole pages below.
+  if (size > SIZE_MAX - inpage - (pagesize - 1)) {
     error_callback(data, "file size too large", 0);
     return 0;
   }
@@ -59,8 +63,14 @@ int backtrace_get_view(struct backtrace_state *state ATTRIBUTE_UNUSED,
     return 0;
   }
 
-  pagesize = (size_t)getpagesize();
-  inpage = (unsigned int)((size_t)offset % pagesize);
+  // mmap refuses the length 0, but a file may have an empty table.
+  if (size == 0) {
+    view->data = "";
+    view->base = NULL;
+    view->len = 0;
+    return 1;
+  }
+
   pageoff = offset - inpage;
 
   size += inpage;
@@ -89,6 +99,10 @@ void backtrace_release_view(struct backtrace_state *state ATTRIBUTE_UNUSED,
     const void *cv;
     void *v;
   } const_cast;
+
+  if (view->len == 0) {
+    return;
+  }
 
   const_cast.cv = view->base;
   if (munmap(const_cast.v, view->len) < 0) {

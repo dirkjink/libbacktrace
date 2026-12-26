@@ -136,7 +136,7 @@ static void print_difference(const char *name) {
 
 static void check_file(const char *input_directory,
                        const char *expected_directory, const char *name,
-                       int threaded) {
+                       int flags) {
   char input[LINE_SIZE];
   char path[LINE_SIZE];
   char line[LINE_SIZE];
@@ -153,7 +153,9 @@ static void check_file(const char *input_directory,
   }
   memset(&expected, 0, sizeof expected);
   memset(&actual, 0, sizeof actual);
-  state = backtrace_create_state(input, threaded, on_error, &actual);
+  // Never the program of this test, also if INPUT does not exist.
+  state = backtrace_create_state(input, flags | BACKTRACE_FLAG_FILE_ONLY,
+                                 on_error, &actual);
   while (fgets(line, sizeof line, stream) != NULL) {
     if (line[0] != '#' && line[0] != '\n') {
       append(&expected, "%s", line);
@@ -169,7 +171,7 @@ static void check_file(const char *input_directory,
     print_difference(name);
     ++failures;
   } else {
-    printf("PASS: %s%s\n", name, threaded ? " (threaded)" : "");
+    printf("PASS: %s%s\n", name, flags != 0 ? " (threaded)" : "");
   }
 }
 

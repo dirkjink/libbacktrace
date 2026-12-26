@@ -78,6 +78,30 @@ static int no_line(struct backtrace_state *test_state, uintptr_t pc,
   return callback(test_state->moredata ? &more : data, pc, NULL, 0, NULL);
 }
 
+// The highest addresses, which need all digits: one with a line.
+enum { BELOW_END = 0xf };
+static const uintptr_t high_address = UINTPTR_MAX - BELOW_END;
+
+static int high_line(struct backtrace_state *test_state,
+                     uintptr_t pc ATTRIBUTE_UNUSED,
+                     backtrace_full_callback callback,
+                     backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
+                     void *data) {
+  struct backtrace_moredata more = more_for(data);
+  return callback(test_state->moredata ? &more : data, high_address, "high.c",
+                  7, "high");
+}
+
+// The same address with a symbol, which starts at 0x10.
+static void high_symbol(
+    struct backtrace_state *test_state, uintptr_t address ATTRIBUTE_UNUSED,
+    backtrace_syminfo_callback callback,
+    backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
+  struct backtrace_moredata more = more_for(data);
+  callback(test_state->moredata ? &more : data, high_address, "low", 0x10,
+           high_address);
+}
+
 static void one_symbol(struct backtrace_state *test_state, uintptr_t address,
                        backtrace_syminfo_callback callback,
                        backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
@@ -105,6 +129,8 @@ static void symbol_error(struct backtrace_state *test_state ATTRIBUTE_UNUSED,
 // Print with a state that has FLAGS.
 static void test_flags(const char *program, int flags) {
   static char text[65536];
+  char high[(2 * sizeof high_address) + 1];
+  char expected[128];
   struct backtrace_state *test_state =
       backtrace_create_state(program, flags, error_callback_create, NULL);
 
@@ -130,6 +156,22 @@ static void test_flags(const char *program, int flags) {
   (void)print_to_text(test_state, 0, text, sizeof text);
   check_that("an address with a symbol",
              strstr(text, " ???\n\ta_symbol+0x12:0\n") != NULL);
+  memset(high, 'f', sizeof high - 1);
+  high[sizeof high - 1] = '\0';
+  high[sizeof high - 2] = '0';
+  test_state->syminfo_fn = high_symbol;
+  (void)print_to_text(test_state, 0, text, sizeof text);
+  // The offset is 0x10 less.
+  (void)snprintf(expected, sizeof expected, "0x%s ???\n\tlow+0x%.*se0:0\n",
+                 high, (int)sizeof high - 3, high);
+  check_that("all digits of an address and an offset",
+             strncmp(text, expected, strlen(expected)) == 0);
+  test_state->fileline_fn = high_line;
+  (void)print_to_text(test_state, 0, text, sizeof text);
+  (void)snprintf(expected, sizeof expected, "0x%s high\n\thigh.c:7\n", high);
+  check_that("all digits of an address with a line",
+             strncmp(text, expected, strlen(expected)) == 0);
+  test_state->fileline_fn = no_line;
   test_state->syminfo_fn = no_symbol;
   (void)print_to_text(test_state, 0, text, sizeof text);
   check_that("an unknown address", strstr(text, " ???\n\t???:0\n") != NULL);
@@ -148,8 +190,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   known, for each combination of the flags of the state.
   // Success criteria: the innermost frame has the name of its function and
   //   this file, and is missing if it is skipped; a symbol is printed with
-  //   the offset of the address; an unknown address with question marks;
-  //   an error goes to the standard error output and not into the file.
+  //   the offset of the address, both in full; an unknown address with question
+  //   marks; an error goes to the standard error output and not into the file.
   // Why it matters: backtrace_print() is the shortest way to a backtrace,
   //   and what a user sends with an error report.
   for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {

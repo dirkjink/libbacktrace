@@ -95,6 +95,12 @@ extern struct lookup object_file_pcinfo(const struct object_file *file,
 // wrong; the lookup must end, and what it reports must be readable.
 extern void object_file_damage(const struct object_file *file, const char *path,
                                uintptr_t address);
+// The same with damage in the file OTHER in OTHER_PATH, to which PROGRAM leads.
+// OTHER is in OTHER_PATH without damage afterwards.
+extern void object_file_damage_other(const struct object_file *other,
+                                     const char *other_path,
+                                     const struct object_file *program,
+                                     const char *path, uintptr_t address);
 // Whether RESULT, the lookup with allocation NUMBER failing, has an error and
 // nothing that the undisturbed lookup FULL has not: names, lines and frames may
 // be missing, but not wrong. Prints what is not so.
@@ -102,9 +108,18 @@ extern int fails_well(const struct lookup *result, const struct lookup *full,
                       uint64_t number);
 // Make each allocation of the lookups fail in turn, alone and with all behind
 // it, in a library with testing/instrumented_alloc.c. Every failure must be
-// reported and give no wrong result.
+// reported and give no wrong result. Without a failure, there must be no error:
+// one that is always there would hide that a failure is not reported. So a file
+// with debug information only, for which HAS_SYMBOLS is 0, is not searched for
+// a symbol.
 extern void object_file_fail_allocations(const struct object_file *file,
-                                         const char *path, uintptr_t address);
+                                         const char *path, uintptr_t address,
+                                         int has_symbols);
+
+// How many blocks of memory the lookup of a line of ADDRESS in FILE leaves, in
+// such a library: views of the file count, and the state is always one.
+extern uint64_t object_file_kept_blocks(const struct object_file *file,
+                                        const char *path, uintptr_t address);
 
 // Count a failure and print TEST, unless RESULT is the symbol NAME (or no
 // symbol, if NAME is NULL) with VALUE and without an error.

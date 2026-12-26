@@ -124,7 +124,8 @@ The same goes for a function that incomplete debug information leaves out.
 ## Format the frames yourself
 
 `backtrace_full()` calls your function for each frame. The `data` pointer
-carries your own state:
+carries your own state. `PRIxPTR` from `<inttypes.h>` prints an address in full;
+`%lx` would cut it off on 64-bit Windows:
 
 ```c
 struct trace {
@@ -137,8 +138,8 @@ static int on_frame(void *data, uintptr_t pc, const char *filename, int lineno,
                     const char *function) {
   struct trace *trace = data;
 
-  fprintf(trace->out, "#%d 0x%lx %s at %s:%d\n", trace->depth,
-          (unsigned long)pc, function != NULL ? function : "???",
+  fprintf(trace->out, "#%d 0x%" PRIxPTR " %s at %s:%d\n",
+          trace->depth, pc, function != NULL ? function : "???",
           filename != NULL ? filename : "???", lineno);
   ++trace->depth;
   return trace->depth >= trace->max_depth;  // non-zero stops the trace
@@ -213,10 +214,10 @@ static void on_symbol(void *data, uintptr_t pc, const char *symname,
   (void)data;
   (void)symsize;
   if (symname == NULL) {
-    printf("0x%lx: no symbol\n", (unsigned long)pc);
+    printf("0x%" PRIxPTR ": no symbol\n", pc);
   } else {
-    printf("0x%lx: %s+0x%lx\n", (unsigned long)pc, symname,
-           (unsigned long)(pc - symval));
+    printf("0x%" PRIxPTR ": %s+0x%" PRIxPTR "\n", pc, symname,
+           pc - symval);
   }
 }
 
@@ -424,7 +425,8 @@ void print_line(const char *path, uintptr_t address) {
 ```
 
 - **The addresses are those in the file**, as `nm` and `addr2line` show them. For
-  Windows programs they include the preferred image base.
+  Windows programs they include the preferred image base. Programs and shared
+  objects can be read alike, but no members of an archive (`.a`), as AIX has them.
 - **Only this file is read**, together with its separate debug information. The
   modules of the running program do not count, and a missing file is an error.
 - **The path is required.** With `NULL`, `backtrace_create_state()` fails.
@@ -433,7 +435,8 @@ void print_line(const char *path, uintptr_t address) {
 - **The file must fit the library:** the object file format it was built for
   (see `LIBBACKTRACE_PLATFORM` in the README), the byte order of the host and,
   with ELF and XCOFF, the size of its addresses. Of a universal Mach-O file, the
-  library reads the part for its own processor.
+  library reads the first part for its own processor. For a running program it
+  reads the part that is loaded, for example arm64e rather than arm64.
 
 A state cannot be freed. A tool that opens very many files needs more memory
 with each one.
@@ -505,9 +508,15 @@ the program has unloaded it. Two limits follow:
 
 - **A module at the address of an unloaded one** can get the names of the old
   one.
-- **On Windows, a state with the flag THREADED** reads every DLL that is
-  loaded. Loading and unloading DLLs again and again therefore takes more
-  memory each time.
+- **On Windows, a state with the flag THREADED** also knows DLLs that are loaded
+  after its first lookup. It reads them at the next one, which takes longer
+  then. A DLL that is unloaded before that is not read, so its addresses have no
+  names. Loading and unloading ever new DLLs, or the same one at ever new
+  addresses, takes more memory each time.
+
+A Windows plugin with its own copy of the library can be unloaded: the copy
+then no longer follows what is loaded. Its states end with it. Let no thread use one
+while the plugin is unloaded, as with any other code of the plugin.
 
 On macOS, let no other thread unload a module during the first call that needs
 symbols or line numbers. The system gives the name and the address of a module

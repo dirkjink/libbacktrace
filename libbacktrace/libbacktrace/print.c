@@ -9,6 +9,7 @@
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
 
+#include <inttypes.h>
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
@@ -42,10 +43,10 @@ static void error_callback(void *data, const char *msg, int errnum) {
 static void print_symbol(const struct print_data *pdata, uintptr_t pc,
                          const char *symname, uintptr_t symval) {
   if (symname == NULL) {
-    fprintf(pdata->f, "0x%lx ???\n\t???:0\n", (unsigned long)pc);
+    fprintf(pdata->f, "0x%" PRIxPTR " ???\n\t???:0\n", pc);
   } else {
-    fprintf(pdata->f, "0x%lx ???\n\t%s+0x%lx:0\n", (unsigned long)pc, symname,
-            (unsigned long)(pc - symval));
+    fprintf(pdata->f, "0x%" PRIxPTR " ???\n\t%s+0x%" PRIxPTR ":0\n", pc,
+            symname, pc - symval);
   }
 }
 
@@ -81,7 +82,7 @@ static int print_frame(struct print_data *pdata, uintptr_t pc,
     return 0;
   }
 
-  fprintf(pdata->f, "0x%lx %s\n\t%s:%d\n", (unsigned long)pc,
+  fprintf(pdata->f, "0x%" PRIxPTR " %s\n\t%s:%d\n", pc,
           function == NULL ? "???" : function, filename, lineno);
   return 0;
 }

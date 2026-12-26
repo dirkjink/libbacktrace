@@ -381,6 +381,8 @@ static void test_large(struct stacktrail_state *state ATTRIBUTE_UNUSED) {
     compressed_size += r;
   }
 
+  // The sample is never empty.
+  // NOLINTNEXTLINE(clang-analyzer-optin.portability.UnixAPI)
   uncompressed_buf = malloc(orig_bufsize);
   if (uncompressed_buf == NULL) {
     perror("malloc");

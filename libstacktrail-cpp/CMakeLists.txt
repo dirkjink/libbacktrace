@@ -22,8 +22,24 @@ if(PROJECT_IS_TOP_LEVEL)
   include(CTest)
 endif()
 option(LIBSTACKTRAIL_CPP_BUILD_TESTS "Build libstacktrail-cpp unit and functional tests" ${PROJECT_IS_TOP_LEVEL})
+# In a workspace, LIBSTACKTRAIL_PLATFORM can select the reader for the object
+# files of another system. That one cannot read the test programs.
+set(libstacktrail_cpp_tests_supported ON)
+if(LIBSTACKTRAIL_PLATFORM MATCHES "^(elf|macho|pecoff|unknown)$")
+  if(APPLE)
+    set(libstacktrail_cpp_native_platform macho)
+  elseif(WIN32 OR CYGWIN OR MSYS)
+    set(libstacktrail_cpp_native_platform pecoff)
+  else()
+    set(libstacktrail_cpp_native_platform elf)
+  endif()
+  if(NOT LIBSTACKTRAIL_PLATFORM STREQUAL libstacktrail_cpp_native_platform)
+    set(libstacktrail_cpp_tests_supported OFF)
+  endif()
+endif()
 option(LIBSTACKTRAIL_CPP_TESTS_SUPPORTED
-  "The tests expect that libstacktrail has an unwinder and reads the programs of this system" ON)
+  "The tests expect that libstacktrail has an unwinder and reads the programs of this system"
+  ${libstacktrail_cpp_tests_supported})
 option(LIBSTACKTRAIL_CPP_BUILD_API_DOCS "Add the target libstacktrail-cpp_api_docs (requires Doxygen)" OFF)
 
 include(GenerateExportHeader)

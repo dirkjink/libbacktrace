@@ -3,10 +3,14 @@
 # SPDX-License-Identifier: BSD-3-Clause
 #
 # i386, without dyld.
-# The library does not report the last symbol, here main: nothing says where it
-# ends.
+# The library reports only the start of the last symbol, here main: nothing says
+# where it ends.
 
 syminfo 0x1ff0
-  symbol - 0x0 0x0
+  symbol main 0x1ff0 0x0
 pcinfo 0x1ff0
+  frame -:0 main
+syminfo 0x1ff4
+  symbol - 0x0 0x0
+pcinfo 0x1ff4
   frame -:0 -

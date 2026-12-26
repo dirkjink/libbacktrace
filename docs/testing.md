@@ -244,8 +244,9 @@ ctest --test-dir build/tests
 `stacktrace.hpp` and of the demangler, and functional tests in
 `libstacktrail-cpp/tests/`. The test `basics` is compiled as C++17, C++20 and C++23,
 because the header has more in newer standards. The tests do not ask the library whether
-it supports the system, they check it. For a build without an unwinder, or with the
-reader for another object file format, set `-DLIBSTACKTRAIL_CPP_TESTS_SUPPORTED=OFF`.
+it supports the system, they check it. For a build without an unwinder, set
+`-DLIBSTACKTRAIL_CPP_TESTS_SUPPORTED=OFF`. That is the default if `LIBSTACKTRAIL_PLATFORM`
+selects the reader for the object files of another system.
 They run with the whole workspace:
 
 ```sh

@@ -1335,6 +1335,7 @@ static void macho_add_images(struct stacktrail_state *state,
     }
 
     // The system libraries have no file, but they are modules, too.
+    memset(&base_address, 0, sizeof base_address);
     base_address.m = _dyld_get_image_vmaddr_slide(i);
     header = _dyld_get_image_header(i);
     if (header != NULL) {

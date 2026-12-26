@@ -21,6 +21,7 @@ specification, and why:
 │   │   └── testing/          # shared by the unit tests
 │   ├── cmake/  docs/  tools/
 │   └── tests/                # functional tests: a project of their own
+├── libstacktrail-cpp/             # the second package, in C++17; needs libstacktrail
 ├── workspaces/               # nested workspaces, one level deep
 └── build/                    # everything a build creates; ignored
 ```
@@ -88,6 +89,9 @@ specification, and why:
 
 ## Code
 
+- `libstacktrail-cpp` is C++17, with types named like those of the standard library
+  ([decision 0004](docs/decisions/0004-library-for-cpp.md)). The rest of this section is about
+  the C library.
 - C17 without compiler extensions; the code needs POSIX and GNU functions
   and asks for them with `_GNU_SOURCE` ([CODE-1](https://dirkjink.github.io/cmake-canonical/spec/code/#code-1), [CODE-2](https://dirkjink.github.io/cmake-canonical/spec/code/#code-2)).
 - Files: `.c`, `.h`, `.test.c`, named `lower_case`; headers use

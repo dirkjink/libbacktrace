@@ -31,7 +31,7 @@ WarningsAsErrors: '*'
 # P1204R0 layout: sources live in <pkg>/<pkg>/, generated headers in
 # <build>/<pkg>/<pkg>/. Headers in other layouts are not analyzed, nor are
 # third-party headers: they are included as SYSTEM (rule DEP-9).
-HeaderFilterRegex: '.*/([a-z0-9_]+)/\1/.*'
+HeaderFilterRegex: '.*/([a-z0-9_-]+)/\1/.*'
 CheckOptions:
   # GoogleTest's EXPECT_* and ASSERT_* expand to if and else: counted, they
   # make every longer test too complex (docs/guide/quality.md).

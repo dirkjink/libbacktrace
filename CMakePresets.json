@@ -16,7 +16,8 @@
         "docs-policy"
       ],
       "cacheVariables": {
-        "LIBSTACKTRAIL_BUILD_API_DOCS": "ON"
+        "LIBSTACKTRAIL_BUILD_API_DOCS": "ON",
+        "LIBSTACKTRAIL_CPP_BUILD_API_DOCS": "ON"
       }
     },
     {
@@ -36,7 +37,8 @@
       "configurePreset": "docs",
       "targets": [
         "all",
-        "libstacktrail_api_docs"
+        "libstacktrail_api_docs",
+        "libstacktrail-cpp_api_docs"
       ]
     },
     {

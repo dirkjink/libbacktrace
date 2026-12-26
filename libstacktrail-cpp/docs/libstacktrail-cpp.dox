@@ -1,0 +1,31 @@
+// SPDX-FileCopyrightText: 2026 dirkjink
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+/// \mainpage libstacktrail-cpp API reference
+///
+/// libstacktrail-cpp captures and prints stack traces in C++17 and newer, with
+/// the interface of `std::stacktrace` from C++23. The debug information is read by
+/// libstacktrail.
+///
+/// \code{.cpp}
+/// #include <libstacktrail-cpp/stacktrace.hpp>
+///
+/// std::cerr << stacktrail::stacktrace::current();
+/// \endcode
+///
+/// In CMake:
+///
+/// \code{.cmake}
+/// find_package(libstacktrail-cpp 0.1 CONFIG REQUIRED)
+/// target_link_libraries(app PRIVATE stacktrail::stacktrail-cpp)
+/// \endcode
+///
+/// Not for signal handlers: every function allocates memory. Use the C library
+/// there.
+///
+/// The usage guide and the test evidence are on the
+/// <a href="../../">documentation site</a>.
+
+/// \namespace stacktrail
+/// \brief The names of libstacktrail-cpp.

@@ -78,6 +78,7 @@ nav:
       - "0001: adopt cmake-canonical": decisions/0001-adopt-cmake-canonical.md
       - "0002: platforms and consumers": decisions/0002-platforms-and-consumers.md
       - "0003: rename to stacktrail": decisions/0003-rename-to-stacktrail.md
+      - "0004: a library for C++": decisions/0004-library-for-cpp.md
   # Copies of the documents that the branch upstream-fixes maintains.
   - Upstream:
       - Branch upstream-fixes: upstream/upstream-fixes.md
@@ -91,3 +92,4 @@ nav:
       # Doxygen's HTML output, one reference per library package.
       - Coverage report: https://dirkjink.github.io/stacktrail/coverage/
       - "API reference: libstacktrail": https://dirkjink.github.io/stacktrail/api/libstacktrail/
+      - "API reference: libstacktrail-cpp": https://dirkjink.github.io/stacktrail/api/libstacktrail-cpp/

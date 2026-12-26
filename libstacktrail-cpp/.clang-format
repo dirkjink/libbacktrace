@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# The package's own headers for the include order of rule CODE-10 (rule CODE-38): the list
+# of the workspace root's .clang-format, with <libstacktrail-cpp/...> as the group
+# after the file's own header.
+BasedOnStyle: InheritParentConfig
+IncludeCategories:
+  - Regex: '^<libstacktrail-cpp/'
+    Priority: 1
+  - Regex: '^<[a-z0-9_]+>$'
+    Priority: 3
+  - Regex: '^<[^/]+\.h>$|^<(sys|arpa|net|netinet|linux)/'
+    Priority: 4
+  - Regex: '.*'
+    Priority: 2

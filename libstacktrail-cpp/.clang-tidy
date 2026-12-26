@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# The types have the names of the C++ standard library, which this package
+# follows (decision 0004), so they are lower_case, unlike rule CODE-13.
+InheritParentConfig: true
+CheckOptions:
+  readability-identifier-naming.ClassCase: lower_case
+  readability-identifier-naming.StructCase: lower_case
+  readability-identifier-naming.TypeAliasCase: lower_case

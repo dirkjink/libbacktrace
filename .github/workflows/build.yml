@@ -190,18 +190,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: i386 gcc, runner: ubuntu-24.04, flags: -m32 -O2, architecture: i386, packages: gcc-multilib }
+          - { name: i386 gcc, runner: ubuntu-24.04, flags: -m32 -O2, architecture: i386, packages: g++-multilib }
           - { name: arm64 gcc, runner: ubuntu-24.04-arm, flags: -O2, packages: clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64 }
           - { name: x86-64 gcc -O0, runner: ubuntu-24.04, flags: -O0, packages: clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64 }
           - { name: x86-64 gcc LTO, runner: ubuntu-24.04, flags: -O3 -flto=auto, packages: clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64 }
-          # Only the test with threads: the others have nothing to race with.
+          # Only the tests with threads: the others have nothing to race with.
           # ThreadSanitizer fails to start with some randomized addresses.
           # If it finds a race while another thread lists the loaded modules,
           # it can hang instead of reporting it: a timeout is a finding too.
-          - { name: x86-64 gcc ThreadSanitizer, runner: ubuntu-24.04, flags: -O1 -g -fsanitize=thread, tests: '^libstacktrail\.threads\.test$', wrapper: setarch --addr-no-randomize, packages: clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64 }
+          - { name: x86-64 gcc ThreadSanitizer, runner: ubuntu-24.04, flags: -O1 -g -fsanitize=thread, tests: '\.threads(\.test)?$', wrapper: setarch --addr-no-randomize, packages: clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64 }
     env:
       CC: gcc
+      CXX: g++
       CFLAGS: ${{ matrix.flags }}
+      CXXFLAGS: ${{ matrix.flags }}
       ARCHITECTURE: ${{ matrix.architecture }}
       PACKAGES: ${{ matrix.packages }}
       TESTS: ${{ matrix.tests || '.' }}
@@ -224,9 +226,9 @@ jobs:
 
       - name: Configure, build and test
         run: |
-          cmake -S libstacktrail -B build/libstacktrail -G Ninja -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DLIBSTACKTRAIL_REQUIRE_ALL_TESTS=ON
-          cmake --build build/libstacktrail
-          $WRAPPER ctest --test-dir build/libstacktrail --output-on-failure --no-tests=error -j4 -R "$TESTS"
+          cmake -S . -B build/platform -G Ninja -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DLIBSTACKTRAIL_REQUIRE_ALL_TESTS=ON
+          cmake --build build/platform
+          $WRAPPER ctest --test-dir build/platform --output-on-failure --no-tests=error -j4 -R "$TESTS"
 
   # musl instead of glibc: it lists the program with a name, unlike glibc. In a
   # container that is started here, because the checkout and the other steps
@@ -257,7 +259,7 @@ jobs:
 
       - name: Configure, build and test
         run: |
-          docker run --rm --platform "$PLATFORM" --volume "$PWD/libstacktrail:/src:ro" "$IMAGE" sh -e -c '
+          docker run --rm --platform "$PLATFORM" --volume "$PWD:/src:ro" "$IMAGE" sh -e -c '
             apk add --no-cache build-base cmake samurai xz xz-dev zlib-dev zstd-dev
             cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
             cmake --build /build
@@ -285,9 +287,9 @@ jobs:
       - name: Configure, build and test
         run: |
           sw_vers && uname -m && cc --version && cmake --version
-          cmake -S libstacktrail -B build/libstacktrail -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-          cmake --build build/libstacktrail -j4
-          ctest --test-dir build/libstacktrail --output-on-failure --no-tests=error -j4
+          cmake -S . -B build/platform -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build/platform -j4
+          ctest --test-dir build/platform --output-on-failure --no-tests=error -j4
 
   # The two tests of external debug files are expected to fail on Windows
   # (libstacktrail/cmake/libstacktrail-unit-tests.cmake).
@@ -301,10 +303,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { msystem: UCRT64, runner: windows-2025, cc: gcc }
-          - { msystem: CLANGARM64, runner: windows-11-arm, cc: clang }
+          - { msystem: UCRT64, runner: windows-2025, cc: gcc, cxx: g++ }
+          - { msystem: CLANGARM64, runner: windows-11-arm, cc: clang, cxx: clang++ }
     env:
       CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
     defaults:
       run:
         shell: msys2 {0}
@@ -326,9 +329,9 @@ jobs:
 
       - name: Configure, build and test
         run: |
-          cmake -S libstacktrail -B build/libstacktrail -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-          cmake --build build/libstacktrail
-          ctest --test-dir build/libstacktrail --output-on-failure --no-tests=error -j4
+          cmake -S . -B build/platform -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build/platform
+          ctest --test-dir build/platform --output-on-failure --no-tests=error -j4
 
   # The other presets (docs/guide/quality.md, "Running the checks
   # locally"), with GCC 13, the compiler of the reference jobs. "multi",

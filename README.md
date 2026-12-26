@@ -79,6 +79,18 @@ cannot open missing.conf
 
 The last frame has no debug information, so it shows the symbol and the offset in it, and the file with the address there.
 
+**C++ programs** can use the second library, `libstacktrail-cpp`, instead. It has the interface of `std::stacktrace` from
+C++23, but needs only C++17, and it shows inlined functions too:
+
+```cpp
+#include <libstacktrail-cpp/stacktrace.hpp>
+
+std::cerr << stacktrail::stacktrace::current();
+```
+
+It is built and installed like the C library, after it, and linked as `stacktrail::stacktrail-cpp`.
+[Decision 0004](docs/decisions/0004-library-for-cpp.md) compares it with `std::stacktrace` of GCC.
+
 The [usage guide](docs/usage.md) shows how to print backtraces, handle crashes and ship without debug information.
 
 For work on the library itself, the presets add the compiler warnings, the sanitizers and clang-tidy. They need
@@ -149,6 +161,9 @@ it defines.
 
 stacktrail reads ELF, PE/COFF and Mach-O executables with DWARF
 debugging information, and supports GNU/Linux, macOS and Windows.
+Programs must be built with GCC or Clang, on Windows for example those of
+MSYS2. MSVC is not supported: it has another way to walk the stack, and writes
+its debugging information to PDB files.
 There is also code for the BSDs and for targets with the FDPIC ABI, but it is
 not tested. The [toolset](docs/TOOLSET.md#platforms) lists what was tested.
 The library is written to make it straightforward to add support for
@@ -163,13 +178,14 @@ This API is provided by GCC and clang.
 ```
 .
 ├── CMakeLists.txt            # composes the packages, nothing else
-├── CMakePresets.json         # includes the policy; the preset docs with the package's options
+├── CMakePresets.json         # includes the policy; the preset docs with the packages' options
 ├── CMakePresets.policy.json  # build policy: warnings, static/shared, tidy, asan
 ├── vcpkg.json                # vcpkg manifest (no dependencies)
 ├── CONVENTION.md             # the most important conventions on one page, with their rule IDs
 ├── CONTRIBUTING.md  SECURITY.md  LICENSE  LICENSES/  REUSE.toml
 ├── docs/                     # start page of the docs site, decision records, reports on upstream
-└── libstacktrail/             # the library package
+├── libstacktrail-cpp/         # the package for C++, built on libstacktrail
+└── libstacktrail/             # the package of the C library
     ├── libstacktrail/         # sources, headers and unit tests (*.test.c) side by side
     │   ├── elf/              # one directory per object file format, chosen by LIBSTACKTRAIL_PLATFORM:
     │   ├── macho/            #   ELF, Mach-O (macOS), PE/COFF (Windows), and "unknown"

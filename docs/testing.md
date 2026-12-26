@@ -238,6 +238,19 @@ cmake --build build/tests
 ctest --test-dir build/tests
 ```
 
+### The C++ library {#cpp}
+
+`libstacktrail-cpp` reads no files itself, so its tests are few: unit tests of
+`stacktrace.hpp` and of the demangler, and functional tests in
+`libstacktrail-cpp/tests/`. The test `basics` is compiled as C++17, C++20 and C++23,
+because the header has more in newer standards. They run with the whole workspace:
+
+```sh
+cmake -S . -B build/workspace -G Ninja
+cmake --build build/workspace
+ctest --test-dir build/workspace -R '^libstacktrail-cpp'
+```
+
 ## Test another platform {#platforms}
 
 Reading files of all formats is tested on Linux. What is left needs the real system:
@@ -412,7 +425,7 @@ unless it changes documentation only:
 | --- | --- |
 | Linux with GCC 13 and 14, Clang 18 and 20 | preset `ci`, with object-testfiles; with GCC 13, a missing tool is an error |
 | Linux i386, arm64, `-O0`, LTO | all but the files of other tools; a missing tool is an error. The programs for other systems only with 64 bits |
-| ThreadSanitizer | `libstacktrail.threads.test` |
+| ThreadSanitizer | the tests with threads: `libstacktrail.threads.test`, `libstacktrail-cpp-tests.threads` |
 | musl | in Alpine, for x86-64 and i386, without `dwz` and the programs for other systems of Clang and MinGW |
 | macOS, Windows (UCRT64, CLANGARM64) | on the real system |
 | presets | `asan` (a missing tool is an error), `shared`, `multi`, `tidy` |

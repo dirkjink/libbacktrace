@@ -36,25 +36,36 @@ target_link_libraries(app PRIVATE backtrace::backtrace)
 ```c
 #include <libbacktrace/backtrace.h>
 
-static void work(struct backtrace_state *state) {
-  backtrace_print(state, 0, stderr);
+static struct backtrace_state *state;
+
+static void load_config(const char *path) {
+  FILE *file = fopen(path, "r");
+  if (file == NULL) {
+    fprintf(stderr, "cannot open %s\n", path);
+    backtrace_print(state, 0, stderr);
+    return;
+  }
+  fclose(file);
 }
 
 int main(void) {
-  work(backtrace_create_state(NULL, BACKTRACE_FLAG_THREADED, NULL, NULL));
+  state = backtrace_create_state(NULL, BACKTRACE_FLAG_THREADED, NULL, NULL);
+  load_config("missing.conf");
   return 0;
 }
 ```
 
+Create the state once at the start and keep it; the function that detects an error then only prints the backtrace.
 `backtrace_print()` writes one line per frame, in the format of the sanitizers of GCC and Clang (such as
 AddressSanitizer). Compiled with `-g`, the program prints:
 
 ```text
-    #0 0x5e7b4f2134c0 in work /home/user/main.c:4
-    #1 0x5e7b4f2134ec in main /home/user/main.c:8
-    #2 0x7028c462a1c9 in __libc_start_call_main ../sysdeps/nptl/libc_start_call_main.h:58
-    #3 0x7028c462a28a in __libc_start_main_impl ../csu/libc-start.c:360
-    #4 0x5e7b4f2133d4 in _start+0x24
+cannot open missing.conf
+    #0 0x64653681c566 in load_config /home/user/main.c:9
+    #1 0x64653681c5ad in main /home/user/main.c:17
+    #2 0x753d4aa2a1c9 in __libc_start_call_main ../sysdeps/nptl/libc_start_call_main.h:58
+    #3 0x753d4aa2a28a in __libc_start_main_impl ../csu/libc-start.c:360
+    #4 0x64653681c434 in _start+0x24
 ```
 
 The last frame has no debug information, so it shows the symbol and the offset in it.

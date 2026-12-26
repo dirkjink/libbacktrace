@@ -419,12 +419,12 @@ struct abbrev {
   struct attr *attrs;
 };
 
-// The DWARF abbreviations for a compilation unit.  This structure
-// only exists while reading the compilation unit.  Most DWARF readers
-// seem to a hash table to map abbrev ID's to abbrev entries.
-// However, we primarily care about GCC, and GCC simply issues ID's in
-// numerical order starting at 1.  So we simply keep a sorted vector,
-// and try to just look up the code.
+// The DWARF abbreviations for a compilation unit.  They stay as long as the
+// unit, because lookups read its functions with them.  Units with the same
+// abbreviations share the vector.  Most DWARF readers seem to use a hash table
+// to map abbrev ID's to abbrev entries.  However, we primarily care about GCC,
+// and GCC simply issues ID's in numerical order starting at 1.  So we simply
+// keep a sorted vector, and try to just look up the code.
 
 struct abbrevs {
   // The number of abbrevs in the vector.
@@ -635,8 +635,6 @@ struct unit {
   const char *filename;
   // Compilation command working directory.
   const char *comp_dir;
-  // Absolute file name, only set if needed.
-  const char *abs_filename;
   // The abbreviations for this unit.
   struct abbrevs abbrevs;
 
@@ -645,8 +643,12 @@ struct unit {
   // as needed, and therefore require care, as different threads may
   // try to initialize them simultaneously.
 
+  // Absolute file name, only set if needed.
+  const char *abs_filename;
+
   // Lines and functions.  This is NULL if they have not been read, and
-  // &unusable_unit_code if there was an error or there are no lines.
+  // &unusable_unit_code if there are no lines or they could not be read.  If
+  // only the functions could not be read, it has the lines alone.
   const struct unit_code *code;
 };
 
@@ -1066,10 +1068,11 @@ static void free_abbrevs(struct backtrace_state *state, struct abbrevs *abbrevs,
   abbrevs->abbrevs = NULL;
 }
 
-// Read an attribute value.  Returns 1 on success, 0 on failure.  If
-// the value can be represented as a uint64_t, sets *VAL and sets
-// *IS_VALID to 1.  We don't try to store the value of other attribute
-// forms, because we don't care about them.
+// Read an attribute value.  Returns 1 on success, 0 on failure.  On success
+// VAL->encoding says what the value is and which member of VAL->u has it.
+// Blocks and expressions are skipped: they have their encoding, but no value,
+// because we don't care about them.  The encoding is ATTR_VAL_NONE if the
+// value is in the alternate file and ALTLINK is NULL.
 
 static int read_attribute(enum dwarf_form form, uint64_t implicit_val,
                           struct dwarf_buf *buf, int is_dwarf64, int version,
@@ -4462,8 +4465,10 @@ static const struct unit_code *load_unit_code(struct backtrace_state *state,
   return backtrace_atomic_load_pointer(&u->code);
 }
 
-// Read the lines and functions of U.  Returns &unusable_unit_code if that
-// fails, or if there are none.  Sets *IS_COMPLETE to whether nothing failed.
+// Read the lines and functions of U.  Returns &unusable_unit_code if there are
+// no lines or they cannot be read.  If only the functions cannot be read,
+// returns the lines alone.  Sets *IS_COMPLETE to whether both were read, so it
+// is 0 too for a unit without lines, which is no error.
 
 static const struct unit_code *read_unit_code(
     struct backtrace_state *state, struct dwarf_data *ddata, struct unit *u,

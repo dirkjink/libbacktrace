@@ -1104,8 +1104,10 @@ fail:
   return 0;
 }
 
-// Add the backtrace data for one XCOFF file.  Returns 1 on success,
-// 0 on failure (in both cases descriptor is closed).
+// Add the backtrace data for one XCOFF file, or for the member of an archive
+// that starts at OFFSET.  Returns 1 on success, 0 on failure.  The descriptor
+// is closed, except on failure with a member (OFFSET is not 0): the caller may
+// then try another member, and must close it.
 
 static int xcoff_add(struct backtrace_state *state, int descriptor,
                      off_t offset, struct backtrace_base_address base_address,

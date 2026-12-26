@@ -6004,11 +6004,31 @@ int backtrace_uncompress_lzma(struct backtrace_state *state,
                              data, uncompressed, uncompressed_size);
 }
 
-// Add the backtrace data for one ELF file.  Returns 1 on success,
-// 0 on failure (in both cases descriptor is closed) or -1 if exe
-// is non-zero and the ELF file is ET_DYN, which tells the caller that
-// elf_add will need to be called on the descriptor again after
-// base_address is determined.
+// Add the backtrace data for one ELF file.  Returns 1 on success, also if the
+// file has neither symbols nor debug info, and 0 on failure.  In both cases
+// the descriptor is closed.  Returns -1, and leaves the descriptor open, if EXE
+// is non-zero, the ELF file is ET_DYN and the state is not for a single file:
+// the caller must then call elf_add on the descriptor again after BASE_ADDRESS
+// is determined.
+//
+// FILENAME is where the search for separate debug files starts.  The file is
+// read from DESCRIPTOR, or, if that is -1, from the MEMORY_SIZE bytes at
+// MEMORY.  These must stay as long as STATE if *FOUND_SYM or *FOUND_DWARF is
+// set.
+//
+// CALLER_OPD is the .opd section of the file that this one belongs to, for a
+// file without its own, or NULL.
+//
+// *FOUND_SYM and *FOUND_DWARF are set to 1 if symbols and debug info were
+// added; for symbols this can be so on failure too.  They are set to 0 first,
+// unless DEBUGINFO is non-zero.  *FILELINE_FN is set only with *FOUND_DWARF.
+//
+// EXE is non-zero for the executable, at the first attempt.  DEBUGINFO is
+// non-zero for a separate debug file; no further debug file is searched for
+// then, except the common one that its .gnu_debugaltlink section names.
+// FILELINE_ENTRY is not NULL only for such a common file, and receives its
+// debug info.  If WITH_BUILDID_SIZE is not 0, the file must have the build ID
+// WITH_BUILDID_DATA, or elf_add fails.
 
 static int elf_add(struct backtrace_state *state, const char *filename,
                    int descriptor, const unsigned char *memory,

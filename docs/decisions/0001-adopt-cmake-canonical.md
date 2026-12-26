@@ -29,8 +29,9 @@ their content, the build system, formatting (listed in
 `.git-blame-ignore-revs`), conventions. So `git log --follow` and
 `git blame` still lead to the upstream commits.
 
-The rules are those of the template at commit `c60037f` (2026-12-24), which
-include the naming rules CODE-39 and CODE-40.
+The rules are those of the template at commit `d19ff6c` (2026-12-26), which
+include the naming rules CODE-39 and CODE-40. Since that commit, the tests of the
+layout checker stay in the template; the checker itself is used here.
 
 ## Where the project differs from the template
 

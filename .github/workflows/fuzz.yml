@@ -50,7 +50,8 @@ jobs:
       # target <path with "." for "/">.fuzz, so there is no list to keep in
       # sync. The package, nested workspaces included, comes from the layout
       # discovery (.github/scripts/layout.py). The layout checker's
-      # fixtures are no packages, and their fuzz targets are never built.
+      # fixtures, which only the template has, are no packages, and their fuzz
+      # targets are never built.
       - name: List the fuzz targets
         id: list
         run: |

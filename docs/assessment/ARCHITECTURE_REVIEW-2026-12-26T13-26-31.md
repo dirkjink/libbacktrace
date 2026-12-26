@@ -225,13 +225,13 @@ None.
   - **Proportionate alternative** — Use one variant for each identical pair, and compile the common sources once as an object library.
   - **Result** — **Fixed.** The common sources are compiled once per set of options, and the identical variants are one. The number of compilations fell from about 560 to about 260.
 
-- [ ] **10.** [`./.github/layout-fixtures/`, `./.github/scripts/check-layout-fixtures.cmake`] Low, confidence high, Over-engineering, Dependencies & Build Topology
+- [x] **10.** [`./.github/layout-fixtures/`, `./.github/scripts/check-layout-fixtures.cmake`] Low, confidence high, Over-engineering, Dependencies & Build Topology
   - **Short description** — 157 of the 461 tracked files test the layout checker of the template, not this project. The files are identical to those of the template.
   - **Justification** — The template keeps the fixtures in adopted projects on purpose, and decision 0001 adopts it in full. The check of this repository's own layout is useful. A second test of an unchanged checker finds nothing that the template's own CI does not find.
   - **Cost** — CI time is negligible (1 s). What remains are exceptions for the directory in five other files, more search results, and copying at each template update. The machinery for nested workspaces has no user here either.
   - **Evidence** — Byte comparison with the template at `c60037f`; exceptions in `generate-test-catalog.py`, `layout.cmake`, `tidy-changed.py`, `fuzz.yml`, `REUSE.toml` and the workflow step in `build.yml:473`.
   - **Proportionate alternative** — Leave the fixtures in the template and check only this repository, ideally as a change of the template's own rule.
-  - **Result** — **Not changed.** The template keeps the fixtures in adopted projects on purpose. A change belongs into the template.
+  - **Result** — **Fixed.** The template now keeps the fixtures and their runner to itself (`cmake-canonical`, commit `d3240c2`), and they are removed here. The checker stays.
 
 - [x] **11.** [`./libbacktrace/libbacktrace/elf/elf.c:5995-6832`] Low, confidence medium, Under-engineering, Testability & Test Architecture
   - **Short description** — The part of the ELF reader that interprets headers, sections and notes has no fuzz target, although decompressors and DWARF have one.

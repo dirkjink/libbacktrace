@@ -30,7 +30,34 @@ struct print_data {
   FILE *f;
   // The number of the next frame.
   int index;
+  // Makes names readable, or NULL, and its argument.
+  stacktrail_demangle_callback demangle;
+  void *demangle_data;
 };
+
+static void init_print_data(struct print_data *pdata,
+                            struct stacktrail_state *state, FILE *f,
+                            stacktrail_demangle_callback demangle,
+                            void *demangle_data) {
+  stacktrail_init_own_data(&pdata->own);
+  pdata->state = state;
+  pdata->f = f;
+  pdata->index = 0;
+  pdata->demangle = demangle;
+  pdata->demangle_data = demangle_data;
+}
+
+// NAME as it is printed.  NAME is not NULL.
+
+static const char *readable_name(const struct print_data *pdata,
+                                 const char *name) {
+  const char *demangled = NULL;
+
+  if (pdata->demangle != NULL) {
+    demangled = pdata->demangle(pdata->demangle_data, name);
+  }
+  return demangled == NULL ? name : demangled;
+}
 
 // Print errors to stderr.
 
@@ -56,7 +83,7 @@ static void print_symbol(struct print_data *pdata, uintptr_t pc,
     fprintf(pdata->f, "    #%d 0x%" PRIxPTR " in ???\n", pdata->index, pc);
   } else {
     fprintf(pdata->f, "    #%d 0x%" PRIxPTR " in %s+0x%" PRIxPTR "\n",
-            pdata->index, pc, symname, pc - symval);
+            pdata->index, pc, readable_name(pdata, symname), pc - symval);
   }
   ++pdata->index;
 }
@@ -86,7 +113,8 @@ static int print_frame(struct print_data *pdata, uintptr_t pc,
   }
 
   fprintf(pdata->f, "    #%d 0x%" PRIxPTR " in %s %s:%d\n", pdata->index, pc,
-          function == NULL ? "???" : function, filename, lineno);
+          function == NULL ? "???" : readable_name(pdata, function), filename,
+          lineno);
   ++pdata->index;
   return 0;
 }
@@ -103,11 +131,21 @@ void __attribute__((noinline)) stacktrail_print(struct stacktrail_state *state,
                                                 int skip, FILE *f) {
   struct print_data data;
 
-  stacktrail_init_own_data(&data.own);
-  data.state = state;
-  data.f = f;
-  data.index = 0;
-  // Skip the frame of this function too.
+  init_print_data(&data, state, f, NULL, NULL);
+  // Skip the frame of this function too.  So each of the two functions calls
+  // stacktrail_full itself: a function between them would be another frame.
+  stacktrail_full(state, skip < INT_MAX ? skip + 1 : skip, print_callback,
+                  error_callback, (void *)&data);
+}
+
+// The same with names that DEMANGLE makes readable.
+
+void __attribute__((noinline)) stacktrail_print_demangled(
+    struct stacktrail_state *state, int skip, FILE *f,
+    stacktrail_demangle_callback demangle, void *demangle_data) {
+  struct print_data data;
+
+  init_print_data(&data, state, f, demangle, demangle_data);
   stacktrail_full(state, skip < INT_MAX ? skip + 1 : skip, print_callback,
                   error_callback, (void *)&data);
 }

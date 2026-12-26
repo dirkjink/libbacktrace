@@ -16,19 +16,19 @@
 static int test_full(void)
     __attribute__((noinline,
                    unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE ATTRIBUTE_NOIPA;
-extern int f2(int) ATTRIBUTE_NOIPA;
-extern int f3(int f1line, int f2line) ATTRIBUTE_NOIPA;
+extern int full_middle(int) ATTRIBUTE_NOIPA;
+extern int full_inner(int outer_line, int middle_line) ATTRIBUTE_NOIPA;
 
 static int test_full(void) {
   // Returning a value here and elsewhere avoids a tailcall which
   // would mess up the backtrace.
-  return f2(__LINE__) + 1;
+  return full_middle(__LINE__) + 1;
 }
 
-int f3(int f1line, int f2line) {
+int full_inner(int outer_line, int middle_line) {
   struct info all[20] = {0};
   struct bdata data;
-  int f3line;
+  int inner_line;
   int i;
 
   data.all = &all[0];
@@ -36,7 +36,7 @@ int f3(int f1line, int f2line) {
   data.max = 20;
   data.failed = 0;
 
-  f3line = __LINE__ + 1;
+  inner_line = __LINE__ + 1;
   i = stacktrail_full(state, 0, callback_one, error_callback_one, &data);
 
   if (i != 0) {
@@ -51,10 +51,11 @@ int f3(int f1line, int f2line) {
     data.failed = 1;
   }
 
-  check("test_full", 0, all, f3line, "f3", "fileline.test.c", &data.failed);
-  check("test_full", 1, all, f2line, "f2", "fileline_other_directory.c",
+  check("test_full", 0, all, inner_line, "full_inner", "fileline.test.c",
         &data.failed);
-  check("test_full", 2, all, f1line, "test_full", "fileline.test.c",
+  check("test_full", 1, all, middle_line, "full_middle",
+        "fileline_other_directory.c", &data.failed);
+  check("test_full", 2, all, outer_line, "test_full", "fileline.test.c",
         &data.failed);
 
   check_that("stacktrail_full alloc stress", !data.failed);

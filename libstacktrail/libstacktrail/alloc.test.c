@@ -14,8 +14,9 @@
 #include <stdlib.h>
 
 static int test_full(void) __attribute__((noinline, unused));
-static int f2(int f1line) __attribute__((noinline));
-static int f3(int f1line, int f2line) __attribute__((noinline));
+static int full_middle(int outer_line) __attribute__((noinline));
+static int full_inner(int outer_line, int middle_line)
+    __attribute__((noinline));
 
 static unsigned callback_errors = 0;
 
@@ -38,11 +39,14 @@ static int callback_full(void *vdata ATTRIBUTE_UNUSED,
   return 0;
 }
 
-static int test_full(void) { return f2(__LINE__) + 1; }
+static int test_full(void) { return full_middle(__LINE__) + 1; }
 
-static int f2(int f1line) { return f3(f1line, __LINE__) + 2; }
+static int full_middle(int outer_line) {
+  return full_inner(outer_line, __LINE__) + 2;
+}
 
-static int f3(int f1line ATTRIBUTE_UNUSED, int f2line ATTRIBUTE_UNUSED) {
+static int full_inner(int outer_line ATTRIBUTE_UNUSED,
+                      int middle_line ATTRIBUTE_UNUSED) {
   int i;
 
   i = stacktrail_full(state, 0, callback_full, error_callback_full, NULL);

@@ -48,19 +48,19 @@ static void stripped_check(const char *name, int index, const struct info *all,
 
 static int test_full(int mdtest)
     __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
-static int f2(int mdtest, int f1line)
+static int full_middle(int mdtest, int outer_line)
     __attribute__((noinline)) ATTRIBUTE_NOCLONE;
-static int f3(int mdtest, int f1line, int f2line)
+static int full_inner(int mdtest, int outer_line, int middle_line)
     __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
-static int test_full(int mdtest) { return f2(mdtest, __LINE__) + 1; }
+static int test_full(int mdtest) { return full_middle(mdtest, __LINE__) + 1; }
 
-static int f2(int mdtest, int f1line) {
-  return f3(mdtest, f1line, __LINE__) + 2;
+static int full_middle(int mdtest, int outer_line) {
+  return full_inner(mdtest, outer_line, __LINE__) + 2;
 }
 
-static int f3(int mdtest, int f1line ATTRIBUTE_UNUSED,
-              int f2line ATTRIBUTE_UNUSED) {
+static int full_inner(int mdtest, int outer_line ATTRIBUTE_UNUSED,
+                      int middle_line ATTRIBUTE_UNUSED) {
   struct info all[20] = {0};
   struct mdinfo mdall[20] = {0};
   struct bdata bdata;
@@ -102,8 +102,8 @@ static int f3(int mdtest, int f1line ATTRIBUTE_UNUSED,
     failed = 1;
   }
 
-  stripped_check("test_full", 0, all, "f3", &failed);
-  stripped_check("test_full", 1, all, "f2", &failed);
+  stripped_check("test_full", 0, all, "full_inner", &failed);
+  stripped_check("test_full", 1, all, "full_middle", &failed);
   stripped_check("test_full", 2, all, "test_full", &failed);
 
   check_that(

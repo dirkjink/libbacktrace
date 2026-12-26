@@ -24,22 +24,25 @@
 
 static int test_full(void)
     __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
-static int f2(int f1line) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
-static int f3(int f1line, int f2line)
+static int full_middle(int outer_line)
+    __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int full_inner(int outer_line, int middle_line)
     __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
 static int test_full(void) {
   // Returning a value here and elsewhere avoids a tailcall which
   // would mess up the backtrace.
-  return f2(__LINE__) + 1;
+  return full_middle(__LINE__) + 1;
 }
 
-static int f2(int f1line) { return f3(f1line, __LINE__) + 2; }
+static int full_middle(int outer_line) {
+  return full_inner(outer_line, __LINE__) + 2;
+}
 
-static int f3(int f1line, int f2line) {
+static int full_inner(int outer_line, int middle_line) {
   struct info all[20] = {0};
   struct bdata data;
-  int f3line;
+  int inner_line;
   int i;
 
   data.all = &all[0];
@@ -47,7 +50,7 @@ static int f3(int f1line, int f2line) {
   data.max = 20;
   data.failed = 0;
 
-  f3line = __LINE__ + 1;
+  inner_line = __LINE__ + 1;
   i = stacktrail_full(state, 0, callback_one, error_callback_one, &data);
 
   if (i != 0) {
@@ -62,9 +65,11 @@ static int f3(int f1line, int f2line) {
     data.failed = 1;
   }
 
-  check("test_full", 0, all, f3line, "f3", "stacktrail.test.c", &data.failed);
-  check("test_full", 1, all, f2line, "f2", "stacktrail.test.c", &data.failed);
-  check("test_full", 2, all, f1line, "test_full", "stacktrail.test.c",
+  check("test_full", 0, all, inner_line, "full_inner", "stacktrail.test.c",
+        &data.failed);
+  check("test_full", 1, all, middle_line, "full_middle", "stacktrail.test.c",
+        &data.failed);
+  check("test_full", 2, all, outer_line, "test_full", "stacktrail.test.c",
         &data.failed);
 
   check_that("stacktrail_full noinline", !data.failed);
@@ -75,17 +80,23 @@ static int f3(int f1line, int f2line) {
 // Test the backtrace function with inlined functions.
 
 static inline int test_full_inline(void) __attribute__((always_inline, unused));
-static inline int f12(int f1line) __attribute__((always_inline));
-static inline int f13(int f1line, int f2line) __attribute__((always_inline));
+static inline int full_inline_middle(int outer_line)
+    __attribute__((always_inline));
+static inline int full_inline_inner(int outer_line, int middle_line)
+    __attribute__((always_inline));
 
-static inline int test_full_inline(void) { return f12(__LINE__) + 1; }
+static inline int test_full_inline(void) {
+  return full_inline_middle(__LINE__) + 1;
+}
 
-static inline int f12(int f1line) { return f13(f1line, __LINE__) + 2; }
+static inline int full_inline_middle(int outer_line) {
+  return full_inline_inner(outer_line, __LINE__) + 2;
+}
 
-static inline int f13(int f1line, int f2line) {
+static inline int full_inline_inner(int outer_line, int middle_line) {
   struct info all[20] = {0};
   struct bdata data;
-  int f3line;
+  int inner_line;
   int i;
 
   data.all = &all[0];
@@ -93,7 +104,7 @@ static inline int f13(int f1line, int f2line) {
   data.max = 20;
   data.failed = 0;
 
-  f3line = __LINE__ + 1;
+  inner_line = __LINE__ + 1;
   i = stacktrail_full(state, 0, callback_one, error_callback_one, &data);
 
   if (i != 0) {
@@ -101,11 +112,11 @@ static inline int f13(int f1line, int f2line) {
     data.failed = 1;
   }
 
-  check("test_full_inline", 0, all, f3line, "f13", "stacktrail.test.c",
-        &data.failed);
-  check("test_full_inline", 1, all, f2line, "f12", "stacktrail.test.c",
-        &data.failed);
-  check("test_full_inline", 2, all, f1line, "test_full_inline",
+  check("test_full_inline", 0, all, inner_line, "full_inline_inner",
+        "stacktrail.test.c", &data.failed);
+  check("test_full_inline", 1, all, middle_line, "full_inline_middle",
+        "stacktrail.test.c", &data.failed);
+  check("test_full_inline", 2, all, outer_line, "test_full_inline",
         "stacktrail.test.c", &data.failed);
 
   check_that("stacktrail_full inline", !data.failed);
@@ -117,18 +128,21 @@ static inline int f13(int f1line, int f2line) {
 
 static int test_simple(void)
     __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
-static int f22(int f1line) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
-static int f23(int f1line, int f2line)
+static int simple_middle(int outer_line)
+    __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int simple_inner(int outer_line, int middle_line)
     __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
-static int test_simple(void) { return f22(__LINE__) + 1; }
+static int test_simple(void) { return simple_middle(__LINE__) + 1; }
 
-static int f22(int f1line) { return f23(f1line, __LINE__) + 2; }
+static int simple_middle(int outer_line) {
+  return simple_inner(outer_line, __LINE__) + 2;
+}
 
-static int f23(int f1line, int f2line) {
+static int simple_inner(int outer_line, int middle_line) {
   uintptr_t addrs[20] = {0};
   struct sdata data;
-  int f3line;
+  int inner_line;
   int i;
 
   data.addrs = &addrs[0];
@@ -136,7 +150,7 @@ static int f23(int f1line, int f2line) {
   data.max = 20;
   data.failed = 0;
 
-  f3line = __LINE__ + 1;
+  inner_line = __LINE__ + 1;
   i = stacktrail_simple(state, 0, callback_two, error_callback_two, &data);
 
   if (i != 0) {
@@ -173,11 +187,11 @@ static int f23(int f1line, int f2line) {
       }
     }
 
-    check("test_simple", 0, all, f3line, "f23", "stacktrail.test.c",
-          &bdata.failed);
-    check("test_simple", 1, all, f2line, "f22", "stacktrail.test.c",
-          &bdata.failed);
-    check("test_simple", 2, all, f1line, "test_simple", "stacktrail.test.c",
+    check("test_simple", 0, all, inner_line, "simple_inner",
+          "stacktrail.test.c", &bdata.failed);
+    check("test_simple", 1, all, middle_line, "simple_middle",
+          "stacktrail.test.c", &bdata.failed);
+    check("test_simple", 2, all, outer_line, "test_simple", "stacktrail.test.c",
           &bdata.failed);
 
     if (bdata.failed) {
@@ -207,10 +221,10 @@ static int f23(int f1line, int f2line) {
 
         switch (j) {
           case 0:
-            expected = "f23";
+            expected = "simple_inner";
             break;
           case 1:
-            expected = "f22";
+            expected = "simple_middle";
             break;
           case 2:
             expected = "test_simple";
@@ -249,17 +263,23 @@ static int f23(int f1line, int f2line) {
 
 static inline int test_simple_inline(void)
     __attribute__((always_inline, unused));
-static inline int f32(int f1line) __attribute__((always_inline));
-static inline int f33(int f1line, int f2line) __attribute__((always_inline));
+static inline int simple_inline_middle(int outer_line)
+    __attribute__((always_inline));
+static inline int simple_inline_inner(int outer_line, int middle_line)
+    __attribute__((always_inline));
 
-static inline int test_simple_inline(void) { return f32(__LINE__) + 1; }
+static inline int test_simple_inline(void) {
+  return simple_inline_middle(__LINE__) + 1;
+}
 
-static inline int f32(int f1line) { return f33(f1line, __LINE__) + 2; }
+static inline int simple_inline_middle(int outer_line) {
+  return simple_inline_inner(outer_line, __LINE__) + 2;
+}
 
-static inline int f33(int f1line, int f2line) {
+static inline int simple_inline_inner(int outer_line, int middle_line) {
   uintptr_t addrs[20] = {0};
   struct sdata data;
-  int f3line;
+  int inner_line;
   int i;
 
   data.addrs = &addrs[0];
@@ -267,7 +287,7 @@ static inline int f33(int f1line, int f2line) {
   data.max = 20;
   data.failed = 0;
 
-  f3line = __LINE__ + 1;
+  inner_line = __LINE__ + 1;
   i = stacktrail_simple(state, 0, callback_two, error_callback_two, &data);
 
   if (i != 0) {
@@ -294,11 +314,11 @@ static inline int f33(int f1line, int f2line) {
       bdata.failed = 1;
     }
 
-    check("test_simple_inline", 0, all, f3line, "f33", "stacktrail.test.c",
-          &bdata.failed);
-    check("test_simple_inline", 1, all, f2line, "f32", "stacktrail.test.c",
-          &bdata.failed);
-    check("test_simple_inline", 2, all, f1line, "test_simple_inline",
+    check("test_simple_inline", 0, all, inner_line, "simple_inline_inner",
+          "stacktrail.test.c", &bdata.failed);
+    check("test_simple_inline", 1, all, middle_line, "simple_inline_middle",
+          "stacktrail.test.c", &bdata.failed);
+    check("test_simple_inline", 2, all, outer_line, "test_simple_inline",
           "stacktrail.test.c", &bdata.failed);
 
     if (bdata.failed) {
@@ -334,9 +354,10 @@ static void check_available_files(void) {
 
 static inline int test_skip_inline(int skip, int moredata)
     __attribute__((always_inline, unused));
-static inline int f42(int skip, int moredata, int f1line)
+static inline int skip_inline_middle(int skip, int moredata, int outer_line)
     __attribute__((always_inline));
-static inline int f43(int skip, int moredata, int f1line, int f2line)
+static inline int skip_inline_inner(int skip, int moredata, int outer_line,
+                                    int middle_line)
     __attribute__((always_inline));
 
 // A state that passes additional data to the callback.
@@ -353,14 +374,15 @@ static int callback_moredata(void *vdata, uintptr_t pc, const char *filename,
 }
 
 static inline int test_skip_inline(int skip, int moredata) {
-  return f42(skip, moredata, __LINE__) + 1;
+  return skip_inline_middle(skip, moredata, __LINE__) + 1;
 }
 
-static inline int f42(int skip, int moredata, int f1line) {
-  return f43(skip, moredata, f1line, __LINE__) + 2;
+static inline int skip_inline_middle(int skip, int moredata, int outer_line) {
+  return skip_inline_inner(skip, moredata, outer_line, __LINE__) + 2;
 }
 
-static inline int f43(int skip, int moredata, int f1line, int f2line) {
+static inline int skip_inline_inner(int skip, int moredata, int outer_line,
+                                    int middle_line) {
   struct info all[20] = {0};
   struct bdata data;
   char test[64];
@@ -381,10 +403,10 @@ static inline int f43(int skip, int moredata, int f1line, int f2line) {
   }
 
   if (skip == 1) {
-    check("test_skip_inline", 0, all, f2line, "f42", "stacktrail.test.c",
-          &data.failed);
+    check("test_skip_inline", 0, all, middle_line, "skip_inline_middle",
+          "stacktrail.test.c", &data.failed);
   }
-  check("test_skip_inline", 2 - skip, all, f1line, "test_skip_inline",
+  check("test_skip_inline", 2 - skip, all, outer_line, "test_skip_inline",
         "stacktrail.test.c", &data.failed);
 
   (void)snprintf(test, sizeof test, "stacktrail_full inline skip %d%s", skip,

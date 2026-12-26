@@ -457,6 +457,9 @@ find_package(libstacktrail-cpp 0.1 CONFIG REQUIRED)
 target_link_libraries(app PRIVATE stacktrail::stacktrail-cpp)
 ```
 
+The header and its classes are named after the standard header `<stacktrace>`, only the
+library and the namespace are called *stacktrail*.
+
 Install `libstacktrail` first, then `libstacktrail-cpp` in the same way. Without CMake, link
 `-lstacktrail-cpp -lstacktrail`, in this order. Build the library with the same C++
 standard library as the program, libstdc++ or libc++, because its functions return

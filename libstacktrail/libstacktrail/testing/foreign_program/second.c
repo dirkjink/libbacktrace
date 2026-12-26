@@ -4,7 +4,7 @@
 
 // The second source file of the program in main.c.
 
-#include "inlined.h"
+#include <libstacktrail/testing/foreign_program/inlined.h>
 
 extern int second_file(int x);
 

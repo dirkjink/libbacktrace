@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Inline functions of the program in main.c, see there.  Included with quotes:
-// the program is compiled without a path for headers.
+// Inline functions of the program in main.c, see there.  The program
+// includes nothing else.
 
 #pragma once
 

@@ -3,14 +3,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 // A program for other systems and processors, which foreign_program.test.c
-// reads and never runs. It needs no headers and no libraries, so a compiler
+// reads and never runs. It needs no system headers or libraries, so a compiler
 // alone can build it for any target (tools/build_foreign_program.sh).
 //
 // The comments are for the test: BEGIN and END enclose the lines of a function,
 // AT names a line that the debug information must lead to. No two functions may
 // have the same code: GCC makes one of them.
 
-#include "inlined.h"
+#include <libstacktrail/testing/foreign_program/inlined.h>
 
 #define NOINLINE __attribute__((noinline))
 
@@ -108,7 +108,7 @@ void start(void) {
 // The code of a generator such as Bison, with the lines of its input. At the
 // end, because the lines of this file do not continue behind it.
 #line 500 "generated.y"
-NOINLINE int generated(int x) { /* 500 */
-  shared_value = x;             /* 501 */
+NOINLINE int generated(int x) {  // 500
+  shared_value = x;              // 501
   return x + 9;
 }

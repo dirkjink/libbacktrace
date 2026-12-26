@@ -458,7 +458,9 @@ target_link_libraries(app PRIVATE stacktrail::stacktrail-cpp)
 ```
 
 Install `libstacktrail` first, then `libstacktrail-cpp` in the same way. Without CMake, link
-`-lstacktrail-cpp -lstacktrail`, in this order. A program moves over from
+`-lstacktrail-cpp -lstacktrail`, in this order. Build the library with the same C++
+standard library as the program, libstdc++ or libc++, because its functions return
+`std::string` and `std::vector`; the compiler may be another one. A program moves over from
 `std::stacktrace` by changing the header and the namespace.
 
 | To | Use |

@@ -161,6 +161,9 @@ it defines.
 
 stacktrail reads ELF, PE/COFF and Mach-O executables with DWARF
 debugging information, and supports GNU/Linux, macOS and Windows.
+Programs must be built with GCC or Clang, on Windows for example those of
+MSYS2. MSVC is not supported: it has another way to walk the stack, and writes
+its debugging information to PDB files.
 There is also code for the BSDs and for targets with the FDPIC ABI, but it is
 not tested. The [toolset](docs/TOOLSET.md#platforms) lists what was tested.
 The library is written to make it straightforward to add support for

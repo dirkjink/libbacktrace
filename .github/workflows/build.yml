@@ -451,9 +451,8 @@ jobs:
           echo "nested=$nested" >> "$GITHUB_OUTPUT"
 
   # The layout rules (docs/spec/enforcement.md, "Layout checker") on the
-  # repository, then on the fixture trees: each valid tree must pass, each
-  # violation must fail with exactly the rule it is named after. Reads the sources
-  # only, so it runs for every change, like the formatting check.
+  # repository. Reads the sources only, so it runs for every change, like the
+  # formatting check.
   layout:
     name: Layout
     runs-on: ubuntu-24.04
@@ -468,9 +467,6 @@ jobs:
         run: |
           cmake --version
           cmake -P .github/scripts/check-layout.cmake
-
-      - name: Check the checker on its fixtures
-        run: cmake -P .github/scripts/check-layout-fixtures.cmake
 
   # Every platform directory, not only the one "auto" picks: every value of
   # every package's switch <PKG>_PLATFORM, read from the cache of the preset

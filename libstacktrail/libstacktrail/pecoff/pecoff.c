@@ -551,8 +551,8 @@ static void coff_add_segment(struct stacktrail_state *state, HMODULE handle,
   }
   filename = stacktrail_module_path(state, handle, error_callback, data);
   if (filename != NULL) {
-    stacktrail_add_segment(
-        state, filename, (uintptr_t)handle,
+    (void)stacktrail_add_segment(
+        state, filename, NULL, (uintptr_t)handle,
         coff_read4((const unsigned char *)opt_hdr + SIZE_OF_IMAGE_OFFSET),
         image_base, error_callback, data);
   }
@@ -1294,7 +1294,8 @@ static HMODULE coff_module_handle(const char *filename) {
 }
 #endif  // defined(HAVE_WINDOWS_H)
 
-void stacktrail_update_modules(struct stacktrail_state *state) {
+void stacktrail_update_modules(struct stacktrail_state *state,
+                               uintptr_t addr ATTRIBUTE_UNUSED) {
   (void)coff_update(state);
 }
 

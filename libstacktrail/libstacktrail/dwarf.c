@@ -4830,14 +4830,17 @@ int stacktrail_dwarf_fileline(struct stacktrail_state *state, uintptr_t pc,
 
   for (entry = stacktrail_list_load(state, &state->fileline_data);
        entry != NULL; entry = stacktrail_list_load(state, &entry->next)) {
-    ret = dwarf_lookup_pc(state, (struct dwarf_data *)entry, pc, callback,
-                          error_callback, data, &found);
+    struct dwarf_data *const ddata = (struct dwarf_data *)entry;
+
+    if (stacktrail_is_unloaded(ddata->base_address.unloaded)) {
+      continue;
+    }
+    ret = dwarf_lookup_pc(state, ddata, pc, callback, error_callback, data,
+                          &found);
     if (ret != 0 || found) {
       return ret;
     }
   }
-
-  // Libraries that were opened with dlopen since the start are not seen.
 
   // The module that contains PC may have no debug info, while another one
   // does.  We can still get the function name from the symbol table.

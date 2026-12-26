@@ -618,13 +618,20 @@ with `clang -dynamiclib` if the program that loads it allows that.
 ## Programs that unload modules
 
 The library keeps what it has read about a shared library or DLL, also after
-the program has unloaded it. Three limits follow:
+the program has unloaded it. What follows depends on the system:
 
-- **A module at the address of an unloaded one** can get the names of the old
-  one.
-- **On GNU/Linux and macOS, and on Windows without the flag THREADED**, a module
-  that is loaded after the first lookup is unknown: `stacktrail_module()` gives no
-  name for it.
+- **On GNU/Linux with glibc 2.35 or newer**, a lookup also reads a module that was
+  loaded later, for example with `dlopen()`, and notices when another one is at
+  the address of an unloaded one. This works in a signal handler, too, but takes
+  longer and needs memory: to avoid that, make a lookup for an address in the
+  module after loading it. If a file was changed and is loaded again at
+  the same address, the names stay those of the old file. While a lookup runs, no
+  other thread may unload the module of the address.
+- **With another C library or an older glibc, on macOS, and on Windows without the
+  flag THREADED**, a module that is loaded after the first lookup is unknown:
+  `stacktrail_module()` gives no name for it. If it is at the address of an
+  unloaded one, it can get the names of the old one, on Windows also with
+  THREADED.
 - **On Windows, a state with the flag THREADED** also knows DLLs that are loaded
   after its first lookup. It reads them at the next one, which takes longer
   then. A DLL that is unloaded before that is not read, so its addresses have no
@@ -703,7 +710,7 @@ neither run nor looked up for this page; see the manual of the tool.
 | Function names, but no file and line (or line 0 in your callback) | The code was compiled without `-g`. |
 | Only `???` for your own functions | The program was stripped completely. Use `strip -g`, or keep a [debug file](#ship-without-debug-information). |
 | File and line, but inlined functions can be missing | The program was compiled with `-gsplit-dwarf`. The library does not read `.dwo` files and takes the names from the symbol table; compile without that option. |
-| `???` for a library opened with `dlopen()` | On ELF systems and macOS, the library sees only the modules that were loaded when it first read debug information; on Windows, a state sees later ones only with the flag THREADED. Open plugins before the first backtrace if you can. |
+| `???` for a library opened with `dlopen()` | On macOS, and on ELF systems without glibc 2.35 or newer, the library sees only the modules that were loaded when it first read debug information; on Windows, a state sees later ones only with the flag THREADED. Open plugins before the first backtrace there if you can. |
 | `???` for a plugin on macOS, and the error "executable file is not an executable" | The plugin is a [Mach-O bundle](#ship-without-debug-information), which the library does not read. Build it with `clang -dynamiclib` if you can. |
 | Error callback with `errnum` -1 | There is no usable debug information or symbol table. If `errnum` is greater than 0, it is an `errno` value. |
 | An error such as "unrecognized DWARF version", but other functions have lines | A part of the program was built by a compiler whose debug information the library cannot read. Only this part has no lines. |

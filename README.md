@@ -207,8 +207,8 @@ assessment of the open upstream [pull requests](docs/upstream/pull-requests.md) 
 **Using `std::stacktrace` of GCC?** It contains a copy of libbacktrace. The report
 [Which libbacktrace problems found by Stacktrail also affect GCC's std::stacktrace?](https://github.com/dirkjink/stacktrail/blob/upstream-fixes/GCC-STACKTRACE.md)
 compares them with GCC 12.1 to 16.2. Eight were observed in a C++ program with GCC 14.2, such as wrong paths and missing
-lines. Seven of these are fixed in stacktrail; the eighth remains on GNU/Linux: libraries that are loaded after the
-first lookup are not found. For the other findings, only the source code was compared.
+names for libraries that are loaded after the first lookup. They are fixed in stacktrail; the last one needs glibc 2.35
+or newer. For the other findings, only the source code was compared.
 
 ### Staying in sync with upstream
 

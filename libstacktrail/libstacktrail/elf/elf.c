@@ -85,6 +85,14 @@ static ssize_t xreadlink(const char *path ATTRIBUTE_UNUSED,
 
 #endif
 
+// Whether a lookup reads a module that was loaded later.
+
+#if defined(HAVE_DL_FIND_OBJECT) && defined(HAVE_DL_ITERATE_PHDR) && \
+    !LIBSTACKTRAIL_IS(ABI_FDPIC)
+#  define ELF_FOLLOWS_MODULES
+#  include <dlfcn.h>
+#endif
+
 #ifndef HAVE_DL_ITERATE_PHDR
 
 // Dummy version of dl_iterate_phdr for systems that don't have it.
@@ -352,6 +360,8 @@ struct elf_syminfo_data {
   struct elf_symbol *symbols;
   // The number of symbols.
   size_t count;
+  // See struct stacktrail_base_address.
+  const int *unloaded;
 };
 
 // A view that works for either a file or memory.
@@ -491,13 +501,22 @@ static uint32_t elf_crc32_file(struct stacktrail_state *state, int descriptor,
   return ret;
 }
 
+static void elf_syminfo(struct stacktrail_state *state, uintptr_t addr,
+                        stacktrail_syminfo_callback callback,
+                        stacktrail_error_callback error_callback, void *data);
+
 // A dummy callback function used when we can't find a symbol
 // table.
 
-static void elf_nosyms(struct stacktrail_state *state ATTRIBUTE_UNUSED,
-                       uintptr_t addr ATTRIBUTE_UNUSED,
-                       stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
+static void elf_nosyms(struct stacktrail_state *state, uintptr_t addr,
+                       stacktrail_syminfo_callback callback,
                        stacktrail_error_callback error_callback, void *data) {
+  // A module that was loaded later may be the first one with symbols.
+  stacktrail_update_modules(state, addr);
+  if (stacktrail_list_load(state, &state->syminfo_data) != NULL) {
+    elf_syminfo(state, addr, callback, error_callback, data);
+    return;
+  }
   error_callback(data, "no symbol table in ELF executable", -1);
 }
 
@@ -694,6 +713,7 @@ static int elf_initialize_syminfo(
 
   sdata->symbols = elf_symbols;
   sdata->count = elf_symbol_count;
+  sdata->unloaded = base_address.unloaded;
 
   return 1;
 }
@@ -707,11 +727,16 @@ static void elf_syminfo(
   struct stacktrail_list_entry *entry;
   const struct elf_symbol *sym = NULL;
 
+  stacktrail_update_modules(state, addr);
+
   for (entry = stacktrail_list_load(state, &state->syminfo_data); entry != NULL;
        entry = stacktrail_list_load(state, &entry->next)) {
     const struct elf_syminfo_data *edata =
         (const struct elf_syminfo_data *)entry;
 
+    if (stacktrail_is_unloaded(edata->unloaded)) {
+      continue;
+    }
     sym = elf_find_symbol(edata->symbols, edata->count, addr);
     if (sym != NULL) {
       break;
@@ -1936,48 +1961,88 @@ struct phdr_data {
 
 #ifdef HAVE_DL_ITERATE_PHDR
 
+// With FDPIC, a module has no single address, and nobody looks for it by that.
+#  if LIBSTACKTRAIL_IS(ABI_FDPIC)
+#    define ELF_LOAD_ADDRESS(info) ((uintptr_t)0)
+#  else
+#    define ELF_LOAD_ADDRESS(info) ((uintptr_t)(info)->dlpi_addr)
+#  endif
+
+// Return a module that is not in a list yet, or NULL without memory.  It has
+// copies of the names in the same block: the system can release the name of a
+// module that is unloaded.
+
+static struct stacktrail_loaded *elf_new_loaded(
+    struct stacktrail_state *state, const char *filename, const char *name,
+    uintptr_t base, stacktrail_error_callback error_callback, void *data) {
+  const size_t filename_size = strlen(filename) + 1;
+  const size_t name_size = strlen(name) + 1;
+  struct stacktrail_loaded *loaded = stacktrail_alloc(
+      state, sizeof *loaded + filename_size + name_size, error_callback, data);
+  char *names;
+
+  if (loaded == NULL) {
+    return NULL;
+  }
+  names = (char *)(loaded + 1);
+  memcpy(names, filename, filename_size);
+  memcpy(names + filename_size, name, name_size);
+  memset(loaded, 0, sizeof *loaded);
+  loaded->filename = names;
+  loaded->name = names + filename_size;
+  loaded->base = base;
+  return loaded;
+}
+
 // Record the module INFO for stacktrail_module.  IS_FIRST says that it is the
 // executable, which most systems give no name, and musl the one it was started
 // with.  Without /proc, that or the name of the opened file has to do.
 
-static void elf_add_segments(struct phdr_data *pd,
-                             const struct dl_phdr_info *info, int is_first) {
+static struct stacktrail_loaded *elf_add_segments(
+    struct phdr_data *pd, const struct dl_phdr_info *info, int is_first) {
   struct stacktrail_base_address base_address;
-  const char *filename = NULL;
+  struct stacktrail_loaded *loaded;
+  const char *const name = info->dlpi_name == NULL ? "" : info->dlpi_name;
+  const char *filename = name;
+  char *program = NULL;
+  size_t program_size = 0;
   size_t i;
 
   if (is_first) {
-    size_t size;
-
-    filename = elf_readlink(pd->state, "/proc/self/exe", pd->error_callback,
-                            pd->data, &size);
-  }
-  if (filename == NULL) {
-    const char *name = info->dlpi_name;
-
-    if (name == NULL || name[0] == '\0') {
-      if (!is_first) {
-        return;
-      }
-      name = pd->exe_filename;
+    program = elf_readlink(pd->state, "/proc/self/exe", pd->error_callback,
+                           pd->data, &program_size);
+    if (program != NULL) {
+      filename = program;
+    } else if (name[0] == '\0') {
+      filename = pd->exe_filename;
     }
-    filename =
-        stacktrail_module_name(pd->state, name, pd->error_callback, pd->data);
-    if (filename == NULL) {
-      return;
-    }
+  } else if (name[0] == '\0') {
+    return NULL;
   }
 
+  loaded = elf_new_loaded(pd->state, filename, name, ELF_LOAD_ADDRESS(info),
+                          pd->error_callback, pd->data);
+  if (program != NULL) {
+    stacktrail_free(pd->state, program, program_size, pd->error_callback,
+                    pd->data);
+  }
+  if (loaded == NULL) {
+    return NULL;
+  }
+
+  memset(&base_address, 0, sizeof base_address);
   base_address.m = info->dlpi_addr;
   for (i = 0; i < info->dlpi_phnum; ++i) {
     if (info->dlpi_phdr[i].p_type == PT_LOAD) {
       const uintptr_t address = info->dlpi_phdr[i].p_vaddr;
 
-      stacktrail_add_segment(
-          pd->state, filename, stacktrail_add_base(address, base_address),
-          info->dlpi_phdr[i].p_memsz, address, pd->error_callback, pd->data);
+      (void)stacktrail_add_segment(pd->state, loaded->filename, loaded,
+                                   stacktrail_add_base(address, base_address),
+                                   info->dlpi_phdr[i].p_memsz, address,
+                                   pd->error_callback, pd->data);
     }
   }
+  return loaded;
 }
 
 #endif  // defined (HAVE_DL_ITERATE_PHDR)
@@ -1997,11 +2062,12 @@ static int
   int does_not_exist;
   struct stacktrail_base_address base_address;
   int is_first;
+  struct stacktrail_loaded *loaded = NULL;
 
   is_first = pd->is_first;
   pd->is_first = 0;
 #ifdef HAVE_DL_ITERATE_PHDR
-  elf_add_segments(pd, info, is_first);
+  loaded = elf_add_segments(pd, info, is_first);
 #endif
 
   // The first call is for the executable.  If its descriptor is still open, it
@@ -2032,7 +2098,11 @@ static int
     }
   }
 
+  memset(&base_address, 0, sizeof base_address);
   base_address.m = info->dlpi_addr;
+  if (loaded != NULL) {
+    base_address.unloaded = &loaded->unloaded;
+  }
   // The symbols are in the list even if a later step failed.
   (void)elf_add(pd->state, &source, base_address, pd->error_callback, pd->data,
                 &result);
@@ -2041,10 +2111,130 @@ static int
   return 0;
 }
 
-// The modules that are loaded later are not read.
+#ifdef ELF_FOLLOWS_MODULES
 
-void stacktrail_update_modules(
-    struct stacktrail_state *state ATTRIBUTE_UNUSED) {}
+// An error callback that notes in the int DATA whether memory was missing.
+
+static void elf_note_no_memory(void *data, const char *msg ATTRIBUTE_UNUSED,
+                               int errnum) {
+  if (errnum == ENOMEM) {
+    *(int *)data = 1;
+  }
+}
+
+// Read the module NAME, which the dynamic linker has loaded at BASE.  Return
+// NULL without memory; the next lookup then tries again.  A file that cannot be
+// read is no error: the lookup finds no names in it.
+
+static struct stacktrail_loaded *elf_read_loaded(struct stacktrail_state *state,
+                                                 const char *name,
+                                                 uintptr_t base) {
+  struct stacktrail_loaded *loaded;
+  struct elf_source source;
+  int no_memory = 0;
+  int does_not_exist;
+
+  loaded =
+      elf_new_loaded(state, name, name, base, elf_note_no_memory, &no_memory);
+  if (loaded == NULL) {
+    return NULL;
+  }
+
+  memset(&source, 0, sizeof source);
+  source.role = ELF_ROLE_MODULE;
+  source.filename = loaded->filename;
+  source.descriptor = stacktrail_open(loaded->filename, elf_note_no_memory,
+                                      &no_memory, &does_not_exist);
+  if (source.descriptor >= 0) {
+    struct stacktrail_base_address base_address;
+    struct elf_result result;
+
+    memset(&base_address, 0, sizeof base_address);
+    base_address.m = base;
+    base_address.unloaded = &loaded->unloaded;
+    (void)elf_add(state, &source, base_address, elf_note_no_memory, &no_memory,
+                  &result);
+    if (result.found_sym) {
+      stacktrail_store_syminfo_fn(state, elf_syminfo);
+    }
+  }
+  return no_memory ? NULL : loaded;
+}
+
+// Read the module at ADDR if it was loaded after the others were read.  This
+// can run in a signal handler: _dl_find_object takes no lock, unlike
+// dl_iterate_phdr and dladdr, and reading a module needs only system calls that
+// are allowed there.  Two threads can read a module twice, which costs memory
+// only.
+
+void stacktrail_update_modules(struct stacktrail_state *state, uintptr_t addr) {
+  struct dl_find_object found;
+  struct stacktrail_loaded *loaded;
+  const char *name;
+  uintptr_t base;
+  uintptr_t start;
+  uintptr_t size;
+  int is_new;
+
+  // If no module is there now, what was read about an unloaded one still
+  // counts: the program may want names for old addresses.
+  // NOLINTNEXTLINE(performance-no-int-to-ptr)
+  if (state->file_only || _dl_find_object((void *)addr, &found) != 0) {
+    return;
+  }
+  // The program has no name.  It was read at the start.
+  name = found.dlfo_link_map->l_name;
+  if (name == NULL || name[0] == '\0') {
+    return;
+  }
+
+  base = found.dlfo_link_map->l_addr;
+  loaded = stacktrail_loaded_at(state, addr);
+  if (loaded != NULL && loaded->base == base &&
+      strcmp(loaded->name, name) == 0) {
+    return;
+  }
+
+  start = (uintptr_t)found.dlfo_map_start;
+  size = (uintptr_t)found.dlfo_map_end - start;
+  loaded = stacktrail_find_loaded(state, name, base);
+  is_new = loaded == NULL;
+  if (is_new) {
+    loaded = elf_read_loaded(state, name, base);
+    if (loaded == NULL) {
+      return;
+    }
+  }
+  stacktrail_replace_loaded(state, loaded, start, size);
+  // Not before it is read: another thread would go on without its names.  Also
+  // if another thread has read it, too: without a segment, nobody would find
+  // out that this copy does not count any more.
+  if (is_new || stacktrail_loaded_at(state, addr) == NULL) {
+    (void)stacktrail_add_segment(state, loaded->filename, loaded, start, size,
+                                 start - base, stacktrail_ignore_error, NULL);
+  }
+}
+
+// The fileline function of a state that is not for a single file.
+
+static int elf_follow_fileline(struct stacktrail_state *state, uintptr_t pc,
+                               stacktrail_full_callback callback,
+                               stacktrail_error_callback error_callback,
+                               void *data) {
+  stacktrail_update_modules(state, pc);
+  // This looks for line numbers itself.
+  return elf_nodebug(state, pc, callback, error_callback, data);
+}
+
+#else  // !defined (ELF_FOLLOWS_MODULES)
+
+// The modules that are loaded later are not read: dl_iterate_phdr waits for a
+// lock, which a signal handler must not do.
+
+void stacktrail_update_modules(struct stacktrail_state *state ATTRIBUTE_UNUSED,
+                               uintptr_t addr ATTRIBUTE_UNUSED) {}
+
+#endif  // !defined (ELF_FOLLOWS_MODULES)
 
 // Initialize the backtrace data we need from an ELF executable.  At
 // the ELF level, all we need to do is find the debug info
@@ -2097,6 +2287,11 @@ int stacktrail_initialize(struct stacktrail_state *state, const char *filename,
   *fileline_fn = stacktrail_publish(
       state, result.found_sym, elf_syminfo, elf_nosyms,
       result.found_dwarf ? result.fileline_fn : elf_nodebug, elf_nodebug);
+#ifdef ELF_FOLLOWS_MODULES
+  if (!state->file_only) {
+    *fileline_fn = elf_follow_fileline;
+  }
+#endif
 
   return 1;
 }

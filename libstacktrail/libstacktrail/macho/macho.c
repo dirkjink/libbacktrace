@@ -1294,8 +1294,8 @@ static void macho_add_segments(struct stacktrail_state *state, const char *name,
     // reserves without access.
     if (initprot != 0 &&
         strncmp(segname, MACH_O_LINKEDIT, sizeof segname) != 0) {
-      stacktrail_add_segment(state, filename, address + slide, size, address,
-                             error_callback, data);
+      (void)stacktrail_add_segment(state, filename, NULL, address + slide, size,
+                                   address, error_callback, data);
     }
     command += load_command.cmdsize;
   }
@@ -1382,8 +1382,8 @@ static void macho_add_images(struct stacktrail_state *state,
 
 // The images that are loaded later are not read.
 
-void stacktrail_update_modules(
-    struct stacktrail_state *state ATTRIBUTE_UNUSED) {}
+void stacktrail_update_modules(struct stacktrail_state *state ATTRIBUTE_UNUSED,
+                               uintptr_t addr ATTRIBUTE_UNUSED) {}
 
 // Initialize the backtrace data we need from a Mach-O executable.
 // This closes descriptor.

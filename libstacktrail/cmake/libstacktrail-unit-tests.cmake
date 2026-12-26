@@ -593,6 +593,23 @@ if(LIBSTACKTRAIL_HAVE_LTO)
   libstacktrail_add_unit_test(libstacktrail/stacktrail.test.c VARIANT lto OPTIONS -O -flto LINK_OPTIONS -flto)
 endif()
 
+# Two plugins that differ only in the name of their function, so that the system
+# can load one where the other was.
+if(HAVE_DL_FIND_OBJECT AND LIBSTACKTRAIL_HAVE_NO_FDPIC AND libstacktrail_platform_is_native
+    AND CMAKE_USE_PTHREADS_INIT)
+  foreach(name IN ITEMS first other)
+    add_library(libstacktrail_${name}_module MODULE libstacktrail/testing/named_module.c)
+    target_compile_definitions(libstacktrail_${name}_module PRIVATE MODULE_FUNCTION=${name}_function)
+    target_compile_options(libstacktrail_${name}_module PRIVATE -g)
+  endforeach()
+  libstacktrail_add_unit_test(libstacktrail/elf/elf_dlopen.test.c LIBRARY libstacktrail_failing_mmap
+    SOURCES ${libstacktrail_object_file_sources}
+    DEFINITIONS LIBSTACKTRAIL_TEST_FIRST="$<TARGET_FILE:libstacktrail_first_module>"
+      LIBSTACKTRAIL_TEST_OTHER="$<TARGET_FILE:libstacktrail_other_module>"
+    LIBRARIES Threads::Threads ${CMAKE_DL_LIBS})
+  add_dependencies(libstacktrail.elf.elf_dlopen.test libstacktrail_first_module libstacktrail_other_module)
+endif()
+
 # 64-bit DWARF: with GCC, the line tables come from the assembler, which writes
 # them in the 32-bit format.
 if(LIBSTACKTRAIL_HAVE_DWARF5 AND LIBSTACKTRAIL_HAVE_DWARF64)

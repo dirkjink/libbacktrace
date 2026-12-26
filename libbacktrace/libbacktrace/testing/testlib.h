@@ -90,7 +90,3 @@ extern void callback_three(void *vdata, uintptr_t pc, const char *symname,
                            uintptr_t symval, uintptr_t symsize);
 extern void error_callback_three(void *vdata, const char *msg, int errnum);
 extern void error_callback_create(void *data, const char *msg, int errnum);
-
-// The mean of TRIALS timings, more than two, without the lowest and the
-// highest.
-extern size_t average_time(const size_t *times, size_t trials);

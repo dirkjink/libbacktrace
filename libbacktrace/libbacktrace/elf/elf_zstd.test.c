@@ -8,14 +8,12 @@
 #include <libbacktrace/private/config.h>
 
 #include <assert.h>
-#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <time.h>
 
 #ifdef HAVE_ZSTD
 #  include <zstd.h>
@@ -25,29 +23,6 @@
 #include <libbacktrace/backtrace_supported.h>
 #include <libbacktrace/private/internal.h>
 #include <libbacktrace/testing/testlib.h>
-
-#ifndef HAVE_CLOCK_GETTIME
-
-typedef int xclockid_t;
-
-static int xclock_gettime(xclockid_t id ATTRIBUTE_UNUSED,
-                          struct timespec *ts ATTRIBUTE_UNUSED) {
-  errno = EINVAL;
-  return -1;
-}
-
-#  define clockid_t xclockid_t
-#  define clock_gettime xclock_gettime
-#  undef CLOCK_REALTIME
-#  define CLOCK_REALTIME 0
-
-#endif  // !defined(HAVE_CLOCK_GETTIME)
-
-#ifdef CLOCK_PROCESS_CPUTIME_ID
-#  define ZSTD_CLOCK_GETTIME_ARG CLOCK_PROCESS_CPUTIME_ID
-#else
-#  define ZSTD_CLOCK_GETTIME_ARG CLOCK_REALTIME
-#endif
 
 // Some tests for the local zstd inflation code.
 
@@ -450,14 +425,6 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   size_t chunk_size;
   unsigned char *uncompressed_buf;
   size_t r;
-  clockid_t cid;
-  struct timespec ts1;
-  struct timespec ts2;
-  size_t ctime;
-  size_t ztime;
-  const size_t trials = 16;
-  size_t ctimes[16];
-  size_t ztimes[16];
   static const char *const names[] = {
       "isaac_newton_opticks.txt",
       "../libgo/go/testdata/isaac_newton_opticks.txt",
@@ -578,66 +545,6 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   }
 
   printf("PASS: zstd large\n");
-
-  for (i = 0; i < trials; ++i) {
-    cid = ZSTD_CLOCK_GETTIME_ARG;
-    if (clock_gettime(cid, &ts1) < 0) {
-      if (errno == EINVAL) {
-        goto done;
-      }
-      perror("clock_gettime");
-      goto done;
-    }
-
-    if (!backtrace_uncompress_zstd(state, (unsigned char *)compressed_buf,
-                                   compressed_size, error_callback_compress,
-                                   NULL, uncompressed_buf, orig_bufsize)) {
-      fprintf(stderr, ("zstd large: "
-                       "benchmark backtrace_uncompress_zstd failed\n"));
-      ++failures;
-      goto done;
-    }
-
-    if (clock_gettime(cid, &ts2) < 0) {
-      perror("clock_gettime");
-      goto done;
-    }
-
-    ctime = (size_t)(ts2.tv_sec - ts1.tv_sec) * 1000000000;
-    ctime += (size_t)(ts2.tv_nsec - ts1.tv_nsec);
-    ctimes[i] = ctime;
-
-    if (clock_gettime(cid, &ts1) < 0) {
-      perror("clock_gettime");
-      goto done;
-    }
-
-    r = ZSTD_decompress(uncompressed_buf, orig_bufsize, compressed_buf,
-                        compressed_size);
-
-    if (clock_gettime(cid, &ts2) < 0) {
-      perror("clock_gettime");
-      goto done;
-    }
-
-    if (ZSTD_isError(r)) {
-      fprintf(stderr, "zstd large: benchmark zlib uncompress failed: %s\n",
-              ZSTD_getErrorName(r));
-      goto done;
-    }
-
-    ztime = (size_t)(ts2.tv_sec - ts1.tv_sec) * 1000000000;
-    ztime += (size_t)(ts2.tv_nsec - ts1.tv_nsec);
-    ztimes[i] = ztime;
-  }
-
-  // Toss the highest and lowest times and average the rest.
-  ctime = average_time(ctimes, trials);
-  ztime = average_time(ztimes, trials);
-
-  printf("backtrace: %zu ns\n", ctime);
-  printf("zstd     : %zu ns\n", ztime);
-  printf("ratio    : %g\n", (double)ztime / (double)ctime);
 
   goto done;
 

@@ -123,6 +123,8 @@ occurs or to gather detailed profiling information.
 
 In general the functions provided by this library are async-signal-safe,
 meaning that they may be safely called from a signal handler.
+The exceptions are `stacktrail_print()` and
+`stacktrail_print_demangled()`, which call `fprintf()`.
 That said, on systems that use `dl_iterate_phdr`, such as GNU/Linux,
 the first call to a stacktrail function will call `dl_iterate_phdr`,
 which is not in general async-signal-safe.  Therefore, programs

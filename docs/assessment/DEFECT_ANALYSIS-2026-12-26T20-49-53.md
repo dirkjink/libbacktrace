@@ -269,11 +269,11 @@ None found in the reviewed scope.
 
 ### ❔ Open questions
 
-- [ ] **10.** `./libstacktrail/libstacktrail/mmap.c:397` — Medium · Open question · resources
+- [x] **10.** `./libstacktrail/libstacktrail/mmap.c:397` — Medium · Open question · resources
   - **Missing premise** — Can a regular program state, through public calls, fill the free list with 16 non-reserved blocks, the smallest of which is at least as large as the usable part of a new, small reserve, without a suitable reserve already existing?
   - **Missing evidence** — A reachable sequence of allocations and releases with concrete block sizes before `./libstacktrail/libstacktrail/mmap.c:369–377`, or an invariant that rules it out. To be considered are the splitting in `./libstacktrail/libstacktrail/mmap.c:225–246`, the return of pages in `./libstacktrail/libstacktrail/mmap.c:304–322` and the limit in `./libstacktrail/libstacktrail/mmap.c:143–155`.
   - **Potential impact if confirmed** — `./libstacktrail/libstacktrail/mmap.c:390–402` could report success although the newly earmarked block was discarded when being added to the free list and is not available for later calls despite `./libstacktrail/libstacktrail/stacktrail.h:134–150`. The existing free blocks can still satisfy individual requests.
-  - **Result** — **Open.** Not changed. In the state described, the free list already has 16 blocks that are at least as large as the new one, so memory is there for later calls. Whether a program can reach it was not examined.
+  - **Result** — **Fixed.** If the free list is full of blocks that are large enough, `stacktrail_reserve()` requests no memory: the block would be lost, and with each further call another one. Later calls had memory in that state before, too. `reserve.test.c` fills the list with internal calls; whether a program can reach the state through public calls was not examined.
 
 ## 6. Systemic patterns
 

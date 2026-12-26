@@ -138,8 +138,9 @@ LIBSTACKTRAIL_EXPORT extern void stacktrail_free_state(
 /// Later calls take their memory from it, and ask the system only for what does
 /// not fit into the rest. So this makes a request less likely, but does not
 /// rule it out. Call it after a first backtrace, which needs far more memory
-/// than the later ones. If the reserve still has \p size bytes in one piece,
-/// this does nothing; so a program can call it again to fill the reserve up.
+/// than the later ones. If the reserve still has \p size bytes in one piece, or
+/// the library has many free blocks of that size, this does nothing; so a
+/// program can call it again to fill the reserve up.
 /// It must not be called in a signal handler.
 ///
 /// It requires that STACKTRAIL_USES_MALLOC is 0, and a state without the

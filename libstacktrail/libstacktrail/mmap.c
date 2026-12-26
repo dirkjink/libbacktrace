@@ -123,14 +123,17 @@ struct stacktrail_freelist_struct {
   size_t size;
 };
 
+// The most blocks on the free list.
+enum { FREELIST_MAX = 16 };
+
 // Free memory allocated by stacktrail_alloc.
 
 static void free_locked(struct stacktrail_state *state, void *addr,
                         size_t size) {
   // Just leak small blocks.  We don't have to be perfect.  Don't put
-  // more than 16 entries on the free list, to avoid wasting time
-  // searching when allocating a block.  If we have more than 16
-  // entries, leak the smallest entry.
+  // more than FREELIST_MAX entries on the free list, to avoid wasting
+  // time searching when allocating a block.  If we have more, leak the
+  // smallest entry.
 
   if (size >= sizeof(struct stacktrail_freelist_struct)) {
     size_t c;
@@ -146,7 +149,7 @@ static void free_locked(struct stacktrail_state *state, void *addr,
       }
       ++c;
     }
-    if (c >= 16) {
+    if (c >= FREELIST_MAX) {
       if (size <= (*ppsmall)->size) {
         return;
       }
@@ -350,6 +353,7 @@ int stacktrail_reserve(struct stacktrail_state *state, size_t size,
   size_t pagesize;
   size_t asksize;
   void *page;
+  size_t large_enough;
   int found;
 
   if (error_callback == NULL) {
@@ -366,9 +370,16 @@ int stacktrail_reserve(struct stacktrail_state *state, size_t size,
          stacktrail_sync_lock_test_and_set(&state->lock_alloc, 1) != 0) {
   }
   found = 0;
+  large_enough = 0;
   for (p = state->freelist; p != NULL && !found; p = p->next) {
-    found = p->size >= size && is_reserved(state, p);
+    if (p->size >= size) {
+      ++large_enough;
+      found = is_reserved(state, p);
+    }
   }
+  // A full list of blocks that are all large enough is a reserve too.  It could
+  // have no room for another block, which would be lost.
+  found |= large_enough >= FREELIST_MAX;
   if (state->threaded) {
     stacktrail_sync_lock_release(&state->lock_alloc);
   }

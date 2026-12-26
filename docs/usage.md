@@ -432,7 +432,8 @@ stacktrail_reserve(state, 1024 * 1024, on_error, NULL);
 - **It is no guarantee.** What does not fit into the rest of the reserve still comes
   from the system. Tables that grow need more than their final size, so be generous.
 - **Any later lookup uses it,** not only one after a crash. Call the function again to
-  fill it up; it does nothing if the reserve still has that size in one piece.
+  fill it up; it does nothing if the reserve still has that size in one piece, or if the
+  library has many free blocks of that size.
 - **Do not call it in a signal handler.**
 - **It needs `mmap()`, or `VirtualAlloc()` on Windows.** Where
   `STACKTRAIL_USES_MALLOC` is 1, it reports an error.

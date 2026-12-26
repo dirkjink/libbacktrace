@@ -241,12 +241,12 @@ No confirmed findings in the reviewed scope. The partial failures below require 
   - **Potential impact** — An access possible only with private build paths or a higher standard would violate a central promise. A passed external run closes the question for its concrete combination and the subset used by the driver.
   - **Result** — **Answered.** Yes, on Ubuntu 24.04 with GCC 13. `.github/scripts/standalone-build.sh` built the driver as C99 against an installation and ran it, static and shared. Other systems were not checked this way.
 
-- [ ] **8.** Reach of the private header and of the shared test object — `./libstacktrail/libstacktrail/private/internal.h` and `./libstacktrail/libstacktrail/testing/testlib.c` · Open question · Potential Medium
+- [x] **8.** Reach of the private header and of the shared test object — `./libstacktrail/libstacktrail/private/internal.h` and `./libstacktrail/libstacktrail/testing/testlib.c` · Open question · Potential Medium
   - **Affected unit/scope** — Incremental ELF64 builds, static package and small test programs such as libstacktrail.sort.test and libstacktrail.private.platform_config.test.
   - **Unresolved premise** — What do the shared dependencies actually cost for typical changes, and which archive members are included in the programs because of the test helper?
   - **Needed evidence** — Dependency files, separate measurements for preprocessing, code generation and linking for typical changes, change frequency, link maps and symbol sizes with documented cache, LTO, unity and section options.
   - **Potential impact** — Frequent, measurably expensive recompilation or dominating foreign program parts would justify a narrower physical boundary. If the costs are low, the shared definition remains defensible in view of the small production variant.
-  - **Result** — **Open.** Not changed. The costs were not measured, and without numbers there is no reason to split the header or the test helper.
+  - **Result** — **Not changed, intended.** The costs were not measured. The library is small, and a split would mean more files and includes to maintain. To be taken up again if the time of a build becomes a problem.
 
 ## 6. Systemic patterns
 

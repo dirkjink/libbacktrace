@@ -21,7 +21,7 @@ package: [docs/guide/adding-a-package.md](https://dirkjink.github.io/cmake-canon
 ```sh
 cmake --workflow --preset ci                      # build and tests, warnings as errors
 cmake --preset tidy && cmake --build --preset tidy   # clang-tidy, findings are errors
-clang-format --dry-run --Werror $(git ls-files '*.h' '*.c')   # clang-format 19 or newer
+clang-format --dry-run --Werror $(git ls-files '*.h' '*.c' '*.hpp' '*.cpp')   # clang-format 20, as in CI
 codespell
 reuse lint                                        # copyright and license of every file
 ```

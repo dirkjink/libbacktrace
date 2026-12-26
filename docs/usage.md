@@ -474,10 +474,14 @@ standard library as the program, libstdc++ or libc++, because its functions retu
 | also see the functions that were inlined there | `frames()` |
 | find the module, for [another run](#save-addresses-for-another-run) | `find_module()` |
 | learn why a name is missing | `set_error_handler()`, before the first lookup |
+| take the memory from a `std::pmr::memory_resource` | `stacktrail::pmr::stacktrace` |
 
 `static` functions compiled by GCC appear without namespace and parameters, because GCC
 leaves them out of the debug information. Each lookup reads the debug information
 again: to get the name, the file and the line of an entry, call `frames()` once.
+
+Without memory, `current()` returns an empty trace, and a lookup throws
+`std::bad_alloc`. The next call tries again.
 
 Do not use this library in a signal handler, because it allocates memory. Save the
 addresses with `stacktrail_simple()` there, and turn them into entries later with
@@ -676,8 +680,9 @@ the program has unloaded it. What follows depends on the system:
   the address of an unloaded one. This works in a signal handler, too, but takes
   longer and needs memory: to avoid that, make a lookup for an address in the
   module after loading it. If a file was changed and is loaded again at
-  the same address, the names stay those of the old file. While a lookup runs, no
-  other thread may unload the module of the address.
+  the same address, the names stay those of the old file. Without memory for the new
+  module, a lookup finds no names, and the next one tries again. While a lookup runs,
+  no other thread may unload the module of the address.
 - **With another C library or an older glibc, on macOS, and on Windows without the
   flag THREADED**, a module that is loaded after the first lookup is unknown:
   `stacktrail_module()` gives no name for it. If it is at the address of an
@@ -685,8 +690,8 @@ the program has unloaded it. What follows depends on the system:
   THREADED.
 - **On Windows, a state with the flag THREADED** also knows DLLs that are loaded
   after its first lookup. It reads them at the next one, which takes longer
-  then. A DLL that is unloaded before that is not read, so its addresses have no
-  names. Loading and unloading ever new DLLs, or the same one at ever new
+  then, or later if there was not enough memory. A DLL that is unloaded before that is
+  not read, so its addresses have no names. Loading and unloading ever new DLLs, or the same one at ever new
   addresses, takes more memory each time.
 
 A Windows plugin with its own copy of the library can be unloaded: the copy

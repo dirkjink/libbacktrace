@@ -14,6 +14,7 @@
 #include <libstacktrail/private/internal.h>
 #include <libstacktrail/stacktrail.h>
 
+#include <errno.h>
 #include <inttypes.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -46,6 +47,8 @@ static int fails(void) {
   if (fail_once) {
     fail_at_alloc = 0;
   }
+  // Like the real functions.
+  errno = ENOMEM;
   return 1;
 }
 

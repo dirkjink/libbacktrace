@@ -812,6 +812,58 @@ static void test_failing_allocations(void) {
   check_that("failing allocations are reported", all_reported);
 }
 
+// Lookups with one state: each allocation of the first one fails in turn, and
+// with it all that follow, then the same in a second one, and then none.
+static void test_retry(int flags) {
+  static struct dwarf_unit_sections sections;
+  const struct unit_options options = plain_unit(4, START);
+  int has_failed = 1;
+  int has_lines_only = 0;
+
+  memset(&sections, 0, sizeof sections);
+  (void)add_unit(&sections, &options);
+  for (uint64_t i = 1; has_failed; ++i) {
+    struct lookup result;
+    struct stacktrail_state *dwarf_state;
+    uint64_t live;
+    int line;
+
+    memset(&result, 0, sizeof result);
+    dwarf_state = read_units(&sections, NULL, 0, flags, &result);
+    if (dwarf_state == NULL) {
+      check_that("read the units", 0);
+      return;
+    }
+    set_fail_at_alloc(get_nr_allocs() + i);
+    (void)stacktrail_pcinfo(dwarf_state, INLINED, lookup_on_frame,
+                            lookup_on_error, &result);
+    has_failed = result.errors > 0;
+    line = result.calls > 0 ? result.frames[0].line : 0;
+    has_lines_only |= has_failed && line > 0;
+
+    live = get_nr_live_allocs();
+    memset(&result, 0, sizeof result);
+    set_fail_at_alloc(get_nr_allocs() + i);
+    (void)stacktrail_pcinfo(dwarf_state, INLINED, lookup_on_frame,
+                            lookup_on_error, &result);
+    // It can need one allocation less than the first, and then has everything.
+    check_that("a second failure is reported and takes no line away",
+               result.calls > 0 && result.frames[0].line == line &&
+                   (result.errors > 0 ||
+                    strcmp(result.frames[0].function, "inner") == 0));
+    check_that("a second failure keeps no memory",
+               flags == 0 || get_nr_live_allocs() == live);
+
+    set_fail_at_alloc(0);
+    memset(&result, 0, sizeof result);
+    (void)stacktrail_pcinfo(dwarf_state, INLINED, lookup_on_frame,
+                            lookup_on_error, &result);
+    check_inlined_line("lookup after two failures", &result);
+    check_that("no error after two failures", result.errors == 0);
+  }
+  check_that("a lookup had only the lines", has_lines_only);
+}
+
 // An error callback in place of a second thread: when an allocation of the
 // first lookup fails, the other one reads the same unit without a failure.
 struct second_thread {
@@ -891,12 +943,14 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   //   the gap, there is none; a unit that cannot be read is reported and does
   //   not hide the others; damaged units end without a crash; a failing
   //   allocation is reported, and does not take away what another thread has
-  //   read.
+  //   read; the next lookup reads what is missing.
   // Why it matters: a compiler produces few of these forms, so the
   //   backtrace of a real program does not cover them.
 #ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
   test_failing_allocations();
+  test_retry(0);
 #  if STACKTRAIL_SUPPORTS_THREADS
+  test_retry(STACKTRAIL_FLAG_THREADED);
   test_failure_of_one_thread();
 #  endif
 #endif

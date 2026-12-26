@@ -295,7 +295,6 @@ static void test_partly_read(const char *program, int flags) {
         stacktrail_alloc(test_state, BLOCK, error_callback_create, NULL);
     struct lookup result;
     uintptr_t address;
-    int is_unit_lost;
 
     if (block == NULL) {
       exit(EXIT_FAILURE);
@@ -307,18 +306,12 @@ static void test_partly_read(const char *program, int flags) {
     stacktrail_free(test_state, block, size, error_callback_create, NULL);
     result = lines_of(test_state, address);
     has_line_now = has_line(&result, &first);
-    // The lookup itself had too little memory for the lines, and has said so.
-    // They are not read again, but the symbols are there.
-    is_unit_lost =
-        result.errors > 0 && strcmp(result.message, failing_mmap_name()) == 0;
     set_mmap_fails(0);
 
     // Half of the states never get enough memory for the first plugin.
     if (size / STEP % 2 == 0) {
       result = lines_of(test_state, address);
-      check_that("a plugin is read again",
-                 has_line(&result, &first) ||
-                     (is_unit_lost && is_named(&result, &first)));
+      check_that("a plugin is read again", has_line(&result, &first));
       result = symbol_of(test_state, address);
       check_symbol("its symbol", &result, first.function, address);
     }

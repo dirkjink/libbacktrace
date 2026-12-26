@@ -10,6 +10,7 @@
 #include <libstacktrail/private/internal.h>
 #include <libstacktrail/stacktrail.h>
 
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -662,9 +663,10 @@ struct unit {
   // Absolute file name, only set if needed.
   const char *abs_filename;
 
-  // Lines and functions.  This is NULL if they have not been read, and
-  // &unusable_unit_code if there are no lines or they could not be read.  If
-  // only the functions could not be read, it has the lines alone.
+  // Lines and functions.  This is NULL if they have not been read, also for
+  // lack of memory, and &unusable_unit_code if there are no lines or they
+  // cannot be read.  If only the functions could not be read, it has the lines
+  // alone.
   const struct unit_code *code;
 };
 
@@ -679,6 +681,9 @@ struct unit_code {
   // PC ranges to function.
   struct function_addrs *function_addrs;
   size_t function_addrs_count;
+  // Whether there was not enough memory for the functions, so that it is worth
+  // another try.
+  int is_incomplete;
 };
 
 static const struct unit_code unusable_unit_code;
@@ -4584,36 +4589,98 @@ static const struct unit_code *load_unit_code(
   return stacktrail_atomic_load_pointer(&u->code);
 }
 
-// Read the lines and functions of U.  Returns &unusable_unit_code if there are
-// no lines or they cannot be read.  If only the functions cannot be read,
-// returns the lines alone.  Sets *IS_COMPLETE to whether both were read, so it
-// is 0 too for a unit without lines, which is no error.
+// The error callback for one unit and its argument, and whether memory ran out.
+
+struct unit_errors {
+  stacktrail_error_callback error_callback;
+  void *data;
+  int is_out_of_memory;
+};
+
+static void unit_error(void *data, const char *msg, int errnum) {
+  struct unit_errors *errors = (struct unit_errors *)data;
+
+  if (errnum == ENOMEM) {
+    errors->is_out_of_memory = 1;
+  }
+  errors->error_callback(errors->data, msg, errnum);
+}
+
+// Read the lines and functions of U.  OLD is what an earlier call has read when
+// the memory was not enough for the functions, or NULL.  Returns
+// &unusable_unit_code if there are no lines or they cannot be read.  If only
+// the functions cannot be read, returns the lines alone.  Returns OLD, or NULL,
+// if memory ran out and nothing more was read than before.
 
 static const struct unit_code *read_unit_code(
     struct stacktrail_state *state, struct dwarf_data *ddata, struct unit *u,
-    stacktrail_error_callback error_callback, void *data, int *is_complete) {
+    const struct unit_code *old, stacktrail_error_callback error_callback,
+    void *data) {
+  struct unit_errors errors = {error_callback, data, 0};
   struct unit_code *code;
   struct line_header lhdr;
 
-  *is_complete = 0;
-  code = ((struct unit_code *)stacktrail_alloc(state, sizeof *code,
-                                               error_callback, data));
+  code = ((struct unit_code *)stacktrail_alloc(state, sizeof *code, unit_error,
+                                               &errors));
   if (code == NULL) {
-    return &unusable_unit_code;
+    return old;
   }
   memset(code, 0, sizeof *code);
-  if (!read_line_info(state, ddata, error_callback, data, u, &lhdr,
-                      &code->lines, &code->lines_count)) {
+  if (!read_line_info(state, ddata, unit_error, &errors, u, &lhdr, &code->lines,
+                      &code->lines_count)) {
     stacktrail_free(state, code, sizeof *code, error_callback, data);
-    return &unusable_unit_code;
+    return errors.is_out_of_memory ? old : &unusable_unit_code;
   }
 
   // If not threaded, reuse DDATA->FVEC for better memory consumption.
-  *is_complete =
-      read_function_info(state, ddata, &lhdr, error_callback, data, u,
-                         state->threaded ? NULL : &ddata->fvec,
-                         &code->function_addrs, &code->function_addrs_count);
+  if (!read_function_info(state, ddata, &lhdr, unit_error, &errors, u,
+                          state->threaded ? NULL : &ddata->fvec,
+                          &code->function_addrs, &code->function_addrs_count)) {
+    code->is_incomplete = errors.is_out_of_memory;
+    if (code->is_incomplete && old != NULL) {
+      // The same lines again, which nobody has seen yet.
+      free_line_names(state, lhdr.filenames, lhdr.filenames_count,
+                      error_callback, data);
+      stacktrail_free(state, code->lines,
+                      (code->lines_count + 1) * sizeof *code->lines,
+                      error_callback, data);
+      stacktrail_free(state, code, sizeof *code, error_callback, data);
+      code = NULL;
+    }
+  }
   free_line_header(state, &lhdr, error_callback, data);
+  return code != NULL ? code : old;
+}
+
+// Return the lines and functions of U, and read them if that was not done yet
+// or if memory ran out the last time.  Returns &unusable_unit_code if there are
+// no lines or they cannot be read, and NULL if there is not enough memory now.
+
+static const struct unit_code *get_unit_code(
+    struct stacktrail_state *state, struct dwarf_data *ddata, struct unit *u,
+    stacktrail_error_callback error_callback, void *data) {
+  const struct unit_code *old = load_unit_code(state, u);
+  const struct unit_code *code;
+
+  if (old != NULL && !old->is_incomplete) {
+    return old;
+  }
+  code = read_unit_code(state, ddata, u, old, error_callback, data);
+  if (code == old) {
+    return old;
+  }
+
+  // When running in threaded mode, another thread can do the same
+  // simultaneously.  It presumably read the same information; we just leak one
+  // of the two.  But if something failed here, keep what the other one has
+  // read.
+  if (!state->threaded) {
+    u->code = code;
+  } else if (code != &unusable_unit_code && !code->is_incomplete) {
+    stacktrail_atomic_store_pointer(&u->code, code);
+  } else if (!stacktrail_sync_bool_compare_and_swap(&u->code, old, code)) {
+    code = load_unit_code(state, u);
+  }
   return code;
 }
 
@@ -4704,7 +4771,6 @@ static int dwarf_lookup_pc(struct stacktrail_state *state,
   struct unit_addrs *entry;
   int found_entry;
   struct unit *u;
-  int new_data;
   const struct unit_code *code;
   struct line *ln;
   const struct function_addrs *fmatch;
@@ -4756,52 +4822,20 @@ static int dwarf_lookup_pc(struct stacktrail_state *state,
     return 0;
   }
 
-  // We need the code field of u.  If it is not set, we need to set it.  When
-  // running in threaded mode, we need to allow for the possibility that some
-  // other thread is setting it simultaneously.
-
-  u = entry->u;
-  code = load_unit_code(state, u);
-
   // Skip units with no useful line number information by walking
-  // backward.
-  while (code == &unusable_unit_code && entry > ddata->addrs &&
-         pc >= (entry - 1)->low && pc < (entry - 1)->high) {
-    --entry;
+  // backward, to see if there is a better compilation unit for this PC.
+  while (1) {
     u = entry->u;
-    code = load_unit_code(state, u);
+    code = get_unit_code(state, ddata, u, error_callback, data);
+    if ((code != NULL && code != &unusable_unit_code) ||
+        entry == ddata->addrs || pc < (entry - 1)->low ||
+        pc >= (entry - 1)->high) {
+      break;
+    }
+    --entry;
   }
 
-  new_data = 0;
-  if (code == NULL) {
-    int is_complete;
-
-    // We have never read the line information for this unit.  Read
-    // it now.
-    code = read_unit_code(state, ddata, u, error_callback, data, &is_complete);
-    new_data = 1;
-
-    // If another thread is simultaneously writing, it presumably read the same
-    // information, and we don't care which one we wind up with; we just leak
-    // the other one.  But if something failed here, for example because
-    // memory ran out, keep what another thread has read.
-    if (!state->threaded) {
-      u->code = code;
-    } else if (is_complete) {
-      stacktrail_atomic_store_pointer(&u->code, code);
-    } else if (!stacktrail_sync_bool_compare_and_swap(&u->code, NULL, code)) {
-      code = load_unit_code(state, u);
-    }
-  }
-
-  if (code == &unusable_unit_code) {
-    // If reading the line number information failed in some way,
-    // try again to see if there is a better compilation unit for
-    // this PC.
-    if (new_data) {
-      return dwarf_lookup_pc(state, ddata, pc, callback, error_callback, data,
-                             found);
-    }
+  if (code == NULL || code == &unusable_unit_code) {
     return stacktrail_report_frame(state, callback, data, pc, NULL, 0,
                                    dwarf_symname(state, pc), 0, 0);
   }

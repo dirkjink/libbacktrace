@@ -61,11 +61,11 @@ AddressSanitizer). Compiled with `-g`, the program prints:
 
 ```text
 cannot open missing.conf
-    #0 0x64a26473f550 in load_config /home/user/main.c:9
-    #1 0x64a26473f597 in main /home/user/main.c:17
-    #2 0x7c24b922a1c9 in __libc_start_call_main ../sysdeps/nptl/libc_start_call_main.h:58
-    #3 0x7c24b922a28a in __libc_start_main_impl ../csu/libc-start.c:360
-    #4 0x64a26473f434 in _start+0x24
+    #0 0x64653681c566 in load_config /home/user/main.c:9
+    #1 0x64653681c5ad in main /home/user/main.c:17
+    #2 0x753d4aa2a1c9 in __libc_start_call_main ../sysdeps/nptl/libc_start_call_main.h:58
+    #3 0x753d4aa2a28a in __libc_start_main_impl ../csu/libc-start.c:360
+    #4 0x64653681c434 in _start+0x24
 ```
 
 The last frame has no debug information, so it shows the symbol and the offset in it.

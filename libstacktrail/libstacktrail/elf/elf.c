@@ -1934,6 +1934,54 @@ struct phdr_data {
   int is_first;
 };
 
+#ifdef HAVE_DL_ITERATE_PHDR
+
+// Record the module INFO for stacktrail_module.  IS_FIRST says that it is the
+// executable, which most systems give no name, and musl the one it was started
+// with.  Without /proc, that or the name of the opened file has to do.
+
+static void elf_add_segments(struct phdr_data *pd,
+                             const struct dl_phdr_info *info, int is_first) {
+  struct stacktrail_base_address base_address;
+  const char *filename = NULL;
+  size_t i;
+
+  if (is_first) {
+    size_t size;
+
+    filename = elf_readlink(pd->state, "/proc/self/exe", pd->error_callback,
+                            pd->data, &size);
+  }
+  if (filename == NULL) {
+    const char *name = info->dlpi_name;
+
+    if (name == NULL || name[0] == '\0') {
+      if (!is_first) {
+        return;
+      }
+      name = pd->exe_filename;
+    }
+    filename =
+        stacktrail_module_name(pd->state, name, pd->error_callback, pd->data);
+    if (filename == NULL) {
+      return;
+    }
+  }
+
+  base_address.m = info->dlpi_addr;
+  for (i = 0; i < info->dlpi_phnum; ++i) {
+    if (info->dlpi_phdr[i].p_type == PT_LOAD) {
+      const uintptr_t address = info->dlpi_phdr[i].p_vaddr;
+
+      stacktrail_add_segment(
+          pd->state, filename, stacktrail_add_base(address, base_address),
+          info->dlpi_phdr[i].p_memsz, address, pd->error_callback, pd->data);
+    }
+  }
+}
+
+#endif  // defined (HAVE_DL_ITERATE_PHDR)
+
 // Callback passed to dl_iterate_phdr.  Load debug info from shared
 // libraries.
 
@@ -1952,6 +2000,9 @@ static int
 
   is_first = pd->is_first;
   pd->is_first = 0;
+#ifdef HAVE_DL_ITERATE_PHDR
+  elf_add_segments(pd, info, is_first);
+#endif
 
   // The first call is for the executable.  If its descriptor is still open, it
   // is a PIE, whose address we learn here.  Most systems give it no name.
@@ -1989,6 +2040,11 @@ static int
 
   return 0;
 }
+
+// The modules that are loaded later are not read.
+
+void stacktrail_update_modules(
+    struct stacktrail_state *state ATTRIBUTE_UNUSED) {}
 
 // Initialize the backtrace data we need from an ELF executable.  At
 // the ELF level, all we need to do is find the debug info

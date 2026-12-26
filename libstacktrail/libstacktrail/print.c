@@ -7,8 +7,9 @@
 // and Clang:
 //
 //     #0 0x401234 in function file.c:12
-//     #1 0x401300 in symbol+0x1c
-//     #2 0x401400 in ???
+//     #1 0x401300 in symbol+0x1c (/path/program+0x1300)
+//     #2 0x7f0000001400 in ??? (/path/library.so+0x1400)
+//     #3 0x10 in ???
 
 #include <libstacktrail/private/config.h>
 #include <libstacktrail/private/internal.h>
@@ -74,17 +75,31 @@ static void error_callback(void *data, const char *msg, int errnum) {
   fputc('\n', stderr);
 }
 
+// Print the module at the end of a line, if there is one.
+
+static void print_module_callback(void *data, uintptr_t addr ATTRIBUTE_UNUSED,
+                                  const char *filename,
+                                  uintptr_t file_address) {
+  const struct print_data *pdata = (const struct print_data *)data;
+
+  if (filename != NULL) {
+    fprintf(pdata->f, " (%s+0x%" PRIxPTR ")", filename, file_address);
+  }
+}
+
 // Print one level of a backtrace if we couldn't get a file or function name.
 // Use syminfo to try to get a symbol name.
 
 static void print_symbol(struct print_data *pdata, uintptr_t pc,
                          const char *symname, uintptr_t symval) {
   if (symname == NULL) {
-    fprintf(pdata->f, "    #%d 0x%" PRIxPTR " in ???\n", pdata->index, pc);
+    fprintf(pdata->f, "    #%d 0x%" PRIxPTR " in ???", pdata->index, pc);
   } else {
-    fprintf(pdata->f, "    #%d 0x%" PRIxPTR " in %s+0x%" PRIxPTR "\n",
-            pdata->index, pc, readable_name(pdata, symname), pc - symval);
+    fprintf(pdata->f, "    #%d 0x%" PRIxPTR " in %s+0x%" PRIxPTR, pdata->index,
+            pc, readable_name(pdata, symname), pc - symval);
   }
+  stacktrail_find_module(pdata->state, pc, print_module_callback, pdata);
+  fputc('\n', pdata->f);
   ++pdata->index;
 }
 

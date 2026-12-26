@@ -84,6 +84,8 @@ struct stacktrail_state {
   syminfo syminfo_fn;
   // The data to pass to SYMINFO_FN.
   struct stacktrail_list_entry *syminfo_data;
+  // The modules that were loaded, for stacktrail_module.
+  struct stacktrail_list_entry *modules;
   // For Windows: what is known of the DLLs that the program loads later.
   void *follower;
   // Whether initializing the file/line information failed.
@@ -164,6 +166,13 @@ extern int stacktrail_open(const char *filename,
 extern int stacktrail_open_module(struct stacktrail_state *state, void *module,
                                   stacktrail_error_callback error_callback,
                                   void *data, int *does_not_exist);
+
+// Return the path of the loaded MODULE in UTF-8, in memory from
+// stacktrail_alloc, or NULL after an error.
+extern char *stacktrail_module_path(struct stacktrail_state *state,
+                                    void *module,
+                                    stacktrail_error_callback error_callback,
+                                    void *data);
 
 #endif
 
@@ -293,6 +302,35 @@ extern int stacktrail_initialize(struct stacktrail_state *state,
                                  const char *filename, int descriptor,
                                  stacktrail_error_callback error_callback,
                                  void *data, fileline *fileline_fn);
+
+// Return a copy of NAME for stacktrail_add_segment: the system can release the
+// name of a module that is unloaded.  Return NULL without memory.
+
+extern const char *stacktrail_module_name(
+    struct stacktrail_state *state, const char *name,
+    stacktrail_error_callback error_callback, void *data);
+
+// Record that SIZE bytes at START belong to the module FILENAME, whose file has
+// them at FILE_ADDRESS.  The readers call this for a state without FILE_ONLY.
+// FILENAME must stay valid.
+
+extern void stacktrail_add_segment(struct stacktrail_state *state,
+                                   const char *filename, uintptr_t start,
+                                   uintptr_t size, uintptr_t file_address,
+                                   stacktrail_error_callback error_callback,
+                                   void *data);
+
+// Pass the module of ADDR to CALLBACK.  STATE is initialized.
+
+extern void stacktrail_find_module(struct stacktrail_state *state,
+                                   uintptr_t addr,
+                                   stacktrail_module_callback callback,
+                                   void *data);
+
+// Record the modules that were loaded since the last lookup, if the platform
+// follows them.  Like stacktrail_initialize, each file format has its own.
+
+extern void stacktrail_update_modules(struct stacktrail_state *state);
 
 // The last step of stacktrail_initialize: store the function that returns
 // symbols in STATE, SYMS if FOUND_SYM and else NOSYMS, unless another thread

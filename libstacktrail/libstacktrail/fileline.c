@@ -359,6 +359,28 @@ int stacktrail_syminfo(struct stacktrail_state *state, uintptr_t addr,
   return 1;
 }
 
+// Given an address, find the module that it is in.
+
+int stacktrail_module(struct stacktrail_state *state, uintptr_t addr,
+                      stacktrail_module_callback callback,
+                      stacktrail_error_callback error_callback, void *data) {
+  if (error_callback == NULL) {
+    error_callback = stacktrail_ignore_error;
+  }
+
+  if (state->file_only) {
+    error_callback(data, "no modules with a state for a single file", 0);
+    return 0;
+  }
+
+  if (!fileline_initialize(state, error_callback, data)) {
+    return 0;
+  }
+
+  stacktrail_find_module(state, addr, callback, data);
+  return 1;
+}
+
 // What stacktrail_symbol_fileline passes through the symbol lookup.
 
 struct symbol_fileline_data {

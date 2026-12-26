@@ -178,11 +178,11 @@ static void test_demangled(struct stacktrail_state *test_state) {
   test_state->syminfo_fn = one_symbol;
   (void)print_to_text(test_state, 0, text, sizeof text);
   check_that("a symbol with a demangler",
-             strstr(text, " in <a_symbol>+0x12\n") != NULL);
+             strstr(text, " in <a_symbol>+0x12 (") != NULL);
   test_state->syminfo_fn = no_symbol;
   (void)print_to_text(test_state, 0, text, sizeof text);
   check_that("no name for the demangler",
-             strstr(text, " in ???\n") != NULL && strstr(text, "<") == NULL);
+             strstr(text, " in ??? (") != NULL && strstr(text, "<") == NULL);
   demangle_names = NULL;
   with_demangler = 0;
 }
@@ -221,7 +221,10 @@ static void test_flags(const char *program, int flags) {
   test_state->syminfo_fn = one_symbol;
   (void)print_to_text(test_state, 0, text, sizeof text);
   check_that("an address with a symbol",
-             strstr(text, " in a_symbol+0x12\n") != NULL);
+             strstr(text, " in a_symbol+0x12 (") != NULL);
+  check_that("its module", strstr(text, "print.test") != NULL &&
+                               strstr(text, "+0x") != NULL &&
+                               strstr(text, ")\n") != NULL);
   memset(high, 'f', sizeof high - 1);
   high[sizeof high - 1] = '\0';
   high[sizeof high - 2] = '0';
@@ -241,7 +244,7 @@ static void test_flags(const char *program, int flags) {
   test_state->fileline_fn = no_line;
   test_state->syminfo_fn = no_symbol;
   (void)print_to_text(test_state, 0, text, sizeof text);
-  check_that("an unknown address", strstr(text, " in ???\n") != NULL);
+  check_that("an unknown address", strstr(text, " in ??? (") != NULL);
   test_state->syminfo_fn = symbol_error;
   check_that("an error does not go into the file",
              print_to_text(test_state, 0, text, sizeof text) == 0);
@@ -260,9 +263,10 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   one has the name of its function and this file, and is missing if it is
   //   skipped; the end marker of the stack is not printed; a symbol is printed
   //   with the offset of the address, both in full; an unknown address with
-  //   question marks; the demangler gets every name, and what it returns is
-  //   printed, or the name itself if that is NULL; an error goes to the
-  //   standard error output and not into the file.
+  //   question marks; both with the module, if the address is in one; the
+  //   demangler gets every name, and what it returns is printed, or the name
+  //   itself if that is NULL; an error goes to the standard error output and
+  //   not into the file.
   // Why it matters: stacktrail_print() is the shortest way to a backtrace,
   //   and what a user sends with an error report.
   for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {

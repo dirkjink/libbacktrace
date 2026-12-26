@@ -74,10 +74,10 @@ cannot open missing.conf
     #1 0x64653681c5ad in main /home/user/main.c:17
     #2 0x753d4aa2a1c9 in __libc_start_call_main ../sysdeps/nptl/libc_start_call_main.h:58
     #3 0x753d4aa2a28a in __libc_start_main_impl ../csu/libc-start.c:360
-    #4 0x64653681c434 in _start+0x24
+    #4 0x64653681c434 in _start+0x24 (/home/user/main+0x1434)
 ```
 
-The last frame has no debug information, so it shows the symbol and the offset in it.
+The last frame has no debug information, so it shows the symbol and the offset in it, and the file with the address there.
 
 The [usage guide](docs/usage.md) shows how to print backtraces, handle crashes and ship without debug information.
 

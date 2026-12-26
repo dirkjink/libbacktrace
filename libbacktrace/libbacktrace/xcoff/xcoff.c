@@ -1544,6 +1544,12 @@ static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
         backtrace_release_view(state, &view, error_callback, data);
         return 1;
       }
+      // This was the right member if its symbols are in the list, even if a
+      // later step failed.
+      if (*found_sym) {
+        backtrace_release_view(state, &view, error_callback, data);
+        break;
+      }
     }
 
     // Read offset of next archive member.
@@ -1656,7 +1662,8 @@ int backtrace_initialize(struct backtrace_state *state,
   memset(&zero_base_address, 0, sizeof zero_base_address);
   ret = xcoff_add(state, descriptor, 0, zero_base_address, error_callback, data,
                   &xcoff_fileline_fn, &found_sym, 1);
-  if (!ret) {
+  // The symbols are in the list even if a later step failed.
+  if (!ret && !found_sym) {
     return 0;
   }
 

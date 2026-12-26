@@ -167,6 +167,25 @@ static struct object_file xcoff_debug_file(void) {
   return file;
 }
 
+// The same with the symbol "outer" at 0x10, as in the DWARF, and a wrong
+// version of the unit if IS_DAMAGED is not 0.
+static struct object_file xcoff_symbol_and_debug_file(int is_damaged) {
+  // .text and the DWARF sections, of which .dwinfo has the first content.
+  const size_t sections = 6;
+  const size_t info = (IS_64 ? 24U : 20U) + (sections * (IS_64 ? 72U : 40U));
+  struct object_file file = xcoff_debug_file();
+
+  if (is_damaged) {
+    object_file_set(&file, info + 4, 0x7777, 2);
+  }
+  object_file_set(&file, 8, file.size, IS_64 ? 8 : 4);
+  object_file_set(&file, IS_64 ? 20 : 12, 2, 4);
+  put_symbol(&file, TEXT_BASE + TEXT_OFFSET + 0x10, 4, 0x20, 0x20);
+  object_file_put(&file, 11, 4);  // size of the string table
+  object_file_put_text(&file, ".outer", 7);
+  return file;
+}
+
 // A symbol with an auxiliary entry of which the test sets the first bytes.
 static size_t put_line_symbol(struct object_file *file, uint64_t value,
                               uint32_t name, uint32_t type, uint32_t class) {
@@ -413,6 +432,28 @@ static void test_lines(const char *path) {
 #endif
 }
 
+static void check_damaged_dwarf(const char *test, const struct lookup *result,
+                                uintptr_t value) {
+  check_that(test, result->errors == 1 &&
+                       strstr(result->message, "DWARF version") != NULL &&
+                       result->calls == 1 &&
+                       strcmp(result->name, "outer") == 0 &&
+                       result->value == value);
+}
+
+// DWARF that cannot be used does not hide the symbols.
+static void test_symbols_with_damaged_dwarf(const char *path) {
+  const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
+  struct object_file file = xcoff_symbol_and_debug_file(0);
+  struct lookup result;
+
+  result = object_file_syminfo(&file, path, text + 0x18);
+  check_symbol("symbol next to DWARF", &result, "outer", text + 0x10);
+  file = xcoff_symbol_and_debug_file(1);
+  result = object_file_syminfo(&file, path, text + 0x18);
+  check_damaged_dwarf("symbol next to damaged DWARF", &result, text + 0x10);
+}
+
 // Programs and shared objects whose text is not at the usual address of AIX,
 // as single files: their addresses count.
 static void test_other_address(const char *path) {
@@ -555,33 +596,40 @@ static void put_decimal(struct object_file *file, size_t value, size_t width) {
   object_file_put_bytes(file, text, width);
 }
 
+// For NEXT below: the next member follows. No member is at this offset.
+enum { NEXT_FOLLOWS = 1 };
+
+// Append the member NAME with CONTENT, which refers to the member at NEXT.
+static void put_member(struct object_file *file, const char *name,
+                       const struct object_file *content, size_t next) {
+  const size_t length = strlen(name);
+  const size_t start = (file->size + 112 + length + 3) & ~(size_t)1;
+  const size_t end = (start + content->size + 1) & ~(size_t)1;
+
+  put_decimal(file, content->size, 20);
+  put_decimal(file, next == NEXT_FOLLOWS ? end : next, 20);
+  for (int j = 0; j < 17; ++j) {
+    put_decimal(file, 0, 4);
+  }
+  put_decimal(file, length, 4);
+  object_file_put_bytes(file, name, length);
+  object_file_pad(file, start);
+  object_file_put_bytes(file, content->data, content->size);
+  object_file_pad(file, end);
+}
+
 // A big archive with CONTENT twice: as "other.o" and as "shr.o". The last
 // member refers to NEXT.
 static struct object_file archive_file(const struct object_file *content,
                                        size_t next) {
-  static const char *const names[] = {"other.o", "shr.o"};
   struct object_file file = {.size = 0};
 
   object_file_put_text(&file, "<bigaf>\n", 8);
   object_file_pad(&file, 68);
   put_decimal(&file, 128, 20);
   object_file_pad(&file, 128);
-  for (size_t i = 0; i < 2; ++i) {
-    const size_t length = strlen(names[i]);
-    const size_t start = (file.size + 112 + length + 3) & ~(size_t)1;
-    const size_t end = (start + content->size + 1) & ~(size_t)1;
-
-    put_decimal(&file, content->size, 20);
-    put_decimal(&file, i == 0 ? end : next, 20);
-    for (int j = 0; j < 17; ++j) {
-      put_decimal(&file, 0, 4);
-    }
-    put_decimal(&file, length, 4);
-    object_file_put_bytes(&file, names[i], length);
-    object_file_pad(&file, start);
-    object_file_put_bytes(&file, content->data, content->size);
-    object_file_pad(&file, end);
-  }
+  put_member(&file, "other.o", content, NEXT_FOLLOWS);
+  put_member(&file, "shr.o", content, next);
   return file;
 }
 
@@ -738,12 +786,36 @@ static void test_damaged_archives(const char *path) {
   loaded_size = 0;
 }
 
+// A member with symbols and damaged DWARF, and one with the same name that is
+// not for this size: the second one does not hide the symbols of the first.
+static void test_members_with_one_name(const char *path) {
+  const uintptr_t text = MODULE_START + TEXT_OFFSET;
+  const struct object_file program = xcoff_debug_file();
+  const struct object_file foreign = {.size = 128};
+  struct object_file module = xcoff_symbol_and_debug_file(1);
+  struct object_file archive;
+  struct lookup result;
+  char archive_path[4200];
+
+  absolute_path(archive_path, sizeof archive_path, path, ".a");
+  object_file_set(&module, FLAGS_OFFSET, F_SHROBJ, 2);
+  archive = archive_file(&module, NEXT_FOLLOWS);
+  put_member(&archive, "shr.o", &foreign, 0);
+  object_file_write(&archive, archive_path);
+  load_module(archive_path, "shr.o", MODULE_START);
+  result = object_file_syminfo(&program, path, text + 0x18);
+  check_damaged_dwarf("two members with one name", &result, text + 0x10);
+  loaded_size = 0;
+  object_file_remove(archive_path);
+}
+
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
 
 static void test_damage(const char *path) {
   const uintptr_t text = (uintptr_t)(TEXT_BASE + TEXT_OFFSET);
   const struct object_file files[] = {xcoff_file(), xcoff_debug_file(),
-                                      xcoff_lines_file(TWO_INCLUDES, 10)};
+                                      xcoff_lines_file(TWO_INCLUDES, 10),
+                                      xcoff_symbol_and_debug_file(0)};
 
   for (size_t i = 0; i < sizeof files / sizeof files[0]; ++i) {
     // The second one has no symbols.
@@ -766,7 +838,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // Success criteria: an address inside a function gives its name without
   //   the period of the file, its start and size, or its file and line; an
   //   address behind its end and a variable give no name; what is missing
-  //   gives one error that says so; a damaged file ends without a crash, and
+  //   gives one error that says so; damaged DWARF does not hide the symbols
+  //   next to it; a damaged file ends without a crash, and
   //   a damaged archive ends at all.
   // Why it matters: it shows on every system that the directory xcoff/
   //   works; no CI job runs AIX.
@@ -778,6 +851,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     test_symbols(path, flags);
     test_lines(path);
     test_damaged_first_line(path);
+    test_symbols_with_damaged_dwarf(path);
     test_late_first_entry(path);
   }
   object_file_set_flags(0);
@@ -785,6 +859,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   test_modules(path);
   test_loaded_modules(path);
   test_damaged_archives(path);
+  test_members_with_one_name(path);
 #if BACKTRACE_XCOFF_SIZE == 64
   test_far_member(path);
 #endif

@@ -159,14 +159,13 @@ if(HAVE_DL_ITERATE_PHDR)
 else()
   set(libbacktrace_test_modules)
 endif()
-foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
+foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown)
   string(REGEX MATCH "^[a-z]+" base ${format})
   string(REGEX MATCH "[0-9]+$" size ${format})
   libbacktrace_add_variant(format_${format} ${libbacktrace_unwind_sources} libbacktrace/${base}/${base}.c
     ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})
   if(size)
-    string(TOUPPER ${base} macro)
-    target_compile_definitions(libbacktrace_format_${format} PRIVATE BACKTRACE_${macro}_SIZE=${size})
+    target_compile_definitions(libbacktrace_format_${format} PRIVATE BACKTRACE_ELF_SIZE=${size})
   endif()
   libbacktrace_add_unit_test(libbacktrace/format.test.c VARIANT ${format}
     LIBRARY libbacktrace_format_${format})
@@ -175,7 +174,7 @@ foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
     set(variant ${size})
     set(definitions)
     if(size)
-      list(APPEND definitions BACKTRACE_${macro}_SIZE=${size})
+      list(APPEND definitions BACKTRACE_ELF_SIZE=${size})
     endif()
     if(alloc)
       list(APPEND variant alloc)
@@ -189,7 +188,7 @@ foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
     libbacktrace_add_variant(${library} ${libbacktrace_unwind_sources}
       libbacktrace/${base}/${base}.c ${allocator})
     if(size)
-      target_compile_definitions(libbacktrace_${library} PRIVATE BACKTRACE_${macro}_SIZE=${size})
+      target_compile_definitions(libbacktrace_${library} PRIVATE BACKTRACE_ELF_SIZE=${size})
     endif()
     if(base STREQUAL "elf")
       # One directory per variant: they run at the same time and write a debug
@@ -198,14 +197,6 @@ foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown xcoff_32 xcoff_64)
       target_compile_definitions(libbacktrace_${library} PRIVATE ${libbacktrace_test_modules}
         SYSTEM_BUILD_ID_DIR="${build_id_dir}/")
       list(APPEND definitions LIBBACKTRACE_TEST_BUILD_ID_DIR="${build_id_dir}")
-    endif()
-    if(base STREQUAL "xcoff")
-      # The modules that the test names, on every system.
-      target_compile_definitions(libbacktrace_${library} PRIVATE loadquery=libbacktrace_test_loadquery)
-      if(NOT HAVE_LOADQUERY)
-        target_compile_definitions(libbacktrace_${library} PRIVATE HAVE_LOADQUERY)
-        target_include_directories(libbacktrace_${library} PUBLIC libbacktrace/testing/aix)
-      endif()
     endif()
     libbacktrace_add_unit_test(libbacktrace/${base}/${base}.test.c VARIANT ${variant}
       LIBRARY libbacktrace_${library}
@@ -299,12 +290,6 @@ if(LIBBACKTRACE_OBJECT_TESTFILES_DIR)
     pe/export.dll
     pe/resource.exe
   )
-  set(libbacktrace_testfiles_xcoff_32
-    xcoff/base32.xcoff
-  )
-  set(libbacktrace_testfiles_xcoff_64
-    xcoff/base.xcoff
-  )
   if(WIN32 OR CYGWIN)
     # The results differ there: C:\ is the start of an absolute path, and an
     # offset behind the end of all files is another error.
@@ -312,7 +297,7 @@ if(LIBBACKTRACE_OBJECT_TESTFILES_DIR)
     list(REMOVE_ITEM libbacktrace_testfiles_elf_32
       elf/yara-fuzzing/crash-f1fd008da535b110853885221ebfaac3f262a1c1e280f10929f7b353c44996c8)
   endif()
-  foreach(format IN ITEMS elf_32 elf_64 macho pecoff xcoff_32 xcoff_64)
+  foreach(format IN ITEMS elf_32 elf_64 macho pecoff)
     libbacktrace_add_unit_test(libbacktrace/object_testfiles.test.c VARIANT ${format} NO_TEST
       LIBRARY libbacktrace_crafted_${format})
     set(name libbacktrace.object_testfiles.test.${format})
@@ -558,6 +543,7 @@ if(WIN32 AND libbacktrace_platform STREQUAL "pecoff")
   # A plugin with its own copy of the library.
   add_library(libbacktrace_plugin MODULE libbacktrace/testing/plugin.c)
   target_link_libraries(libbacktrace_plugin PRIVATE libbacktrace)
+  target_compile_features(libbacktrace_plugin PRIVATE c_std_17)
   libbacktrace_add_unit_test(libbacktrace/pecoff/pecoff_unload.test.c
     SOURCES ${libbacktrace_object_file_sources}
     DEFINITIONS LIBBACKTRACE_TEST_DLL="$<TARGET_FILE:libbacktrace_loaded_module>"

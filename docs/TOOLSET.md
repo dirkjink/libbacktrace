@@ -26,9 +26,12 @@ adds the others.
 | Windows, MSYS2 CLANGARM64 | arm64 | Windows 11 (10.0.26200) | PE/COFF | As above |
 | macOS | arm64 | 15.8.3 (not all tests passed) | Mach-O | Not proven yet: in the last run, for commit `c545d3d`, 50 of 52 tests passed. The correction in `816d0b5` has not run, because GitHub had no free runner |
 
-Not tested: AIX (XCOFF), the BSDs, targets with FDPIC, and big-endian hosts. The
-code supports them, and the tests read small XCOFF and big-endian files on
-Linux, but no program was run there.
+Not tested: the BSDs, targets with FDPIC, and big-endian hosts. There is code for
+them, and the tests read small big-endian debug information on Linux, but no
+program was run there.
+
+Not supported: AIX, HP-UX, OS/2 and MS-DOS, see
+[decision 0002](decisions/0002-platforms-and-consumers.md).
 
 Not supported: s390x (IBM Z). There is no code specific to it, it was never
 tested, and no tests are planned.
@@ -115,8 +118,7 @@ sudo apt-get install clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64
 ```
 
 Clang before 19 writes unusable line tables in DWARF 5 for Windows; with it, the
-Windows programs have DWARF 4 only. There is no such test for AIX: no compiler
-on Linux builds for it.
+Windows programs have DWARF 4 only.
 
 The tests `libbacktrace.object_testfiles.test.*` look addresses up in files that
 other tools built: the programs, libraries and debug files of

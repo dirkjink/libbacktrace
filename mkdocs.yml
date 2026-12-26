@@ -76,6 +76,7 @@ nav:
   - Guide: https://dirkjink.github.io/cmake-canonical/guide/
   - Decisions:
       - "0001: adopt cmake-canonical": decisions/0001-adopt-cmake-canonical.md
+      - "0002: platforms and consumers": decisions/0002-platforms-and-consumers.md
   # Copies of the documents that the branch upstream-fixes maintains.
   - Upstream:
       - Branch upstream-fixes: upstream/upstream-fixes.md

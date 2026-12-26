@@ -36,8 +36,9 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 # --- Version compatibility ------------------------------------------------------
-# Semantic versioning: a new major version may break the API and ABI, and so
-# may every new minor version while the major version is 0 (CMK-8, CMK-14).
+# Semantic versioning: a new major version may break the API, and so may every
+# new minor version while the major version is 0 (CMK-8, CMK-14). The ABI of a
+# shared library is not part of the promise (decision 0002).
 if(PROJECT_VERSION_MAJOR EQUAL 0)
   set(libbacktrace_soversion 0.${PROJECT_VERSION_MINOR})
   set(libbacktrace_compatibility SameMinorVersion)
@@ -52,14 +53,15 @@ endif()
 # libbacktrace/private/internal.h (PLAT-3). The directory is added below the
 # library target; the configure checks need the choice before.
 set(LIBBACKTRACE_PLATFORM "auto" CACHE STRING
-  "Object file format: auto, elf, macho, pecoff, xcoff or unknown (no backtraces)")
-set_property(CACHE LIBBACKTRACE_PLATFORM PROPERTY STRINGS auto elf macho pecoff xcoff unknown)
+  "Object file format: auto, elf, macho, pecoff or unknown (no backtraces)")
+set_property(CACHE LIBBACKTRACE_PLATFORM PROPERTY STRINGS auto elf macho pecoff unknown)
 if(APPLE)
   set(libbacktrace_detected_platform macho)
 elseif(WIN32 OR CYGWIN OR MSYS)
   set(libbacktrace_detected_platform pecoff)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "AIX")
-  set(libbacktrace_detected_platform xcoff)
+  # A Unix system without ELF: its format is XCOFF, which has no reader.
+  set(libbacktrace_detected_platform unknown)
 elseif(UNIX)
   set(libbacktrace_detected_platform elf)
 else()
@@ -70,10 +72,10 @@ if(LIBBACKTRACE_PLATFORM STREQUAL "auto")
   if(libbacktrace_platform STREQUAL "unknown")
     message(WARNING "libbacktrace: unknown object file format, backtraces will not be available")
   endif()
-elseif(LIBBACKTRACE_PLATFORM MATCHES "^(elf|macho|pecoff|xcoff|unknown)$")
+elseif(LIBBACKTRACE_PLATFORM MATCHES "^(elf|macho|pecoff|unknown)$")
   set(libbacktrace_platform ${LIBBACKTRACE_PLATFORM})
 else()
-  message(FATAL_ERROR "LIBBACKTRACE_PLATFORM must be auto, elf, macho, pecoff, xcoff or unknown, "
+  message(FATAL_ERROR "LIBBACKTRACE_PLATFORM must be auto, elf, macho, pecoff or unknown, "
                       "not '${LIBBACKTRACE_PLATFORM}'")
 endif()
 # Whether the library can read the programs of the target. Where the format
@@ -149,7 +151,9 @@ target_sources(libbacktrace
       libbacktrace/private/internal.h
       libbacktrace/private/platform_config.h)
 
-target_compile_features(libbacktrace PUBLIC c_std_17)
+# Not PUBLIC: the sources need C17, but the public headers only C99, which the
+# functional tests check. A program chooses its standard itself (decision 0002).
+target_compile_features(libbacktrace PRIVATE c_std_17)
 target_compile_definitions(libbacktrace PRIVATE ${libbacktrace_feature_macros})
 if(NOT BUILD_SHARED_LIBS)
   target_compile_definitions(libbacktrace PUBLIC LIBBACKTRACE_STATIC_DEFINE)

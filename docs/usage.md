@@ -29,6 +29,11 @@ cmake -S . -B build -DCMAKE_PREFIX_PATH=<prefix> -DCMAKE_BUILD_TYPE=RelWithDebIn
 cmake --build build
 ```
 
+The program can use C99 or any newer standard, or C++. Link the library
+statically, which is the default. A shared library is possible
+(`-DBUILD_SHARED_LIBS=ON`), but its ABI may change with every version: rebuild the
+program after an update.
+
 Without CMake:
 
 ```sh
@@ -230,8 +235,8 @@ void print_symbol(struct backtrace_state *state, const void *address) {
 }
 ```
 
-Variables work only if `BACKTRACE_SUPPORTS_DATA` is 1, which excludes Windows
-and AIX. Functions always work.
+Variables work only if `BACKTRACE_SUPPORTS_DATA` is 1, which excludes
+Windows. Functions always work.
 
 ## Print a backtrace when the program crashes
 
@@ -433,7 +438,7 @@ void print_line(const char *path, uintptr_t address) {
 
 - **The addresses are those in the file**, as `nm` and `addr2line` show them. For
   Windows programs they include the preferred image base. Programs and shared
-  objects can be read alike, but no members of an archive (`.a`), as AIX has them.
+  objects can be read alike, but not the members of an archive (`.a`).
 - **Only this file is read**, together with its separate debug information. The
   modules of the running program do not count, and a missing file is an error.
 - **The path is required.** With `NULL`, `backtrace_create_state()` fails.
@@ -441,7 +446,7 @@ void print_line(const char *path, uintptr_t address) {
   stack belongs to the running program. Keep a second state for that.
 - **The file must fit the library:** the object file format it was built for
   (see `LIBBACKTRACE_PLATFORM` in the README), the byte order of the host and,
-  with ELF and XCOFF, the size of its addresses. Of a universal Mach-O file, the
+  with ELF, the size of its addresses. Of a universal Mach-O file, the
   library reads the first part for its own processor. For a running program it
   reads the part that is loaded, for example arm64e rather than arm64.
 
@@ -459,7 +464,7 @@ macro is 1 or 0:
 | `BACKTRACE_SUPPORTS_THREADS` | `BACKTRACE_FLAG_THREADED` is allowed | the compiler has no atomic functions |
 | `BACKTRACE_SUPPORTS_MOREDATA` | `BACKTRACE_FLAG_MOREDATA` is allowed | never 0 |
 | `BACKTRACE_SUPPORTS_FILE_ONLY` | `BACKTRACE_FLAG_FILE_ONLY` is allowed | the target uses the FDPIC ABI |
-| `BACKTRACE_SUPPORTS_DATA` | `backtrace_syminfo()` also finds variables | it finds functions only: Windows and AIX |
+| `BACKTRACE_SUPPORTS_DATA` | `backtrace_syminfo()` also finds variables | it finds functions only: Windows |
 | `BACKTRACE_USES_MALLOC` | the library calls `malloc()`; see [crashes](#print-a-backtrace-when-the-program-crashes) | it gets its memory from `mmap()` |
 
 Older versions of libbacktrace lack the macros for newer flags. `#if` takes a
@@ -549,7 +554,6 @@ of the tools is installed.
 | Windows, MinGW programs with DWARF | `addr2line`, `llvm-symbolizer` | `gdb`, `lldb` | `nm` |
 | Windows, programs with PDB files | WinDbg and `cdb`: `ln <address>` | WinDbg and `cdb`: `k` | `dumpbin /symbols` for object files |
 | *BSD | `addr2line`, `llvm-symbolizer` | `lldb` or `gdb` | `nm`, `readelf -s` |
-| AIX | `dbx` | `procstack` (without files and lines), `dbx` | `nm`, `dump -tv` |
 
 On Windows, the kind of debug information decides: the library reads only DWARF,
 as GCC and Clang write it for MinGW, and WinDbg expects PDB files for Windows
@@ -570,9 +574,6 @@ eu-stack -i -s -p <pid>
 
 # macOS: an address as the library reports it, with the load address
 atos -i -o app.dSYM/Contents/Resources/DWARF/app -l <load address> <address>
-
-# AIX: all stacks of a process
-procstack <pid>
 ```
 
 **Mind the kind of address.** The library reports addresses in memory.
@@ -591,8 +592,8 @@ Two more differences explain results that do not match:
   example `.dwo` files, or download it with debuginfod.
 
 The calls for GNU/Linux, and `addr2line` with a MinGW program, were tried out.
-The options of `atos`, `procstack` and the `addr2line` of FreeBSD come from their
-manual pages. The other entries for macOS, Windows, the BSDs and AIX were
+The options of `atos` and the `addr2line` of FreeBSD come from their
+manual pages. The other entries for macOS, Windows and the BSDs were
 neither run nor looked up for this page; see the manual of the tool.
 
 ## Troubleshooting

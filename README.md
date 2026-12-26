@@ -33,6 +33,10 @@ find_package(libbacktrace 1.0 CONFIG REQUIRED)
 target_link_libraries(app PRIVATE backtrace::backtrace)
 ```
 
+Your program needs C99 or newer, or C++. Link the library statically, which is the default: it is small. A shared library
+can be built with `-DBUILD_SHARED_LIBS=ON`, but its ABI may change with every version: rebuild your program after an
+update.
+
 A short example of how to use the library:
 
 ```c
@@ -83,7 +87,7 @@ cmake --workflow --preset ci                         # static, Release, all test
 cmake --preset tidy && cmake --build --preset tidy   # clang-tidy
 ```
 
-The object file format follows the target. `-DLIBBACKTRACE_PLATFORM=<elf|macho|pecoff|xcoff|unknown>` chooses another
+The object file format follows the target. `-DLIBBACKTRACE_PLATFORM=<elf|macho|pecoff|unknown>` chooses another
 one; the library then cannot read its own program, and `BACKTRACE_SUPPORTED` is 0.
 
 The [testing guide](docs/testing.md) explains the tests: how to run them, what they cover, and how to add one.
@@ -95,6 +99,7 @@ The [testing guide](docs/testing.md) explains the tests: how to run them, what t
   `<libbacktrace/backtrace_supported.h>`. There are no headers at the old paths.
 - The functions, their parameters and the library's name (`-lbacktrace`) are unchanged.
 - `backtrace_print()` writes one numbered line per frame, like the sanitizers of GCC and Clang, not two lines.
+- AIX (XCOFF), HP-UX, OS/2 and MS-DOS are no longer supported.
 
 ## About the library
 
@@ -129,9 +134,10 @@ to determine whether backtraces will work.
 See `libbacktrace/libbacktrace/backtrace_supported.h.in` for the macros that
 it defines.
 
-As of July 2024, libbacktrace supports ELF, PE/COFF, Mach-O, and
-XCOFF executables with DWARF debugging information.
-In other words, it supports GNU/Linux, *BSD, macOS, Windows, and AIX.
+libbacktrace reads ELF, PE/COFF and Mach-O executables with DWARF
+debugging information, and supports GNU/Linux, macOS and Windows.
+There is also code for the BSDs and for targets with the FDPIC ABI, but it is
+not tested. The [toolset](docs/TOOLSET.md#platforms) lists what was tested.
 The library is written to make it straightforward to add support for
 other object file and debugging formats.
 
@@ -153,10 +159,9 @@ This API is provided by GCC and clang.
 └── libbacktrace/             # the library package
     ├── libbacktrace/         # sources, headers and unit tests (*.test.c) side by side
     │   ├── elf/              # one directory per object file format, chosen by LIBBACKTRACE_PLATFORM:
-    │   ├── macho/            #   ELF, Mach-O (macOS), PE/COFF (Windows), XCOFF (AIX), and "unknown"
+    │   ├── macho/            #   ELF, Mach-O (macOS), PE/COFF (Windows), and "unknown"
     │   ├── pecoff/           #   for a target without a known format
     │   ├── unknown/
-    │   ├── xcoff/
     │   ├── private/          # headers that are never installed
     │   └── testing/          # code shared by the unit tests
     ├── cmake/                # configure checks, unit tests, package configuration

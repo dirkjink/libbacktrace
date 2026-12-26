@@ -80,7 +80,7 @@ enum backtrace_flags {
 /// found. backtrace_full() and backtrace_print() report an error for such a
 /// state, because the addresses of the stack do not belong to the file. The
 /// file must have the object file format and the byte order that the library
-/// was built for, and with ELF and XCOFF also the size of an address. The
+/// was built for, and with ELF also the size of an address. The
 /// header `<libbacktrace/backtrace_supported.h>` defines
 /// BACKTRACE_SUPPORTS_FILE_ONLY as 1 if the flag may be set.
 ///

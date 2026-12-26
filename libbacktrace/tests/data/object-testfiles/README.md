@@ -45,7 +45,7 @@ The library wrote the output. It was then compared with these tools:
 | `llvm-symbolizer` | 20.1.2 | file, line and function of each frame, with inlined functions |
 
 `llvm-dwarfdump` 20.1.2 listed the line tables that many of the addresses come
-from. Not compared are the sizes of symbols and the 11 files for which
+from. Not compared are the sizes of symbols and the 9 files for which
 the library reports an error.
 
 The differences are intended or known limits. Comments in the files name

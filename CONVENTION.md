@@ -111,7 +111,7 @@ specification, and why:
 ## Platform code
 
 - Each object file format has a directory: `elf/`, `macho/`, `pecoff/`,
-  `xcoff/`, and `unknown/` for a target without a known one. Each defines
+  and `unknown/` for a target without a known one. Each defines
   `backtrace_initialize()` of `private/internal.h` and has a unit test
   ([PLAT-1](https://dirkjink.github.io/cmake-canonical/spec/platform/#plat-1), [PLAT-3](https://dirkjink.github.io/cmake-canonical/spec/platform/#plat-3)).
 - `LIBBACKTRACE_PLATFORM` chooses the directory; `auto`, the default, takes

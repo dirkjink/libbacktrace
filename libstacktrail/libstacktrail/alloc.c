@@ -249,6 +249,17 @@ int stacktrail_vector_release(struct stacktrail_state *state,
   return 1;
 }
 
+// malloc has no memory that is set aside for one caller.
+
+int stacktrail_reserve(struct stacktrail_state *state ATTRIBUTE_UNUSED,
+                       size_t size ATTRIBUTE_UNUSED,
+                       stacktrail_error_callback error_callback, void *data) {
+  if (error_callback != NULL) {
+    error_callback(data, "no reserve: the memory comes from malloc", 0);
+  }
+  return 0;
+}
+
 // Free all memory of STATE.  STATE is in one of the blocks.
 
 void stacktrail_free_all(struct stacktrail_state *state) {

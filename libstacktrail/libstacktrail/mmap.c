@@ -78,8 +78,9 @@ static void stacktrail_free_locked(struct stacktrail_state *state, void *addr,
   }
 }
 
-// The start of the pages that a state with FILE_ONLY got from the system.  The
-// memory for the callers begins BLOCK_HEAD_SIZE behind it, at a multiple of 8.
+// The start of the pages that a state with FILE_ONLY got from the system, and
+// of those from stacktrail_reserve.  The memory for the callers begins
+// BLOCK_HEAD_SIZE behind it, at a multiple of 8.
 
 struct stacktrail_block {
   struct stacktrail_block *next;
@@ -97,6 +98,21 @@ static void record_block(struct stacktrail_state *state,
                                                   block));
 }
 
+// Return whether MEM is in the memory of stacktrail_reserve.  STATE is not for
+// a single file.
+
+static int is_reserved(const struct stacktrail_state *state, const void *mem) {
+  const struct stacktrail_block *block;
+
+  for (block = stacktrail_atomic_load_pointer(&state->blocks); block != NULL;
+       block = block->next) {
+    if ((uintptr_t)mem - (uintptr_t)block < block->size) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 // Allocate memory like malloc.  If ERROR_CALLBACK is NULL, don't
 // report an error.
 
@@ -105,6 +121,7 @@ void *stacktrail_alloc(struct stacktrail_state *state, size_t size,
   void *ret;
   int locked;
   struct stacktrail_freelist_struct **pp;
+  struct stacktrail_freelist_struct **best;
   size_t pagesize;
   size_t asksize = 0;
   size_t head;
@@ -124,24 +141,29 @@ void *stacktrail_alloc(struct stacktrail_state *state, size_t size,
   }
 
   if (locked) {
+    // Take the smallest block that fits, to keep a large one, such as that of
+    // stacktrail_reserve, for a large request.
+    best = NULL;
     for (pp = &state->freelist; *pp != NULL; pp = &(*pp)->next) {
-      if ((*pp)->size >= size) {
-        struct stacktrail_freelist_struct *p;
-
-        p = *pp;
-        *pp = p->next;
-
-        // Round for alignment; we assume that no type we care about
-        // is more than 8 bytes.
-        size = (size + 7) & ~(size_t)7;
-        if (size < p->size) {
-          stacktrail_free_locked(state, (char *)p + size, p->size - size);
-        }
-
-        ret = (void *)p;
-
-        break;
+      if ((*pp)->size >= size &&
+          (best == NULL || (*pp)->size < (*best)->size)) {
+        best = pp;
       }
+    }
+    if (best != NULL) {
+      struct stacktrail_freelist_struct *p;
+
+      p = *best;
+      *best = p->next;
+
+      // Round for alignment; we assume that no type we care about
+      // is more than 8 bytes.
+      size = (size + 7) & ~(size_t)7;
+      if (size < p->size) {
+        stacktrail_free_locked(state, (char *)p + size, p->size - size);
+      }
+
+      ret = (void *)p;
     }
 
     if (state->threaded) {
@@ -203,8 +225,9 @@ void stacktrail_free(struct stacktrail_state *state, void *mem, size_t size,
   // binary with lots of debug info.  Calling munmap here may cause us
   // to call mmap again if there is also a large shared library; we
   // just live with that.  A state with FILE_ONLY gives back whole blocks, when
-  // it is freed.
-  if (!state->file_only && size >= (size_t)16 * 4096) {
+  // it is freed.  What was reserved stays.
+  if (!state->file_only && size >= (size_t)16 * 4096 &&
+      !is_reserved(state, mem)) {
     size_t pagesize;
 
     pagesize = (size_t)getpagesize();
@@ -236,6 +259,67 @@ void stacktrail_free(struct stacktrail_state *state, void *mem, size_t size,
       stacktrail_sync_lock_release(&state->lock_alloc);
     }
   }
+}
+
+// Put memory on the free list for later.
+
+int stacktrail_reserve(struct stacktrail_state *state, size_t size,
+                       stacktrail_error_callback error_callback, void *data) {
+  const struct stacktrail_freelist_struct *p;
+  size_t pagesize;
+  size_t asksize;
+  void *page;
+  int found;
+
+  if (error_callback == NULL) {
+    error_callback = stacktrail_ignore_error;
+  }
+  if (state->file_only) {
+    error_callback(data, "no reserve with a state for a single file", 0);
+    return 0;
+  }
+
+  // Other threads hold the lock for a moment only.  A signal handler, which
+  // could interrupt the one that holds it, must not call this function.
+  while (state->threaded &&
+         stacktrail_sync_lock_test_and_set(&state->lock_alloc, 1) != 0) {
+  }
+  found = 0;
+  for (p = state->freelist; p != NULL && !found; p = p->next) {
+    found = p->size >= size && is_reserved(state, p);
+  }
+  if (state->threaded) {
+    stacktrail_sync_lock_release(&state->lock_alloc);
+  }
+  if (found) {
+    return 1;
+  }
+
+  pagesize = (size_t)getpagesize();
+  if (size > SIZE_MAX - BLOCK_HEAD_SIZE - (pagesize - 1)) {
+    error_callback(data, "mmap", ENOMEM);
+    return 0;
+  }
+  asksize = (BLOCK_HEAD_SIZE + size + pagesize - 1) & ~(pagesize - 1);
+  page = mmap(NULL, asksize, PROT_READ | PROT_WRITE,
+              MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (page == MAP_FAILED) {
+    error_callback(data, "mmap", errno);
+    return 0;
+  }
+  // Without this, many systems provide a page only when it is used.
+  memset(page, 0, asksize);
+  record_block(state, (struct stacktrail_block *)page, asksize);
+
+  while (state->threaded &&
+         stacktrail_sync_lock_test_and_set(&state->lock_alloc, 1) != 0) {
+  }
+  stacktrail_free_locked(state, (char *)page + BLOCK_HEAD_SIZE,
+                         asksize - BLOCK_HEAD_SIZE);
+  if (state->threaded) {
+    stacktrail_sync_lock_release(&state->lock_alloc);
+  }
+  return 1;
 }
 
 // Grow VEC by SIZE bytes.

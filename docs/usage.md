@@ -410,6 +410,28 @@ library's memory, the backtrace can be incomplete or fail.
 The same preparation applies if you call the library from inside `malloc()`:
 take one backtrace outside of it first.
 
+### Set memory aside
+
+After the first backtrace, the library needs little more memory: only for the lines
+of source files that no backtrace has touched yet. If the system has no memory left
+at that moment, frames of such files have only the name from the symbol table.
+`stacktrail_reserve()` sets memory aside for them. Call it once after the first
+backtrace, in `install_crash_handler()` for example:
+
+```c
+#if !STACKTRAIL_USES_MALLOC
+stacktrail_reserve(state, 1024 * 1024, on_error, NULL);
+#endif
+```
+
+- **It is no guarantee.** What does not fit into the rest of the reserve still comes
+  from the system. Tables that grow need more than their final size, so be generous.
+- **Any later lookup uses it,** not only one after a crash. Call the function again to
+  fill it up; it does nothing if the reserve still has that size in one piece.
+- **Do not call it in a signal handler.**
+- **It needs `mmap()`.** Where `STACKTRAIL_USES_MALLOC` is 1, such as on Windows, it
+  reports an error.
+
 ## C++ programs
 
 The header works in C++ as it is. Function names arrive mangled, for example

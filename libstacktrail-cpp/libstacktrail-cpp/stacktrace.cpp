@@ -16,6 +16,7 @@
 #include <exception>
 #include <iterator>
 #include <limits>
+#include <new>
 #include <optional>
 #include <ostream>
 #include <string>
@@ -28,14 +29,19 @@ namespace {
 
 // No callback may throw: the exception would have to pass through the C code of
 // libstacktrail. The callbacks keep it, and rethrow() throws it afterwards.
-struct callback_result {
-  std::exception_ptr error;
+class callback_error {
+ public:
+  // Keeps the exception that is being handled.
+  void keep() noexcept { error_ = std::current_exception(); }
 
   void rethrow() const {
-    if (error) {
-      std::rethrow_exception(error);
+    if (error_) {
+      std::rethrow_exception(error_);
     }
   }
+
+ private:
+  std::exception_ptr error_;
 };
 
 std::atomic<error_handler>& current_error_handler() noexcept {
@@ -43,7 +49,8 @@ std::atomic<error_handler>& current_error_handler() noexcept {
   return handler;
 }
 
-void on_error(void* /*data*/, const char* message, int error_number) noexcept {
+void on_error([[maybe_unused]] void* data, const char* message,
+              int error_number) noexcept {
   if (const error_handler handler{current_error_handler().load()};
       handler != nullptr) {
     handler(message, error_number);
@@ -51,20 +58,48 @@ void on_error(void* /*data*/, const char* message, int error_number) noexcept {
 }
 
 // The state for the whole program, created at the first use, or nullptr if
-// there was not enough memory. It cannot be freed.
+// there is not enough memory; then the next use tries again. It cannot be
+// freed.
+//
+// The initializer of a static variable would be simpler. But the error handler
+// may use this library, and must not come back into an initializer that still
+// runs.
 stacktrail_state* program_state() noexcept {
-  static stacktrail_state* const state{stacktrail_create_state(
+  static std::atomic<stacktrail_state*> shared{nullptr};
+  stacktrail_state* state{shared.load(std::memory_order_acquire)};
+  if (state != nullptr) {
+    return state;
+  }
+  stacktrail_state* const created{stacktrail_create_state(
       nullptr, STACKTRAIL_FLAG_THREADED, &on_error, nullptr)};
-  return state;
+  // If two threads come here at once, one of the two states is lost. It has not
+  // read anything yet, so that is little memory.
+  if (created != nullptr &&
+      shared.compare_exchange_strong(state, created, std::memory_order_acq_rel,
+                                     std::memory_order_acquire)) {
+    return created;
+  }
+  // The one of the other thread, if there is one.
+  return created != nullptr ? state : shared.load(std::memory_order_acquire);
 }
 
-struct frames_result : callback_result {
+// The same for the functions that report the lack of memory.
+stacktrail_state& required_program_state() {
+  stacktrail_state* const state{program_state()};
+  if (state == nullptr) {
+    throw std::bad_alloc{};
+  }
+  return *state;
+}
+
+struct frames_result {
+  callback_error error;
   std::vector<stacktrace_frame> frames;
   bool innermost_only{false};
 };
 
-int on_frame(void* data, std::uintptr_t /*address*/, const char* file, int line,
-             const char* function) noexcept {
+int on_frame(void* data, [[maybe_unused]] std::uintptr_t address,
+             const char* file, int line, const char* function) noexcept {
   auto& result = *static_cast<frames_result*>(data);
   if (file == nullptr && function == nullptr) {
     return 0;
@@ -76,19 +111,21 @@ int on_frame(void* data, std::uintptr_t /*address*/, const char* file, int line,
          line > 0 ? static_cast<std::uint_least32_t>(line) : 0});
     return result.innermost_only ? 1 : 0;
   } catch (...) {
-    result.error = std::current_exception();
+    result.error.keep();
     return 1;
   }
 }
 
-struct symbol_result : callback_result {
+struct symbol_result {
+  callback_error error;
   // Empty if there is no symbol.
   std::string name;
   std::uintptr_t offset{0};
 };
 
 void on_symbol(void* data, std::uintptr_t address, const char* name,
-               std::uintptr_t value, std::uintptr_t /*size*/) noexcept {
+               std::uintptr_t value,
+               [[maybe_unused]] std::uintptr_t size) noexcept {
   auto& result = *static_cast<symbol_result*>(data);
   if (name == nullptr) {
     return;
@@ -97,52 +134,57 @@ void on_symbol(void* data, std::uintptr_t address, const char* name,
     result.name = details::demangle(name);
     result.offset = address - value;
   } catch (...) {
-    result.error = std::current_exception();
+    result.error.keep();
   }
 }
 
 symbol_result find_symbol(stacktrace_entry entry) {
   symbol_result result;
-  if (stacktrail_state* const state{program_state()};
-      entry && state != nullptr) {
-    stacktrail_syminfo(state, entry.native_handle(), &on_symbol, &on_error,
-                       &result);
-    result.rethrow();
+  if (entry) {
+    stacktrail_syminfo(&required_program_state(), entry.native_handle(),
+                       &on_symbol, &on_error, &result);
+    result.error.rethrow();
   }
   return result;
 }
 
-// The functions from the debug information. Without any, the symbol table may
-// know the name.
-std::vector<stacktrace_frame> find_frames(stacktrace_entry entry,
-                                          bool innermost_only) {
+stacktrace_frame innermost(std::vector<stacktrace_frame> frames) {
+  return frames.empty() ? stacktrace_frame{} : std::move(frames.front());
+}
+
+// The functions from the debug information.
+std::vector<stacktrace_frame> find_debug_frames(stacktrace_entry entry,
+                                                bool innermost_only) {
   frames_result result;
   result.innermost_only = innermost_only;
-  if (stacktrail_state* const state{program_state()};
-      entry && state != nullptr) {
-    stacktrail_pcinfo(state, entry.native_handle(), &on_frame, &on_error,
-                      &result);
-    result.rethrow();
-  }
-  if (result.frames.empty()) {
-    if (symbol_result symbol{find_symbol(entry)}; !symbol.name.empty()) {
-      result.frames.push_back({std::move(symbol.name), {}, 0});
-    }
+  if (entry) {
+    stacktrail_pcinfo(&required_program_state(), entry.native_handle(),
+                      &on_frame, &on_error, &result);
+    result.error.rethrow();
   }
   return std::move(result.frames);
 }
 
-stacktrace_frame find_innermost_frame(stacktrace_entry entry) {
-  std::vector<stacktrace_frame> frames{find_frames(entry, true)};
-  return frames.empty() ? stacktrace_frame{} : std::move(frames.front());
+// The same. Without any, the symbol table may know the name.
+std::vector<stacktrace_frame> find_frames(stacktrace_entry entry,
+                                          bool innermost_only) {
+  std::vector<stacktrace_frame> frames{
+      find_debug_frames(entry, innermost_only)};
+  if (frames.empty()) {
+    if (symbol_result symbol{find_symbol(entry)}; !symbol.name.empty()) {
+      frames.push_back({std::move(symbol.name), {}, 0});
+    }
+  }
+  return frames;
 }
 
-struct module_result : callback_result {
+struct module_result {
+  callback_error error;
   std::optional<module_address> module_found;
 };
 
-void on_module(void* data, std::uintptr_t /*address*/, const char* path,
-               std::uintptr_t file_address) noexcept {
+void on_module(void* data, [[maybe_unused]] std::uintptr_t address,
+               const char* path, std::uintptr_t file_address) noexcept {
   auto& result = *static_cast<module_result*>(data);
   if (path == nullptr) {
     return;
@@ -150,7 +192,7 @@ void on_module(void* data, std::uintptr_t /*address*/, const char* path,
   try {
     result.module_found = module_address{path, file_address};
   } catch (...) {
-    result.error = std::current_exception();
+    result.error.keep();
   }
 }
 
@@ -166,20 +208,9 @@ std::string to_hex(std::uintptr_t value) {
   return "0x" + digits;
 }
 
-// The function and its place, as stacktrail_print() writes it.
-std::string describe(stacktrace_entry entry, const stacktrace_frame& frame) {
-  std::string text{to_hex(entry.native_handle()) + " in " +
-                   (frame.description.empty() ? "???" : frame.description)};
-  if (!frame.source_file.empty()) {
-    text += ' ' + frame.source_file + ':' + std::to_string(frame.source_line);
-  }
-  return text;
-}
-
-// The same for an entry without a line in a source file: the offset in the
-// symbol, and the module.
-std::string describe_symbol(stacktrace_entry entry) {
-  const symbol_result symbol{find_symbol(entry)};
+// The offset in the symbol, and the module.
+std::string describe_symbol(stacktrace_entry entry,
+                            const symbol_result& symbol) {
   std::string text{to_hex(entry.native_handle()) + " in "};
   text +=
       symbol.name.empty() ? "???" : symbol.name + '+' + to_hex(symbol.offset);
@@ -187,6 +218,23 @@ std::string describe_symbol(stacktrace_entry entry) {
     text += " (" + found->path + '+' + to_hex(found->address) + ')';
   }
   return text;
+}
+
+// The function and its place, as stacktrail_print() writes it: without a line,
+// the offset in the symbol says more than the file, unless `frame` is another
+// function, such as an inlined one.
+std::string describe(stacktrace_entry entry, const stacktrace_frame& frame) {
+  if (frame.source_file.empty() || frame.source_line == 0) {
+    const symbol_result symbol{find_symbol(entry)};
+    if (frame.source_file.empty() ||
+        (!symbol.name.empty() &&
+         (frame.description.empty() || frame.description == symbol.name))) {
+      return describe_symbol(entry, symbol);
+    }
+  }
+  return to_hex(entry.native_handle()) + " in " +
+         (frame.description.empty() ? "???" : frame.description) + ' ' +
+         frame.source_file + ':' + std::to_string(frame.source_line);
 }
 
 struct capture_request {
@@ -211,15 +259,15 @@ int on_address(void* data, std::uintptr_t address) noexcept {
 }  // namespace
 
 std::string stacktrace_entry::description() const {
-  return find_innermost_frame(*this).description;
+  return innermost(find_frames(*this, true)).description;
 }
 
 std::string stacktrace_entry::source_file() const {
-  return find_innermost_frame(*this).source_file;
+  return innermost(find_frames(*this, true)).source_file;
 }
 
 std::uint_least32_t stacktrace_entry::source_line() const {
-  return find_innermost_frame(*this).source_line;
+  return innermost(find_frames(*this, true)).source_line;
 }
 
 std::vector<stacktrace_frame> stacktrace_entry::frames() const {
@@ -228,10 +276,10 @@ std::vector<stacktrace_frame> stacktrace_entry::frames() const {
 
 std::optional<module_address> stacktrace_entry::find_module() const {
   module_result result;
-  if (stacktrail_state* const state{program_state()};
-      *this && state != nullptr) {
-    stacktrail_module(state, handle_, &on_module, &on_error, &result);
-    result.rethrow();
+  if (*this) {
+    stacktrail_module(&required_program_state(), handle_, &on_module, &on_error,
+                      &result);
+    result.error.rethrow();
   }
   return std::move(result.module_found);
 }
@@ -263,10 +311,9 @@ std::string to_lines(stacktrace_entry entry, std::size_t& number) {
     text += "    #" + std::to_string(number) + ' ' + description + '\n';
     ++number;
   };
-  const std::vector<stacktrace_frame> frames{entry.frames()};
-  if (frames.empty() || frames.front().source_file.empty()) {
-    add_line(describe_symbol(entry));
-    return text;
+  std::vector<stacktrace_frame> frames{find_debug_frames(entry, false)};
+  if (frames.empty()) {
+    frames.emplace_back();
   }
   for (const stacktrace_frame& frame : frames) {
     add_line(describe(entry, frame));
@@ -280,9 +327,7 @@ std::string to_string(stacktrace_entry entry) {
   if (!entry) {
     return "???";
   }
-  const stacktrace_frame frame{find_innermost_frame(entry)};
-  return frame.source_file.empty() ? describe_symbol(entry)
-                                   : describe(entry, frame);
+  return describe(entry, innermost(find_debug_frames(entry, true)));
 }
 
 std::ostream& operator<<(std::ostream& stream, stacktrace_entry entry) {

@@ -32,6 +32,9 @@
 #ifdef __cpp_lib_format
 #  include <format>
 #endif
+#ifdef __cpp_lib_memory_resource
+#  include <memory_resource>
+#endif
 
 namespace stacktrail {
 
@@ -58,9 +61,10 @@ struct module_address {
 ///
 /// The functions that look something up read the debug information, the first
 /// time also that of all loaded modules. They throw std::bad_alloc if there is
-/// not enough memory. What is not known is no error: the result is empty, and
-/// the handler from set_error_handler() learns the reason.
-class stacktrace_entry {
+/// not enough memory. What is not known is no error: the result is empty. The
+/// handler from set_error_handler() learns about errors, such as missing debug
+/// information, but not that an address belongs to no function.
+class LIBSTACKTRAIL_CPP_EXPORT stacktrace_entry {
  public:
   /// \brief The type of the address.
   using native_handle_type = std::uintptr_t;
@@ -94,29 +98,26 @@ class stacktrace_entry {
   /// \brief Looks up the function: the innermost one if functions were inlined
   /// at this address, see frames().
   /// \return Its readable name, or an empty string.
-  [[nodiscard]] LIBSTACKTRAIL_CPP_EXPORT std::string description() const;
+  [[nodiscard]] std::string description() const;
 
   /// \brief Looks up the source file of the function from description().
   /// \return Its path, or an empty string.
-  [[nodiscard]] LIBSTACKTRAIL_CPP_EXPORT std::string source_file() const;
+  [[nodiscard]] std::string source_file() const;
 
   /// \brief Looks up the line in source_file().
   /// \return The line, or 0.
-  [[nodiscard]] LIBSTACKTRAIL_CPP_EXPORT std::uint_least32_t source_line()
-      const;
+  [[nodiscard]] std::uint_least32_t source_line() const;
 
   /// \brief Looks up all functions at this address: those that the compiler has
   /// inlined, from the inside out, and last the one that contains them. Not in
   /// the C++ standard.
   /// \return The functions; empty if nothing is known.
-  [[nodiscard]] LIBSTACKTRAIL_CPP_EXPORT std::vector<stacktrace_frame> frames()
-      const;
+  [[nodiscard]] std::vector<stacktrace_frame> frames() const;
 
   /// \brief Finds the program or shared library that contains the address.
   /// Needs no debug information. Not in the C++ standard.
   /// \return The place in its file, or nothing if no module contains it.
-  [[nodiscard]] LIBSTACKTRAIL_CPP_EXPORT std::optional<module_address>
-  find_module() const;
+  [[nodiscard]] std::optional<module_address> find_module() const;
 
  private:
   static constexpr native_handle_type empty_handle{
@@ -299,8 +300,9 @@ class basic_stacktrace {
                    const allocator_type& allocator)
       : entries_(other.entries_, allocator) {}
 
-  /// \brief Moves a trace, or copies it if the allocators differ.
-  /// \param other The trace.
+  /// \brief Moves a trace. If the allocators differ, this needs new memory and
+  /// can throw.
+  /// \param other The trace. What is left in it is not specified.
   /// \param allocator The allocator of the new trace.
   // Its only member is moved, which the check does not count.
   // NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
@@ -385,7 +387,9 @@ class basic_stacktrace {
     auto& entries = static_cast<basic_stacktrace*>(trace)->entries_;
     try {
       if (entries.empty()) {
-        entries.reserve(initial_capacity);
+        // An allocator can have less room.
+        entries.reserve(
+            std::min<size_type>(initial_capacity, entries.max_size()));
       }
       entries.push_back(stacktrace_entry::from_native_handle(address));
       return true;
@@ -399,6 +403,17 @@ class basic_stacktrace {
 
 /// \brief A stack trace with the default allocator.
 using stacktrace = basic_stacktrace<std::allocator<stacktrace_entry>>;
+
+#ifdef __cpp_lib_memory_resource
+/// \brief Stack traces whose memory comes from a `std::pmr::memory_resource`.
+namespace pmr {
+
+/// \brief A stack trace with a polymorphic allocator.
+using stacktrace =
+    basic_stacktrace<std::pmr::polymorphic_allocator<stacktrace_entry>>;
+
+}  // namespace pmr
+#endif
 
 /// \brief Compares two traces.
 /// \param left A trace.
@@ -545,7 +560,9 @@ using error_handler = void (*)(const char* message, int error_number) noexcept;
 /// ignored, as by `std::stacktrace` of GCC. Not in the C++ standard.
 ///
 /// Set it before the first lookup, which reports the modules that cannot be
-/// read. Any thread may call the handler.
+/// read. Any thread may call the handler, also the previous one for a moment
+/// after it was replaced, so both must stay valid. A handler may use this
+/// library itself, but what fails there calls it again.
 /// \param handler The function, or nullptr for none.
 /// \return The previous handler.
 LIBSTACKTRAIL_CPP_EXPORT error_handler

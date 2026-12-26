@@ -6,10 +6,9 @@
 
 #include <cstdlib>
 #include <memory>
+#include <new>
 #include <string>
 #include <string_view>
-
-#include <cxxabi.h>
 
 namespace stacktrail::details {
 
@@ -25,15 +24,19 @@ struct free_deleter {
 
 }  // namespace
 
-std::string demangle(const char* name) {
+std::string demangle(const char* name, demangler demangle_name) {
   // Without this check, __cxa_demangle() takes the name for that of a type: a C
   // function f() would be shown as "float".
   if (std::string_view{name}.substr(0, 2) != "_Z") {
     return name;
   }
+  constexpr int no_memory{-1};
   int status{0};
   const std::unique_ptr<char, free_deleter> readable{
-      abi::__cxa_demangle(name, nullptr, nullptr, &status)};
+      demangle_name(name, nullptr, nullptr, &status)};
+  if (status == no_memory) {
+    throw std::bad_alloc{};
+  }
   return status == 0 && readable != nullptr ? readable.get() : name;
 }
 

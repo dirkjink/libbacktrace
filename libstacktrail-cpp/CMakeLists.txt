@@ -22,6 +22,8 @@ if(PROJECT_IS_TOP_LEVEL)
   include(CTest)
 endif()
 option(LIBSTACKTRAIL_CPP_BUILD_TESTS "Build libstacktrail-cpp unit and functional tests" ${PROJECT_IS_TOP_LEVEL})
+option(LIBSTACKTRAIL_CPP_TESTS_SUPPORTED
+  "The tests expect that libstacktrail has an unwinder and reads the programs of this system" ON)
 option(LIBSTACKTRAIL_CPP_BUILD_API_DOCS "Add the target libstacktrail-cpp_api_docs (requires Doxygen)" OFF)
 
 include(GenerateExportHeader)
@@ -119,11 +121,18 @@ function(libstacktrail_cpp_add_unit_test source)
   string(REPLACE "/" "." test_name "${test_name}")
   add_executable(${test_name} ${source})
   target_link_libraries(${test_name} PRIVATE libstacktrail-cpp)
+  target_compile_definitions(${test_name} PRIVATE
+    LIBSTACKTRAIL_CPP_TEST_SUPPORTED=$<BOOL:${LIBSTACKTRAIL_CPP_TESTS_SUPPORTED}>)
   add_test(NAME ${test_name} COMMAND ${test_name})
 endfunction()
 
 libstacktrail_cpp_add_unit_test(libstacktrail-cpp/demangle.test.cpp)
+libstacktrail_cpp_add_unit_test(libstacktrail-cpp/first_use.test.cpp)
 libstacktrail_cpp_add_unit_test(libstacktrail-cpp/stacktrace.test.cpp)
+if(libstacktrail_cpp_unit_tests)
+  # It includes stacktrace.cpp, which needs the headers of the C library.
+  target_link_libraries(libstacktrail-cpp.first_use.test PRIVATE stacktrail::stacktrail)
+endif()
 
 # --- API reference ----------------------------------------------------------------
 if(LIBSTACKTRAIL_CPP_BUILD_API_DOCS)

@@ -12,7 +12,8 @@
 // NOLINTBEGIN(cppcoreguidelines-macro-usage,cppcoreguidelines-macro-to-enum,modernize-macro-to-enum)
 /// \brief Major version; changes break compatibility.
 #define LIBSTACKTRAIL_CPP_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
-/// \brief Minor version; changes add to the API.
+/// \brief Minor version; changes add to the API. While the major version is 0,
+/// they can break compatibility too.
 #define LIBSTACKTRAIL_CPP_VERSION_MINOR @PROJECT_VERSION_MINOR@
 /// \brief Patch version; changes fix bugs only.
 #define LIBSTACKTRAIL_CPP_VERSION_PATCH @PROJECT_VERSION_PATCH@

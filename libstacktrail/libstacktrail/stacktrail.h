@@ -223,8 +223,10 @@ typedef const char *(*stacktrail_demangle_callback)(void *data,
 /// that a callback makes readable.
 ///
 /// The library has no demangler: a C++ program can pass one that calls
-/// abi::__cxa_demangle(). That function allocates memory, so a signal handler
-/// must not use it; call stacktrail_print() there.
+/// abi::__cxa_demangle(). A signal handler must call neither that function,
+/// which allocates memory, nor this one, which calls fprintf() like
+/// stacktrail_print(); use stacktrail_full() with a callback that calls write()
+/// there.
 /// \param state The state from stacktrail_create_state().
 /// \param skip The number of frames to skip, as in stacktrail_full().
 /// \param file The file to print to.

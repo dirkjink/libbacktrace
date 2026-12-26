@@ -459,9 +459,11 @@ void print_stack(stacktrail_state *state) {
 
 The same function serves in the callbacks of `stacktrail_full()` and the others.
 
-`__cxa_demangle()` allocates memory, so do not call it in a signal handler. Call
-`stacktrail_print()` there, and pipe the output through `c++filt`. Callbacks must not
-throw exceptions: they would pass through C code.
+`__cxa_demangle()` allocates memory, so do not call it in a signal handler. Write the
+mangled names there, as in
+[Print a backtrace when the program crashes](#print-a-backtrace-when-the-program-crashes),
+and pipe the output through `c++filt`. Callbacks must not throw exceptions: they
+would pass through C code.
 
 ## Get more data per frame
 

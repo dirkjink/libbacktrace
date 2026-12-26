@@ -1,10 +1,12 @@
-# Which Stacktrail findings affect GCC's std::stacktrace?
+# Which libbacktrace problems found by Stacktrail also affect GCC's std::stacktrace?
 
 **As of December 26, 2026 · GCC 12.1.0 to 16.2.0 · GNU libstdc++**
 
 **Eight documented behaviors could be observed through the public C++23 interface with Debian GCC 14.2.0.** For all eight, the decisive logic is present in the source code of all 19 GCC releases examined. Changing versions within these series is therefore, by itself, no guarantee that the effects disappear. The exact output depends on the object files, the platform and the library as shipped.
 
 Two of the eight cases need special classification. Relative paths can be valid source names. Detecting libraries that are loaded later is described as an enhancement request in the upstream list. In addition, some findings share the same cause. Eight observations therefore mean neither eight independent defects nor eight violations of C++23.
+
+**State of Stacktrail.** The findings describe libbacktrace, from which both Stacktrail and GCC's copy come; most were found while Stacktrail was developed. Of the eight cases, seven no longer occur in Stacktrail: on December 26, 2026, the [tests](gcc-stacktrace/README.md) were run with its `master` branch in place of GCC's copy. The remaining one is issue #176: on GNU/Linux, Stacktrail does not find libraries that are loaded after the first symbol query either. The findings that are compared only in the source code were not tested again.
 
 ## 1. What could be observed in the C++ program
 

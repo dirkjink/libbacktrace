@@ -164,7 +164,7 @@ None found in the reviewed scope.
 
 ### 🟠 High
 
-- [ ] **1.** `./libstacktrail/libstacktrail/mmap.c:482` — High · high · Runtime defect · undefined behavior
+- [x] **1.** `./libstacktrail/libstacktrail/mmap.c:482` — High · high · Runtime defect · undefined behavior
   - **Symptom → cause** — Cleaning up a line vector that was never populated forms a pointer from a null pointer and the offset zero. The null check in `./libstacktrail/libstacktrail/mmap.c:300` happens only in the release helper that is called.
   - **Violated contract or invariant** — ISO/IEC 9899:2018 (C17) §6.5.6 paras. 7–8 permits this addition only with the required reference to an object or array. A null pointer does not designate an object. The addition is undefined even without a dereference. See [WG14 N2310, difference draft for C17, §6.5.6](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n2310.pdf#page=80).
   - **Feasible path** — Common path from Section 2 through `stacktrail_pcinfo`. After `./libstacktrail/libstacktrail/dwarf.c:2748`, the flag that is set only in `./libstacktrail/libstacktrail/dwarf.c:2605–2610` remains zero. `./libstacktrail/libstacktrail/dwarf.c:3654–3661` initializes the empty vector and, because of the missing optional attribute, jumps to the release in `./libstacktrail/libstacktrail/dwarf.c:3726`. The inline function `./libstacktrail/libstacktrail/private/internal.h:285–290` sets the size to zero and calls the release function. `./libstacktrail/libstacktrail/mmap.c:477–482` computes the aligned offset 0 as `size_t` and evaluates the pointer addition.
@@ -173,8 +173,9 @@ None found in the reviewed scope.
   - **Impact** — The intended fallback to a frame without line information passes through undefined behavior. This is not evidence of a particular crash or wrong return value.
   - **Rating rationale** — High priority because of undefined behavior on a permissible edge path that is limited to certain debug data and the allocator. High confidence due to the fully determined empty vector.
   - **Fix strategy** — Handle the empty vector before any address computation and guarantee its reset state. Separately preserve the release of existing blocks with logical size zero.
+  - **Result** — **Fixed.** `stacktrail_vector_release()` returns early for a vector without memory. `mmap.test.c` releases an empty one.
 
-- [ ] **2.** `./libstacktrail/libstacktrail/elf/elf.c:2161` — High · high · Runtime defect · correctness
+- [x] **2.** `./libstacktrail/libstacktrail/elf/elf.c:2161` — High · high · Runtime defect · correctness
   - **Symptom → cause** — After a plugin has been replaced, the library can report the new module and at the same time a function name from the old plugin. The symbols of the latter were published; the module entry required for later invalidation is missing.
   - **Violated contract or invariant** — `./docs/usage.md:674–680` promises, under newer glibc, the detection of a different module at the same address. The exception named there for a changed file does not apply with different paths. The dependency on a segment is also documented in `./libstacktrail/libstacktrail/elf/elf.c:2209–2211`.
   - **Feasible path** — After the first initialization, the program loads A. `stacktrail_syminfo` gets through `./libstacktrail/libstacktrail/fileline.c:346–359` and `./libstacktrail/libstacktrail/elf/elf.c:730` to `./libstacktrail/libstacktrail/elf/elf.c:2182–2204`. `./libstacktrail/libstacktrail/elf/elf.c:2137–2158` creates an object with an initially cleared unload flag (`./libstacktrail/libstacktrail/elf/elf.c:1990`). `./libstacktrail/libstacktrail/elf/elf.c:716` links it to the symbols. `./libstacktrail/libstacktrail/elf/elf.c:1798–1806` keeps the names and appends the table through `./libstacktrail/libstacktrail/state.c:23–41`. Only then does the debug view fail through `./libstacktrail/libstacktrail/elf/elf.c:1896–1899`, `./libstacktrail/libstacktrail/elf/elf.c:1447` and `./libstacktrail/libstacktrail/elf/elf.c:451` in `./libstacktrail/libstacktrail/mmapio.c:89–92`. `./libstacktrail/libstacktrail/elf/elf.c:2118–2123` remembers `ENOMEM`. The cleanup from `./libstacktrail/libstacktrail/elf/elf.c:1925` onward leaves the table in place. `./libstacktrail/libstacktrail/elf/elf.c:2161` returns zero, `./libstacktrail/libstacktrail/elf/elf.c:2204–2206` skips the registration in `./libstacktrail/libstacktrail/elf/elf.c:2213`. After the end of the query, A is unloaded and B is loaded. On the next lookup, `./libstacktrail/libstacktrail/module.c:117–134` can invalidate only registered segments. The test from `./libstacktrail/libstacktrail/private/internal.h:452–454` still sees zero as the flag value for A. The search in `./libstacktrail/libstacktrail/elf/elf.c:732–750` returns the first matching entry, that is, A before B.
@@ -183,10 +184,11 @@ None found in the reviewed scope.
   - **Impact** — Even after the system has recovered, further symbol queries of the state can return the old name. The module query can already assign B (`./libstacktrail/libstacktrail/module.c:140–146`).
   - **Rating rationale** — Rare combination of a late resource error and address reuse, but persistently inconsistent diagnostics in later successful queries. High confidence due to separate lists, unchanged flag and fixed search order.
   - **Fix strategy** — Tie the publication to a successful registration for later invalidation. Reliably deactivate already visible data of an aborted attempt even when the segment creation failed, and allow reading again.
+  - **Result** — **Fixed.** A module counts as read only when its segment is registered. Without memory for the new module, the previous one is still marked as unloaded, and the next lookup reads the new one again. `elf_dlopen.test.c` checks both and fails without the fix. Modules that get no record at the start are left to a later lookup too; no test shows that.
 
 ### 🟡 Medium
 
-- [ ] **3.** `./libstacktrail/libstacktrail/fileline.c:359` — Medium · high · Runtime defect · error handling
+- [x] **3.** `./libstacktrail/libstacktrail/fileline.c:359` — Medium · high · Runtime defect · error handling
   - **Symptom → cause** — `stacktrail_syminfo` reports success although only the error callback “no symbol table” was called. The internal function pointer has no return value.
   - **Violated contract or invariant** — `./libstacktrail/libstacktrail/stacktrail.h:38–41` and `./libstacktrail/libstacktrail/stacktrail.h:298–313` require 0 for the error. With an existing table and an unknown address, by contrast, a regular symbol callback with an empty name is intended.
   - **Feasible path** — `./libstacktrail/libstacktrail/fileline.c:346–357` reaches the reader after successful initialization. If symbol sections are missing, `./libstacktrail/libstacktrail/elf/elf.c:1749–1750` skips the symbol intake. `./libstacktrail/libstacktrail/elf/elf.c:2287–2289` and `./libstacktrail/libstacktrail/fileline.c:147–156` install `elf_nosyms`. `./libstacktrail/libstacktrail/elf/elf.c:515–520` finds no list because `./libstacktrail/libstacktrail/elf/elf.c:2182` returns immediately for the file state. The reader reports the error value −1. The call through `./libstacktrail/libstacktrail/private/internal.h:48` and `./libstacktrail/libstacktrail/private/internal.h:117–123` always ends in `./libstacktrail/libstacktrail/fileline.c:359` with 1.
@@ -195,8 +197,9 @@ None found in the reviewed scope.
   - **Impact** — A caller that relies on the status to choose an alternative resolution receives no result and no error status.
   - **Rating rationale** — Clearly delimited defect for files without a symbol table. The error callback makes detection possible. The only return after the dispatch is constant.
   - **Fix strategy** — Pass the result of the actual symbol query through to the public function. Treat a missing table, an unsuccessful name search and accompanying warnings during the first initialization separately.
+  - **Result** — **Fixed.** The internal search functions return a result, which `stacktrail_syminfo()` passes on.
 
-- [ ] **4.** `./libstacktrail/libstacktrail/dwarf.c:3955` — Medium · high · Runtime defect · correctness
+- [x] **4.** `./libstacktrail/libstacktrail/dwarf.c:3955` — Medium · high · Runtime defect · correctness
   - **Symptom → cause** — A PC outside both inline ranges gets an additional inline frame. The merging also accepts a start that is one above the already exclusive end. `./libstacktrail/libstacktrail/dwarf.c:1523` uses the same rule for CU ranges.
   - **Violated contract or invariant** — [DWARF 5 (2017), §2.17.3, Range List Entries](https://dwarfstd.org/doc/DWARF5.pdf#page=70) describes half-open address ranges. `./libstacktrail/libstacktrail/dwarf.c:4468` and `./libstacktrail/libstacktrail/dwarf.c:4706` also treat the upper bound as exclusive. According to `./libstacktrail/libstacktrail/stacktrail.h:168–178`, the reported function name must belong to the PC.
   - **Feasible path** — Common path through `./libstacktrail/libstacktrail/dwarf.c:4577`. `./libstacktrail/libstacktrail/dwarf.c:4169` assigns the inline child to the outer function. `./libstacktrail/libstacktrail/dwarf.c:4309–4311` and `./libstacktrail/libstacktrail/dwarf.c:2537` lead to `./libstacktrail/libstacktrail/dwarf.c:2469–2479`. The base addition from `./libstacktrail/libstacktrail/private/internal.h:444` preserves the bounds. `./libstacktrail/libstacktrail/dwarf.c:3953–3959` extends the first range to the end of the second. After the outer function has been chosen in `./libstacktrail/libstacktrail/dwarf.c:4795`, `./libstacktrail/libstacktrail/dwarf.c:4808` calls the inline search through `./libstacktrail/libstacktrail/dwarf.c:4503` and `./libstacktrail/libstacktrail/dwarf.c:4481`. `./libstacktrail/libstacktrail/dwarf.c:4465–4474` accepts the PC. `./libstacktrail/libstacktrail/dwarf.c:4524` reports the child before the outer frame in `./libstacktrail/libstacktrail/dwarf.c:4814`.
@@ -205,8 +208,9 @@ None found in the reviewed scope.
   - **Impact** — The reported call chain contains a function that is not active at this address. The CU variant can likewise widen the candidate selection.
   - **Rating rationale** — Limited to exactly one free byte and a matching order, for example in x86 code. The integer values directly yield a false match.
   - **Fix strategy** — In both places, represent jointly only ranges of the same owner that adjoin without a gap, and use the exclusive upper bound consistently.
+  - **Result** — **Fixed.** Ranges are merged only if one starts exactly where the other ends. A test in `dwarf_forms.test.c` looks up the byte in the gap.
 
-- [ ] **5.** `./libstacktrail/libstacktrail/dwarf.c:3536` — Medium · high · Runtime defect · correctness
+- [x] **5.** `./libstacktrail/libstacktrail/dwarf.c:3536` — Medium · high · Runtime defect · correctness
   - **Symptom → cause** — The last source line before an address gap continues to apply up to the next line entry. The line machine resets its registers at the end of a sequence but stores no boundary for the search.
   - **Violated contract or invariant** — [DWARF 5 (2017), §§6.2.2 and 6.2.5.3 no. 1](https://dwarfstd.org/doc/DWARF5.pdf#page=182) marks with `end_sequence` the first address after a sequence. `./libstacktrail/libstacktrail/stacktrail.h:166–167` provides for 0 when the line is unknown.
   - **Feasible path** — Common path through `./libstacktrail/libstacktrail/dwarf.c:3686`. `./libstacktrail/libstacktrail/dwarf.c:3570–3575` stores regular lines. `./libstacktrail/libstacktrail/dwarf.c:3536–3546` discards the end address on the assumption that the CU already supplies it. `./libstacktrail/libstacktrail/dwarf.c:3701–3722` merely adds a terminating value for the entire table and sorts. `./libstacktrail/libstacktrail/dwarf.c:4706` admits the PC within the CU. `./libstacktrail/libstacktrail/dwarf.c:4775` calls `./libstacktrail/libstacktrail/dwarf.c:1837–1849`, where only the next stored line sets a limit. Without a matching function entry, `./libstacktrail/libstacktrail/dwarf.c:4796–4799` reports the earlier line.
@@ -215,8 +219,9 @@ None found in the reviewed scope.
   - **Impact** — The API reports line 10 for an address without a valid source line. The same effect is possible between the last sequence and a later CU end.
   - **Rating rationale** — Requires a gap within the CU range. The wrong line looks like a regular match. The missing intermediate boundary is directly visible in the storage path.
   - **Fix strategy** — Preserve exclusive end addresses per sequence and take them into account in the search. With immediately adjoining sequences, the new start line must remain valid.
+  - **Result** — **Fixed.** The end of a sequence is stored as a boundary. Behind it, a frame has the function but line 0. Tested in `dwarf_forms.test.c`.
 
-- [ ] **6.** `./libstacktrail/libstacktrail/pecoff/pecoff.c:1036` — Medium · high · Runtime defect · error handling
+- [x] **6.** `./libstacktrail/libstacktrail/pecoff/pecoff.c:1036` — Medium · high · Runtime defect · error handling
   - **Symptom → cause** — Windows remembers a DLL as read even if its file could not be opened. A later load event with an identical path and handle therefore skips the first possible successful read attempt.
   - **Violated contract or invariant** — `./libstacktrail/libstacktrail/stacktrail.h:336–341` and `./docs/usage.md:686–690` describe the detection of DLLs loaded later with `THREADED`. `./libstacktrail/libstacktrail/pecoff/pecoff.c:958–961` and `./libstacktrail/libstacktrail/pecoff/pecoff.c:1033–1035` presuppose a file that has already been read for the entry.
   - **Feasible path** — After the registration through `./libstacktrail/libstacktrail/pecoff/pecoff.c:1340` and `./libstacktrail/libstacktrail/pecoff/pecoff.c:1220`, `./libstacktrail/libstacktrail/pecoff/pecoff.c:1164–1176` records the load. `stacktrail_module` calls the reader through `./libstacktrail/libstacktrail/fileline.c:380`, `./libstacktrail/libstacktrail/module.c:140`, `./libstacktrail/libstacktrail/pecoff/pecoff.c:1299` and `./libstacktrail/libstacktrail/pecoff/pecoff.c:1112–1125`. `./libstacktrail/libstacktrail/posix.c:219–236` returns a negative descriptor after an error in `./libstacktrail/libstacktrail/posix.c:150–156`. As a result, `./libstacktrail/libstacktrail/pecoff/pecoff.c:1022` and the segment creation in `./libstacktrail/libstacktrail/pecoff/pecoff.c:691` do not take place. Nevertheless, handle and path get into the list through `./libstacktrail/libstacktrail/pecoff/pecoff.c:1036–1038` and `./libstacktrail/libstacktrail/pecoff/pecoff.c:981–991`. `./libstacktrail/libstacktrail/pecoff/pecoff.c:1140–1142` consumes the event. After loading again, `./libstacktrail/libstacktrail/pecoff/pecoff.c:1007–1009` abort because of `./libstacktrail/libstacktrail/pecoff/pecoff.c:965–969`. `./libstacktrail/libstacktrail/module.c:141–143` reports no module.
@@ -225,8 +230,9 @@ None found in the reviewed scope.
   - **Impact** — Even a loaded DLL that is now readable remains unknown under this key. The module resolution returns file name null and file address 0.
   - **Rating rationale** — A temporary file error and reuse of the same handle are additional conditions. The wrong entry persists. The skipped call is directly evidenced in the control flow.
   - **Fix strategy** — Add only modules that were read with sufficient success to the list. After a temporary error, allow later processing.
+  - **Result** — **Fixed.** If a DLL cannot be read for lack of memory or file descriptors, the next lookup tries again. Other errors still count as final, and so does one while the state is first initialized. No test produces this error on Windows.
 
-- [ ] **7.** `./libstacktrail/libstacktrail/macho/macho.c:458` — Medium · high · Runtime defect · correctness
+- [x] **7.** `./libstacktrail/libstacktrail/macho/macho.c:458` — Medium · high · Runtime defect · correctness
   - **Symptom → cause** — The exact start of the last defined Mach-O symbol is not found. The search comparison rejects every entry directly before the end marker, even with an identical address.
   - **Violated contract or invariant** — `./libstacktrail/libstacktrail/stacktrail.h:289–307` describes the assignment of a symbol to the address, `./docs/usage.md:280` includes functions. The last definition value is known. The unknown length explains the caution with later addresses but leaves the explicit start value unambiguous.
   - **Feasible path** — `stacktrail_syminfo` through `./libstacktrail/libstacktrail/fileline.c:346–359`, in file mode `./libstacktrail/libstacktrail/macho/macho.c:1413–1423`. The reader accepts the section definition in `./libstacktrail/libstacktrail/macho/macho.c:479–480`, stores name and address in `./libstacktrail/libstacktrail/macho/macho.c:596–602` and adds an empty end marker with the maximum address in `./libstacktrail/libstacktrail/macho/macho.c:616–626`. The search in `./libstacktrail/libstacktrail/macho/macho.c:659–661` checks the only entry when the count is one. The comparison in `./libstacktrail/libstacktrail/macho/macho.c:451–460` returns −1 because of the successor. `./libstacktrail/libstacktrail/macho/macho.c:667–668` reports an empty name.
@@ -235,10 +241,11 @@ None found in the reviewed scope.
   - **Impact** — A caller receives no function name despite the unambiguous table entry. With only one definition, this affects the only function.
   - **Rating rationale** — Limited to the highest defined symbol, relevant for example when a function pointer is queried directly. The single-element search requires no assumption about range length or the sorting of equivalent entries.
   - **Fix strategy** — Accept the exact value of a real definition even before the end marker. For larger addresses, continue to require a reliable upper bound.
+  - **Result** — **Fixed.** The start of the last symbol is found; behind it, still nothing is reported, because its end is unknown. Tested in `macho.test.c` and with four files of object-testfiles.
 
 ### 🟢 Low
 
-- [ ] **8.** `./libstacktrail/libstacktrail/dwarf.c:3548` — Low · high · Runtime defect · correctness
+- [x] **8.** `./libstacktrail/libstacktrail/dwarf.c:3548` — Low · high · Runtime defect · correctness
   - **Symptom → cause** — A second `DW_LNE_set_address` carries over the previous operation index and can shift the next line address by one instruction.
   - **Violated contract or invariant** — [DWARF 5 (2017), §§6.2.5.1, 6.2.5.2 and 6.2.5.3 no. 2](https://dwarfstd.org/doc/DWARF5.pdf#page=182) sets the operation index to zero when the address is set.
   - **Feasible path** — Common path through `./libstacktrail/libstacktrail/dwarf.c:3686`. `./libstacktrail/libstacktrail/dwarf.c:3356` reads three operations. `./libstacktrail/libstacktrail/dwarf.c:3547–3553` resets only the address. `./libstacktrail/libstacktrail/dwarf.c:3578–3583` uses the old remainder through `./libstacktrail/libstacktrail/dwarf.c:3475–3482`. `./libstacktrail/libstacktrail/dwarf.c:3614–3617` can clear the index afterward; the already wrong address remains. `./libstacktrail/libstacktrail/dwarf.c:3570–3575` stores it. `./libstacktrail/libstacktrail/dwarf.c:4775–4789` finds no line before the first entry.
@@ -247,8 +254,9 @@ None found in the reviewed scope.
   - **Impact** — At 0x1030, line 0 is reported instead of 7.
   - **Rating rationale** — Rare line programs with more than one operation per instruction. The offset follows directly from the integer division.
   - **Fix strategy** — Reset the operation index each time the address is set, in accordance with the DWARF state machine.
+  - **Result** — **Fixed.** `DW_LNE_set_address` sets the operation index to 0. Tested in `dwarf_forms.test.c`.
 
-- [ ] **9.** `./libstacktrail/libstacktrail/print.c:124` — Low · high · Runtime defect · correctness
+- [x] **9.** `./libstacktrail/libstacktrail/print.c:124` — Low · high · Runtime defect · correctness
   - **Symptom → cause** — With a known file name and an unknown line, the library prints a file with line 0. The choice of format depends only on the file pointer.
   - **Violated contract or invariant** — `./libstacktrail/libstacktrail/stacktrail.h:166–167` defines 0 as a missing line. `./libstacktrail/libstacktrail/stacktrail.h:220–224` and `./libstacktrail/libstacktrail/stacktrail.h:247–248` require in this case the symbol with offset and the module with file address, as far as available.
   - **Feasible path** — `./libstacktrail/libstacktrail/print.c:152` or `./libstacktrail/libstacktrail/print.c:164` leads through `./libstacktrail/libstacktrail/stacktrail.c:100–122` to the PC resolution. `./libstacktrail/libstacktrail/dwarf.c:4775–4789` reports the CU file name and line 0. `./libstacktrail/libstacktrail/print.c:139` passes the values to `./libstacktrail/libstacktrail/print.c:124–132`. The branch to the symbol resolution is skipped.
@@ -257,6 +265,7 @@ None found in the reviewed scope.
   - **Impact** — The printout loses the symbol offset and module address. The PC remains visible.
   - **Rating rationale** — Local output defect with an unambiguous format decision when the line is missing.
   - **Fix strategy** — Use the documented fallback format for line 0 as well and include existing symbol and module values.
+  - **Result** — **Fixed.** `stacktrail_print()` shows the symbol and the offset for a frame without a line, unless the symbol table has another function there, such as for an inlined one. Tested in `print.test.c`.
 
 ### ❔ Open questions
 
@@ -264,6 +273,7 @@ None found in the reviewed scope.
   - **Missing premise** — Can a regular program state, through public calls, fill the free list with 16 non-reserved blocks, the smallest of which is at least as large as the usable part of a new, small reserve, without a suitable reserve already existing?
   - **Missing evidence** — A reachable sequence of allocations and releases with concrete block sizes before `./libstacktrail/libstacktrail/mmap.c:369–377`, or an invariant that rules it out. To be considered are the splitting in `./libstacktrail/libstacktrail/mmap.c:225–246`, the return of pages in `./libstacktrail/libstacktrail/mmap.c:304–322` and the limit in `./libstacktrail/libstacktrail/mmap.c:143–155`.
   - **Potential impact if confirmed** — `./libstacktrail/libstacktrail/mmap.c:390–402` could report success although the newly earmarked block was discarded when being added to the free list and is not available for later calls despite `./libstacktrail/libstacktrail/stacktrail.h:134–150`. The existing free blocks can still satisfy individual requests.
+  - **Result** — **Open.** Not changed. In the state described, the free list already has 16 blocks that are at least as large as the new one, so memory is there for later calls. Whether a program can reach it was not examined.
 
 ## 6. Systemic patterns
 

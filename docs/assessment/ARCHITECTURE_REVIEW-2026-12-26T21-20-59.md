@@ -170,7 +170,7 @@ No confirmed findings in the reviewed scope. The partial failures below require 
 
 ### 🟡 Medium
 
-- [ ] **1.** ELF module change — `./libstacktrail/libstacktrail/elf/elf.c:2154–2161` · Medium · high · Runtime responsibility · Runtime Responsibility
+- [x] **1.** ELF module change — `./libstacktrail/libstacktrail/elf/elf.c:2154–2161` · Medium · high · Runtime responsibility · Runtime Responsibility
   - **Short description** — After a partial failure, a symbol entry for a module unloaded later can remain valid although another module occupies the same address. Program states with dynamic ELF tracking are affected.
   - **Actual structure** — With HAVE_DL_FIND_OBJECT and HAVE_DL_ITERATE_PHDR without FDPIC, `./libstacktrail/libstacktrail/elf/elf.c:90–94` activates the late-loading path. For an already initialized state with a symbol function, syminfo reaches the updater through `./libstacktrail/libstacktrail/fileline.c:346–359` and `./libstacktrail/libstacktrail/elf/elf.c:730`. The updater first links symbols to a new module object. Only after returning does it register that object's address range. The later invalidation knows only the segment list.
   - **Solved problem / justification** — `./docs/usage.md:669–680` also requires, on glibc 2.35 or later, the detection of another module at an old address. Old addresses without a successor are to remain resolvable. Partial results despite missing debug data are intended (`./libstacktrail/libstacktrail/stacktrail.h:42–45`, `./libstacktrail/libstacktrail/elf/elf.c:2269–2272`). The late entry protects parallel readers from unfinished names. `./libstacktrail/libstacktrail/elf/elf.c:2209–2211` itself explains why every published copy needs a segment afterwards.
@@ -178,8 +178,9 @@ No confirmed findings in the reviewed scope. The partial failures below require 
   - **Evidence** — `./libstacktrail/libstacktrail/elf/elf.c:1980–1994`, 2137–2156 and 714–716 link the initially inactive unload marker to the symbols. `./libstacktrail/libstacktrail/elf/elf.c:1804–1806` appends them through `./libstacktrail/libstacktrail/state.c:23–42`. For a module with embedded debug sections and without a separate debug file, reading the debug data through `./libstacktrail/libstacktrail/elf/elf.c:1896–1899`, 1445–1451, 449–453 and `./libstacktrail/libstacktrail/mmapio.c:89–92` can then report ENOMEM. The cleanup in `./libstacktrail/libstacktrail/elf/elf.c:1925–1945` leaves the list in place. `./libstacktrail/libstacktrail/elf/elf.c:2118–2123`, 2161 and 2200–2208 ends the update before the registration. On the regular return path, too, a failure of `./libstacktrail/libstacktrail/module.c:47–57` is disregarded in `./libstacktrail/libstacktrail/elf/elf.c:2212–2215`. On replacement, `./libstacktrail/libstacktrail/module.c:117–134` reaches only registered objects. `./libstacktrail/libstacktrail/elf/elf.c:732–750` returns the first valid match. `./libstacktrail/libstacktrail/elf/elf_dlopen.test.c:149–174`, 227–238 checks replacement and memory failure separately. Static flow, no measured incident. Validity across lists is `outside the check scope` for the layout check, test result `unknown`.
   - **Proportionate alternative** — Bundle the responsibility for visibility and later invalidatability when a module is added. The additional coordination must preserve partial results, competing readers and the restrictions on the signal path.
   - **Reversibility** — Internal change without a required change of the public signatures. The order for parallel access and repetition makes the changeover demanding. Long-lived states already created benefit only after a restart.
+  - **Result** — **Fixed.** See finding 2 of `DEFECT_ANALYSIS-2026-12-26T20-49-53.md`: a module that was read only in part is read again, and the previous one at its address no longer counts.
 
-- [ ] **2.** Windows DLLs loaded later — `./libstacktrail/libstacktrail/pecoff/pecoff.c:999–1039` · Medium · high · Runtime responsibility · Runtime Responsibility
+- [x] **2.** Windows DLLs loaded later — `./libstacktrail/libstacktrail/pecoff/pecoff.c:999–1039` · Medium · high · Runtime responsibility · Runtime Responsibility
   - **Short description** — A DLL that is unreadable for a short time can permanently count as read in the program state. Even a later notification for the same pair of handle and path can no longer trigger the access.
   - **Actual structure** — The native Windows branch with PSAPI, THREADED and a registered follower of the main program remembers load events and processes them during the lookup (`./libstacktrail/libstacktrail/pecoff/pecoff.c:1331–1354`, 1161–1177, 1297–1300). The progress in the event buffer and the list of known DLLs are independent of the result of opening the file.
   - **Solved problem / justification** — `./docs/usage.md:681–694` and `./libstacktrail/libstacktrail/pecoff/pecoff_follow.test.c:45–53` justify the deferred work outside the loader lock and the reuse of files that were **read**. The same module is to need no new allocation after a successful read. The destructor owns the process of unregistering (`./libstacktrail/libstacktrail/pecoff/pecoff.c:1230–1268`). The restrictions for unloading or old names do not explain a positive read mark for a continuously loaded DLL that is encountered for the first time and has no data read.
@@ -187,10 +188,11 @@ No confirmed findings in the reviewed scope. The partial failures below require 
   - **Evidence** — `./libstacktrail/libstacktrail/posix.c:137–156` can return a negative descriptor. `./libstacktrail/libstacktrail/pecoff/pecoff.c:1012–1039` then skips coff_add including the segment recording in 689–695, but remembers the pair if the path is unchanged. `./libstacktrail/libstacktrail/pecoff/pecoff.c:1112–1143` consumes the range with an ignored error callback. Subsequent events fail because of the known identity in `./libstacktrail/libstacktrail/pecoff/pecoff.c:961–991`, 1007–1010. `./libstacktrail/libstacktrail/pecoff/pecoff_follow.test.c:71–116` covers, among other things, loading again **after success** and the overflow of the event list. The general layout check does not cover this flow (`outside the check scope`), the native run is `unknown`.
   - **Proportionate alternative** — Separate the completion of the read attempt from the consumption of the notification and limit the handling of temporary failures. This requires additional state reconciliation outside the loader lock and must preserve the fast path for DLLs that were read.
   - **Reversibility** — Local to the Windows backend, without a new public data format. A change must take into account loading again, readers active in parallel and the unregistration on unloading.
+  - **Result** — **Fixed.** See finding 6 of `DEFECT_ANALYSIS-2026-12-26T20-49-53.md`: after a lack of memory or file descriptors, the next lookup tries again. No test produces this error on Windows.
 
 ### 🟢 Low
 
-- [ ] **3.** Internal configuration boundary — `./libstacktrail/libstacktrail/private/internal.h:10–16` · Low · high · Structural violation · Preprocessor & Configuration
+- [x] **3.** Internal configuration boundary — `./libstacktrail/libstacktrail/private/internal.h:10–16` · Low · high · Structural violation · Preprocessor & Configuration
   - **Short description** — The shared header makes declaration and layout decisions with macros whose definition its respective caller must provide beforehand.
   - **Actual structure** — HAVE_WINDOWS_H controls two function declarations. On FDPIC, further HAVE macros determine whether stacktrail_base_address contains a loader structure or uintptr_t (`./libstacktrail/libstacktrail/private/internal.h:162–179`, 413–446). The type is passed by value to the DWARF boundary (`./libstacktrail/libstacktrail/private/internal.h:480`). The definitions are in the header generated from `./libstacktrail/libstacktrail/private/config.h.in:16–30`.
   - **Solved problem / justification** — Separate compiler and capability probes make sense according to `./CONVENTION.md:124–134`. The implicit include order contradicts CODE-8, whose manual applicability `./docs/decisions/0001-adopt-cmake-canonical.md:43` expressly preserves.
@@ -198,8 +200,9 @@ No confirmed findings in the reviewed scope. The partial failures below require 
   - **Evidence** — In the comparison of the directives, config.h comes first in 54 of 55 direct users, for example `./libstacktrail/libstacktrail/sort.c:8–10`. `./libstacktrail/libstacktrail/elf/elf_dlopen.test.c:5` deviates but is intended for non-FDPIC (`./libstacktrail/cmake/libstacktrail-unit-tests.cmake:598–610`). The deviation proves the missing encapsulation, not a differing Windows or FDPIC binary. include-cleaner is `suppressed`.
   - **Proportionate alternative** — Record the dependency where the decision about the declarations is made. The separately compiled variants then also reliably need the matching generated header.
   - **Reversibility** — Limited to the private include graph. The broad reach calls for alignment with the test variants.
+  - **Result** — **Fixed.** `internal.h` includes `config.h` itself.
 
-- [ ] **4.** Duplicate sort check — `./libstacktrail/cmake/libstacktrail-unit-tests.cmake:120–137` · Low · high · Over-engineering · Testability & Test Architecture
+- [x] **4.** Duplicate sort check — `./libstacktrail/cmake/libstacktrail-unit-tests.cmake:120–137` · Low · high · Over-engineering · Testability & Test Architecture
   - **Short description** — The alloc variant repeats the same sort check without using the exchanged memory or file access.
   - **Actual structure** — Two programs link against the normal and the alloc archive respectively. Unlike the neighboring view and state tests, the check runs directly on arrays and comparators.
   - **Solved problem / justification** — `./docs/testing.md:59–70`, 141–146 and 222–227 justifies variants with separate memory paths and provoked failures. `./libstacktrail/libstacktrail/sort.c:17–26` justifies precisely the freedom from allocation. Both target definitions, the variant function, the complete sorting, the test inputs, substitute objects and ADR 0001 were checked. Neither a different sorting algorithm nor a target switch, a test double, a platform case or a measurement task of its own distinguishes the two calls. Other tests already use the second archive.
@@ -207,8 +210,9 @@ No confirmed findings in the reviewed scope. The partial failures below require 
   - **Evidence** — `./libstacktrail/libstacktrail/sort.test.c:103–110`, 137, 185–218 reaches `./libstacktrail/libstacktrail/sort.c:153–163` without state or file access. `./libstacktrail/cmake/libstacktrail-test-functions.cmake:105–134` adds testlib.c; the symbol helper there is never called in the sort test. `./libstacktrail/cmake/libstacktrail-unit-tests.cmake:98–104` swaps in read and alloc. The semantic equality is `outside the check scope` for the layout check.
   - **Proportionate alternative** — Run the sort cases once per relevant compiler and platform configuration and concentrate the allocator variants on checks that depend on them. This removes one additional link combination for this test.
   - **Reversibility** — Locally reversible in the test registration. Any external filters on the variant name would have to be adapted.
+  - **Result** — **Fixed.** `sort.test.c` is built and run only once.
 
-- [ ] **5.** Large decoder test inputs — `./libstacktrail/libstacktrail/elf/elf_zlib.test.c:219–270` · Low · high · Under-engineering · Testability & Test Architecture
+- [x] **5.** Large decoder test inputs — `./libstacktrail/libstacktrail/elf/elf_zlib.test.c:219–270` · Low · high · Under-engineering · Testability & Test Architecture
   - **Short description** — Three tests independently manage the same optional input file, including search and error handling.
   - **Actual structure** — If comparison libraries are available, each of the three test_large entry points reads the same two candidates. Only after that do codec and comparison differ.
   - **Solved problem / justification** — Separate codec dependencies and specific test data make sense. `./libstacktrail/libstacktrail/elf/CMakeLists.txt:20–38` already includes `./libstacktrail/libstacktrail/testing/compressed_sample.c:7–21` for all three. The shared file access needs no particular codec.
@@ -216,8 +220,9 @@ No confirmed findings in the reviewed scope. The partial failures below require 
   - **Evidence** — An unmodified line comparison of the loops in `./libstacktrail/libstacktrail/elf/elf_zlib.test.c:229–270`, `./libstacktrail/libstacktrail/elf/elf_zstd.test.c:351–392` and `./libstacktrail/libstacktrail/elf/elf_lzma.test.c:311–352` yields 42 identical lines each, including blank lines. The candidates precede them in each case. Maintenance of duplicates is `outside the check scope` for the layout check.
   - **Proportionate alternative** — Bundle only the acquisition of the shared input in the existing test helper. A common ownership and error convention would preserve the three independent comparisons.
   - **Reversibility** — Limited to test files, without a change to delivered objects or required third-party libraries.
+  - **Result** — **Fixed.** `read_large_sample()` in `testing/compressed_sample.c` reads the file for all three tests.
 
-- [ ] **6.** Target detection in the Mach-O test module — `./libstacktrail/libstacktrail/testing/universal_module.c:5–15` · Low · high · Structural violation · Preprocessor & Configuration
+- [x] **6.** Target detection in the Mach-O test module — `./libstacktrail/libstacktrail/testing/universal_module.c:5–15` · Low · high · Structural violation · Preprocessor & Configuration
   - **Short description** — The Apple test module itself decides on the content of an architecture variant based on two predefined processor macros.
   - **Actual structure** — The separate shared target libstacktrail_universal_module is created for AppleClang without explicit OSX_ARCHITECTURES. CMake selects two architectures. The source text reads __arm64e__ and __x86_64h__ directly for additional code.
   - **Solved problem / justification** — Different function addresses make the selection in the universal format observable (`./libstacktrail/libstacktrail/macho/macho_universal.test.c:85–95`). The independence of the module explains the local access. PLAT-4 at the pin, lines 57–73, `./CONVENTION.md:129–134` and `./libstacktrail/libstacktrail/private/platform_config.h:8–24` require central evaluation. The exception QA-4 in ADR 0001 concerns tool coverage.
@@ -225,20 +230,23 @@ No confirmed findings in the reviewed scope. The partial failures below require 
   - **Evidence** — Both names are missing from the detection pattern of `./.github/scripts/check-layout.cmake:656–669`, 703–718. These spellings are thus `outside the check scope`. Execution `unknown`.
   - **Proportionate alternative** — Either make the central detection accessible to the test module or expressly record its independent role as a narrowly limited exception. The distinction between the two parts of the file must be preserved.
   - **Reversibility** — Local to the test configuration or rule text. No change to the installed interface required.
+  - **Result** — **Fixed.** `platform_config.h` decides this with `LIBSTACKTRAIL_FLAG_CPU_VARIANT`, and the test module asks for it.
 
 ### ❔ Open questions
 
-- [ ] **7.** Installed package 1.0.0 — `./libstacktrail/tests/CMakeLists.txt:18–38` · Open question · Potential High
+- [x] **7.** Installed package 1.0.0 — `./libstacktrail/tests/CMakeLists.txt:18–38` · Open question · Potential High
   - **Affected unit/scope** — External C99 programs with the imported target, static and shared, in particular reference GCC 13 on Ubuntu x86-64.
   - **Unresolved premise** — The consumer is defined. Whether it was compiled, linked and executed from an isolated installation prefix with the actually exported headers in the promised mode remains open.
   - **Needed evidence** — Standalone logs matching the commit, with the origin of the package configuration, generated headers, real language mode, include and link commands and test result for both library types. For the other target systems, corresponding native evidence.
   - **Potential impact** — An access possible only with private build paths or a higher standard would violate a central promise. A passed external run closes the question for its concrete combination and the subset used by the driver.
+  - **Result** — **Answered.** Yes, on Ubuntu 24.04 with GCC 13. `.github/scripts/standalone-build.sh` built the driver as C99 against an installation and ran it, static and shared. Other systems were not checked this way.
 
 - [ ] **8.** Reach of the private header and of the shared test object — `./libstacktrail/libstacktrail/private/internal.h` and `./libstacktrail/libstacktrail/testing/testlib.c` · Open question · Potential Medium
   - **Affected unit/scope** — Incremental ELF64 builds, static package and small test programs such as libstacktrail.sort.test and libstacktrail.private.platform_config.test.
   - **Unresolved premise** — What do the shared dependencies actually cost for typical changes, and which archive members are included in the programs because of the test helper?
   - **Needed evidence** — Dependency files, separate measurements for preprocessing, code generation and linking for typical changes, change frequency, link maps and symbol sizes with documented cache, LTO, unity and section options.
   - **Potential impact** — Frequent, measurably expensive recompilation or dominating foreign program parts would justify a narrower physical boundary. If the costs are low, the shared definition remains defensible in view of the small production variant.
+  - **Result** — **Open.** Not changed. The costs were not measured, and without numbers there is no reason to split the header or the test helper.
 
 ## 6. Systemic patterns
 

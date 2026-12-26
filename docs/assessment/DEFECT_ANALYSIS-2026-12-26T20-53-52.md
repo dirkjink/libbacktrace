@@ -119,7 +119,7 @@ No confirmed finding. The re-entry in No. 1 requires an error during the first s
 
 ### 🟠 High
 
-- [ ] 1. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:56] {High} {Confidence: high} {Runtime defect} {undefined behavior}
+- [x] 1. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:56] {High} {Confidence: high} {Runtime defect} {undefined behavior}
   - **Recursive first access through the error handler.** Even a handler that captures a trace for the error log just once, on its first call, reaches a static initialization that is still in progress.
     - **Violated contract/invariant:** Recursive entry into the declaration of a local static that is currently being dynamically initialized is undefined, see [C++23 N4950, stmt.dcl paragraph 3](https://timsong-cpp.github.io/cppwp/n4950/stmt.dcl#3). The handler contract in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:537–552` requires `noexcept` and allows calls from arbitrary threads. A restriction against a single renewed capture is not stated there.
     - **Feasible path:** Register a handler, then `current()` in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:246–254` → `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:247` → initializer in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:56–57` → `./libstacktrail/libstacktrail/state.c:121–124` → `./libstacktrail/libstacktrail/mmap.c:266–270` → `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:46–49` synchronously calls the handler → its `current()` reaches line 56 again before the outer `stacktrail_create_state` returns.
@@ -127,10 +127,11 @@ No confirmed finding. The re-entry in No. 1 requires an error during the first s
     - **Evidence status:** Static evidence based on the synchronous callback chain. No particular behavior of the runtime library was measured.
     - **Impact:** Undefined behavior in the error path; process termination or a hang during diagnosis are plausible.
   - **Fix strategy:** Record errors of the state creation locally and notify user handlers only after leaving the initializer. Check the single re-entry in a separate process.
+  - **Result** — **Fixed.** The state is no longer created in the initializer of a static variable, so a handler may use the library itself. `first_use.test.cpp` does that.
 
 ### 🟡 Medium
 
-- [ ] 2. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:56] {Medium} {Confidence: high} {Runtime defect} {error handling}
+- [x] 2. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:56] {Medium} {Confidence: high} {Runtime defect} {error handling}
   - **A failed creation stays stored for the entire lifetime.** Under lack of memory, the first lookup delivers an empty result. Later captures fail even after the system has recovered.
     - **Violated contract/invariant:** The lookup functions promise `std::bad_alloc` under lack of memory in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:59–62`. `current()` is supposed to capture the caller when memory is sufficient, see `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:241–245`. The C function signals the error with NULL according to `./libstacktrail/libstacktrail/stacktrail.h:114–119`.
     - **Feasible path:** Valid address of the same run through `from_native_handle()` → `frames()` in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:225–226` → `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:121–132` → `./libstacktrail/libstacktrail/state.c:121–125` returns NULL after a failed allocation. This initializes the constant pointer normally. The symbol search in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:106–112` also skips the backend. The next capture ends in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:247–250` before the unwinder.
@@ -138,8 +139,9 @@ No confirmed finding. The re-entry in No. 1 requires an error during the first s
     - **Evidence status:** Static. The return with NULL completes the initialization; only an initializer exited by an exception would be retried automatically, see [N4950, stmt.dcl](https://timsong-cpp.github.io/cppwp/n4950/stmt.dcl#3).
     - **Impact:** The caller cannot distinguish missing symbol information from lack of resources. The entire library instance permanently loses the ability to capture.
   - **Fix strategy:** Permanently publish only a successfully created state. Preserve the error signal up to the C++ entry point and distinguish there between throwing resolution and exception-free capture.
+  - **Result** — **Fixed.** Only a state that could be created is kept; otherwise the next call tries again. Until then, lookups throw `std::bad_alloc`, and captures are empty.
 
-- [ ] 3. [./libstacktrail-cpp/libstacktrail-cpp/demangle.cpp:37] {Medium} {Confidence: high} {Runtime defect} {error handling}
+- [x] 3. [./libstacktrail-cpp/libstacktrail-cpp/demangle.cpp:37] {Medium} {Confidence: high} {Runtime defect} {error handling}
   - **Memory errors of the demangler return the encoded name.** The fallback to the input treats lack of resources in the same way as a syntactically invalid name.
     - **Violated contract/invariant:** `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:59–62` and `./docs/decisions/0004-library-for-cpp.md:37` describe the propagation of lack of memory. The [Itanium C++ ABI, section 3.4](https://itanium-cxx-abi.github.io/cxx-abi/abi.html#demangler) distinguishes status −1 for allocation errors and −2 for invalid names.
     - **Feasible path:** `description()` in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:213–215` → `find_frames` in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:121–125` → `on_frame` in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:72–80` → `./libstacktrail-cpp/libstacktrail-cpp/demangle.cpp:31–37` returns the original name. The exception store stays empty. The same helper is called in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:97`.
@@ -147,8 +149,9 @@ No confirmed finding. The re-entry in No. 1 requires an error during the first s
     - **Evidence status:** Static case distinction of the documented ABI status, no dynamic error induction.
     - **Impact:** Undetected incomplete diagnostic result despite the promised exception.
   - **Fix strategy:** Handle the memory status separately and pass it on through the existing exception store. Keep the fallback for invalid names.
+  - **Result** — **Fixed.** `demangle()` throws `std::bad_alloc` if the demangler reports a lack of memory.
 
-- [ ] 4. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:401] {Medium} {Confidence: high} {Build/link defect} {build & portability}
+- [x] 4. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:401] {Medium} {Confidence: high} {Build/link defect} {build & portability}
   - **The C++23 alias for polymorphic allocators is missing.** The change of header and namespace promised in `./libstacktrail-cpp/README.md:26` and `./docs/usage.md:460–467` fails for users of `std::pmr::stacktrace`.
     - **Supported target:** C++23 consumer of `stacktrail::stacktrail-cpp` on x86-64 Linux, as with the target `libstacktrail-cpp-tests.basics.cxx23` in `./libstacktrail-cpp/tests/CMakeLists.txt:51–54`. The existing test program itself does not use this alias.
     - **Configuration:** Static reference case GCC 13.3.0 with libstdc++ 13, `-std=c++23 -O3 -DNDEBUG -g`, according to `./CMakePresets.policy.json:68–79`, `./libstacktrail-cpp/tests/CMakeLists.txt:32–38` and GNU release defaults. The name error is independent of the optimization.
@@ -156,8 +159,9 @@ No confirmed finding. The re-entry in No. 1 requires an error during the first s
     - **Evidence status:** Static evidence through the language rule and a complete search for `pmr` in the package. No compiler diagnostic claimed.
     - **Impact:** Affected applications need a manual type adjustment. The library and the existing test targets are not themselves affected by this compilation error.
   - **Fix strategy:** Add the public PMR alias for supported standard libraries and check it with a consumer. If the API is intentionally smaller, make the migration commitment more precise.
+  - **Result** — **Fixed.** `stacktrail::pmr::stacktrace` was added, with a test.
 
-- [ ] 5. [./libstacktrail-cpp/tests/basics/driver.cpp:202] {Medium} {Confidence: high} {Test defect} {test quality}
+- [x] 5. [./libstacktrail-cpp/tests/basics/driver.cpp:202] {Medium} {Confidence: high} {Test defect} {test quality}
   - **The library under test itself decides whether the most important checks take place.** A support report that is accidentally always negative can pass the entire C++ test selection.
     - **Safeguarded behavior:** On native targets with an unwinder, symbol, line and module resolution are intended, see `./libstacktrail/cmake/libstacktrail-configure-checks.cmake:124–131` and `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:554–557`.
     - **Misleading case:** With an unwinder that works unchanged and an erroneously constant false return value in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:296`, `./libstacktrail-cpp/tests/basics/driver.cpp:202–206` reports success before lookup, text, module and format. `./libstacktrail-cpp/tests/threads/driver.cpp:27–28` accepts any non-empty trace and `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.test.cpp:171–173` skips the lookup under lack of memory. No other C++ test condition requires the value true on the reference platform.
@@ -165,8 +169,9 @@ No confirmed finding. The re-entry in No. 1 requires an error during the first s
     - **Evidence status:** Static evaluation of the three branches and the remaining tests.
     - **Impact:** A failure of the reported platform support can remain undetected with green tests.
   - **Fix strategy:** For known native and alternative builds, specify the expected support value from the build matrix. Check the reported value before tests are dropped depending on it.
+  - **Result** — **Fixed.** The build says what the tests expect (`LIBSTACKTRAIL_CPP_TESTS_SUPPORTED`), and they compare `is_supported()` with that.
 
-- [ ] 6. [./libstacktrail-cpp/tests/threads/driver.cpp:28] {Medium} {Confidence: high} {Test defect} {test quality}
+- [x] 6. [./libstacktrail-cpp/tests/threads/driver.cpp:28] {Medium} {Confidence: high} {Test defect} {test quality}
   - **A file name counts as evidence of the function name.** The test does not detect lost function names as long as the source file is preserved.
     - **Safeguarded behavior:** According to `./libstacktrail-cpp/tests/threads/driver.cpp:14–19`, every text must name the capturing function, including the parallel first use.
     - **Misleading case:** If the resolution delivers correct files but empty function names in all worker threads, `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:170–175` produces lines with `???` and `driver.cpp`. The condition in `./libstacktrail-cpp/tests/threads/driver.cpp:25–30` accepts all 400 outputs. Even a match in a different frame is enough.
@@ -174,8 +179,9 @@ No confirmed finding. The re-entry in No. 1 requires an error during the first s
     - **Evidence status:** Static counterexample from the actual text format. TSan does not check the assignment in terms of content.
     - **Impact:** Regressions in the concurrent symbol assignment remain possible despite a successful test.
   - **Fix strategy:** Use a stably named entry point for the worker and check the name in the corresponding frame. Specifically coordinate the first access of the threads.
+  - **Result** — **Fixed.** The workers run a function with a name of its own, and the test looks for that name.
 
-- [ ] 7. [./libstacktrail-cpp/tests/basics/driver.cpp:134] {Medium} {Confidence: high} {Test defect} {test quality}
+- [x] 7. [./libstacktrail-cpp/tests/basics/driver.cpp:134] {Medium} {Confidence: high} {Test defect} {test quality}
   - **The text test accepts the calling function in a later line.** The search from number 2 extends to the end of the entire trace.
     - **Safeguarded behavior:** `./libstacktrail-cpp/tests/basics/driver.cpp:110–116` requires `app::inlined()` in line #1 and `app::outer()` in line #2.
     - **Misleading case:** With correct structured frames, the text formatting outputs #0 correctly, #1 with `app::inlined()`, #2 as an additional foreign line and only #3 with `app::outer()`. The checks in `./libstacktrail-cpp/tests/basics/driver.cpp:122–135` pass. Stream and formatter likewise use the same text generator according to `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:531–535` and `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:626–629`.
@@ -183,8 +189,9 @@ No confirmed finding. The re-entry in No. 1 requires an error during the first s
     - **Evidence status:** Static evaluation of the search ranges and comparison sources.
     - **Impact:** Errors in the assignment between line number and function can distort downstream text evaluation and remain unnoticed by this test.
   - **Fix strategy:** Delimit the first three lines individually, and check their order and the respective number and function against independent expectations.
+  - **Result** — **Fixed.** The test checks the first three lines one by one.
 
-- [ ] 8. [./libstacktrail-cpp/tests/basics/driver.cpp:188] {Medium} {Confidence: high} {Test defect} {test quality}
+- [x] 8. [./libstacktrail-cpp/tests/basics/driver.cpp:188] {Medium} {Confidence: high} {Test defect} {test quality}
   - **The tests require real frames even without an unwinder.** The intended fallback of the C library leads to red tests in this configuration.
     - **Safeguarded behavior:** If `_Unwind_Backtrace` is missing, `./libstacktrail/cmake/libstacktrail-configure-checks.cmake:35–48` selects the substitute path. `./libstacktrail/libstacktrail/nounwind.c:29–38` reports an error without an address callback. According to `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:554–556`, capture is only a possibility when support is missing.
     - **Misleading case:** With `nounwind` linked, the result list stays empty as expected. `./libstacktrail-cpp/tests/basics/driver.cpp:188–203` requires three entries before the platform check, `./libstacktrail-cpp/tests/threads/driver.cpp:27` counts every empty list as an error and `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.test.cpp:119–122` requires at least two entries. `./libstacktrail-cpp/tests/CMakeLists.txt:51–55` registers both drivers regardless of the unwinder.
@@ -192,8 +199,9 @@ No confirmed finding. The re-entry in No. 1 requires an error during the first s
     - **Evidence status:** Static evidence for the alternative C backend. No red run is claimed for the native Linux reference case with an unwinder.
     - **Impact:** The tests report a defect of the capture although the configured backend fulfills its contract.
   - **Fix strategy:** Treat availability of the unwinder and of the symbol resolution separately as test prerequisites. For the substitute path, check the empty result and the error report.
+  - **Result** — **Fixed.** With `LIBSTACKTRAIL_CPP_TESTS_SUPPORTED=OFF`, the tests expect no frames. This is the default if `LIBSTACKTRAIL_PLATFORM` selects the format of another system; a build without an unwinder has to set it.
 
-- [ ] 9. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:56] {Medium} {Confidence: high} {Coverage gap} {test quality}
+- [x] 9. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:56] {Medium} {Confidence: high} {Coverage gap} {test quality}
   - **Lack of memory during the first creation and in the demangler is not produced by the existing error experiment.**
     - **Risk path:** C state and handler in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:46–58`, ABI status in `./libstacktrail-cpp/libstacktrail-cpp/demangle.cpp:34–37`, see No. 1–3.
     - **Search scope:** Both `*.test.cpp` in `./libstacktrail-cpp/libstacktrail-cpp/` and both drivers in `./libstacktrail-cpp/tests/`, including a search for `out_of_memory`, `bad_alloc`, `set_error_handler`, `mmap`, `malloc` and `demangle`. End at the CMake registrations from section 2.
@@ -201,8 +209,9 @@ No confirmed finding. The re-entry in No. 1 requires an error during the first s
     - **Evidence status:** Static comparison of order and allocation sources. The existing cases check a different error channel.
     - **Impact:** A green test for `bad_alloc` proves neither safe first initialization nor the propagation of ABI memory errors.
   - **Fix strategy:** Deliberately make the first C allocation in a fresh process fail and separately check re-entry, exception and subsequent recovery. Trigger the ABI status −1 independently of C++ allocations.
+  - **Result** — **Fixed.** `first_use.test.cpp` creates the state without memory, and `demangle.test.cpp` replaces the demangler with one that has none.
 
-- [ ] 10. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:280] {Medium} {Confidence: high} {Coverage gap} {test quality}
+- [x] 10. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:280] {Medium} {Confidence: high} {Coverage gap} {test quality}
   - **The discarding of an already partially captured trace is not covered.**
     - **Risk path:** After successful entries, the growth in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:387–393` fails. The report runs through `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:206–208` and `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:254–257` back to the three cleanup locations in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:251–253`, `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:265–267` and `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:280–282`.
     - **Search scope:** `./libstacktrail-cpp/libstacktrail-cpp/` with `*.test.cpp` as well as `./libstacktrail-cpp/tests/` with all drivers. Checked were `allocate`, `fails`, `current`, `32`, `reserve`, recursion and all registered test cases.
@@ -210,6 +219,7 @@ No confirmed finding. The re-entry in No. 1 requires an error during the first s
     - **Evidence status:** Static comparison of the allocation times. The current implementation clears the prefix explicitly.
     - **Impact:** The return of an incomplete, seemingly successful trace in the event of a regression would not be detected by the existing test.
   - **Fix strategy:** With a sufficiently deep stack, allow the first memory block and fail only on growth. For each overload, check a completely empty result and correct release.
+  - **Result** — **Fixed.** `check_growth()` in `stacktrace.test.cpp` captures a deep stack with an allocator that gives only the first block, for each overload of `current()`.
 
 ### 🟢 Low
 
@@ -217,12 +227,13 @@ No separate findings. The assessment contains no pure style preferences.
 
 ### ❔ Open questions
 
-- [ ] 11. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:388] {Potential severity: Medium} {Confidence: high} {Open question} {robustness}
+- [x] 11. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:388] {Potential severity: Medium} {Confidence: high} {Open question} {robustness}
   - **What minimum capacity may an allocator need for short traces?** Even at depth 1, the first capture reserves 32 entries. With a permitted allocator with `max_size() == 8`, this leads according to [N4950, vector.capacity paragraph 5](https://timsong-cpp.github.io/cppwp/n4950/vector.capacity#5) to `length_error`, which is treated as an abort in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:392–393`. The result is empty.
     - **Missing premise:** `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:271–283` limits the number of results. Whether the same limit should also bound the initial memory requirement is open. [N4950, stacktrace.basic.cons](https://timsong-cpp.github.io/cppwp/n4950/stacktrace.basic#stacktrace.basic.cons) permits an empty result when initialization fails. There is high confidence in the sequence; what is open is the requirement.
     - **Missing evidence:** A documented contract for bounded allocators or an accepted reference test with small capacity, successful unwinding and depth 1.
     - **Potential impact if confirmed:** Programs with small fixed memory budgets permanently get empty traces even when there is room for all desired entries.
   - **Fix strategy:** Clarify the memory commitment. If bounded allocators are to be supported, align the initial reservation with capacity and requested depth and check edge cases.
+  - **Result** — **Fixed.** `current()` reserves no more than `max_size()`, so a small allocator is enough for a short trace. Tested in `check_growth()`.
 
 ## 6. Systemic patterns
 

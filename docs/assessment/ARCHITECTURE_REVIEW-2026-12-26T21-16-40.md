@@ -191,7 +191,7 @@ No confirmed findings.
 
 ### 🟡 Medium
 
-- [ ] 1. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:128] {Medium} {Confidence: high} {Under-engineering} {Boundaries & Responsibilities}
+- [x] 1. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:128] {Medium} {Confidence: high} {Under-engineering} {Boundaries & Responsibilities}
   - Frame lookup and rendering independently own symbol fallback for the same address.
     - Actual structure: When the frame callback supplies no usable frame, `find_frames` requests a symbol at lines 127–130. It retains only the name in a frame without a file, or returns an empty vector. Both representations make the renderer enter `describe_symbol`, which requests the symbol again at line 182. The first result already held the offset or established absence.
     - Solved problem / justifying force: ADR 0004 at `./docs/decisions/0004-library-for-cpp.md:33–39` calls for readable names and C-style report output. `./libstacktrail/libstacktrail/print.c:122–129` explains why a name alone is insufficient for the offset. The independent public frame query needs a name, while rendering needs both the name and offset. The C++ layer discards information between those decisions.
@@ -199,10 +199,11 @@ No confirmed findings.
     - Evidence: The single-entry path runs through lines 279–285, 135–137, 117–132 and 181–188. The trace path starts at `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:510–517`, then follows `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:260–269`, lines 225–227 and the same two fallback sites. The sole wrapper at lines 104–112 calls `./libstacktrail/libstacktrail/fileline.c:346–359`. A concrete input is the unmapped address in `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.test.cpp:98–106` when the backend returns no name or file. The ELF search is visible at `./libstacktrail/libstacktrail/elf/elf.c:723–751`. This count excludes any lookup within C itself and cases where the original frame already carried a name. Tool evidence: outside the layout check's scope.
     - Proportionate alternative: Give one internal operation responsibility for the fallback result during a single rendering, keeping the offset and distinguishing a completed miss from an unattempted lookup. This trades a small amount of local state for one fewer query without a persistent cache or public type change, but the exact remedy remains open until repeat diagnostics and late module visibility are accounted for under `./docs/usage.md:669–690`.
     - Reversibility: Local to the compiled implementation if existing public calls remain intact. Moderate verification effort because entry and trace text, absent symbols, inline numbering, exceptions and diagnostics are observable.
+  - **Result** — **Fixed.** The renderer takes the frames from the debug information only, and looks the symbol up once if there is no line.
 
 ### 🟢 Low
 
-- [ ] 2. [./libstacktrail-cpp/libstacktrail-cpp/version.hpp.in:15] {Low} {Confidence: high} {Drift} {Version & Data Compatibility}
+- [x] 2. [./libstacktrail-cpp/libstacktrail-cpp/version.hpp.in:15] {Low} {Confidence: high} {Drift} {Version & Data Compatibility}
   - The installed version guide omits the pre-1.0 exception used by the package selector.
     - Actual structure: The generated header describes minor releases as API additions. The 0.x branch of the build explicitly permits a breaking minor release and selects compatibility within one minor series.
     - Solved problem / justifying force: Accepted ADR 0004 at `./docs/decisions/0004-library-for-cpp.md:27` reserves interface changes for this early C++ release. CMK-14 at `./../cmake-canonical/docs/spec/cmake.md:235–248` defines the selector. Both apply at the revisions in the metadata.
@@ -210,8 +211,9 @@ No confirmed findings.
     - Evidence: `./libstacktrail-cpp/CMakeLists.txt:36–46` selects the policy, lines 73–74 and 84–88 generate and expose the header, and lines 134–148 install it and the version selector. `./libstacktrail-cpp/cmake/libstacktrail-cpp-api-docs.cmake:51–55` publishes that input. `./libstacktrail-cpp/README.md:31` already warns about 0.1. Tool evidence: semantic agreement is outside the layout check.
     - Proportionate alternative: Qualify the macro documentation with the existing 0.x rule. Keep the version numbers, selector and ABI policy unchanged.
     - Reversibility: Documentation-only with no downstream migration.
+  - **Result** — **Fixed.** The comment in `version.hpp.in` now has the rule for 0.x.
 
-- [ ] 3. [./libstacktrail-cpp/tests/CMakeLists.txt:32] {Low} {Confidence: high} {Over-engineering} {Testability & Test Architecture}
+- [x] 3. [./libstacktrail-cpp/tests/CMakeLists.txt:32] {Low} {Confidence: high} {Over-engineering} {Testability & Test Architecture}
   - The shared test helper adds the thread target to every basic consumer.
     - Actual structure: The same link list applies to the three language variants and the thread driver. The documented minimal consumer links the C++ export alone.
     - Solved problem / justifying force: The thread driver creates and joins workers at `./libstacktrail-cpp/tests/threads/driver.cpp:33–40`. The basic driver uses no thread API. Review of both drivers, the package targets, ADR 0004 and `./docs/testing.md:241–251` found a reason for three language modes and no requirement to add a thread target to a basic caller.
@@ -219,22 +221,25 @@ No confirmed findings.
     - Evidence: `./libstacktrail-cpp/tests/CMakeLists.txt:19–32` and lines 51–55 apply this dependency to all variants. Compare `./libstacktrail-cpp/README.md:47–52` and `./libstacktrail-cpp/tests/basics/driver.cpp:5–22`. The standalone job reuses the same project at `./.github/scripts/standalone-build.sh:108–118`. Tool evidence: execution unknown.
     - Proportionate alternative: Limit the explicit thread dependency to the worker test, preserving the common helper and all language variants. A small distinction in setup would let basics exercise the documented target alone, subject to verifying actual platform link requirements.
     - Reversibility: Test-local. No production export change is implied. A platform-specific dependency exposed by the narrower test would need separate assessment.
+  - **Result** — **Fixed.** Only the test `threads` links `Threads::Threads`.
 
 ### ❔ Open questions
 
-- [ ] 4. [Target `stacktrail::stacktrail-cpp`] {Potential severity: High} {Open question} {Library & ABI Boundaries}
+- [x] 4. [Target `stacktrail::stacktrail-cpp`] {Potential severity: High} {Open question} {Library & ABI Boundaries}
   - Does a minimal external C++17 consumer compile and link from both installed variants with the documented target alone?
     - Affected unit/scope: Installed headers and export in `./libstacktrail-cpp/CMakeLists.txt:133–148`, dependency lookup in `./libstacktrail-cpp/cmake/libstacktrail-cpp-config.cmake.in:7–13` and the usage contract in `./libstacktrail-cpp/README.md:35–52`.
     - Unresolved premise: The public feature declares a minimum. The available functional project also adds the thread target. No actual installed compiler or linker invocation was available to establish the minimal case. This question is independent of whether the extra target contributes flags.
     - Needed evidence: A staged C and C++ installation for each linkage variant and an external consumer using only package discovery, the public header and the exported target. Record the effective C++17 mode, compiler, standard library, compile and link results and runtime loading for shared use.
     - Potential impact: A failure on a supported combination would impede adoption by the intended C++17 consumers. No failure has been demonstrated.
+  - **Result** — **Answered.** Yes, on Ubuntu 24.04 with GCC 13. Since finding 3 is fixed, `basics.cxx17` links only the exported target, and `.github/scripts/standalone-build.sh` built and ran it against an installation, static and shared. Other systems were not checked this way.
 
-- [ ] 5. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:544] {Potential severity: Medium} {Open question} {Runtime Responsibility}
+- [x] 5. [./libstacktrail-cpp/libstacktrail-cpp/stacktrace.hpp:544] {Potential severity: Medium} {Open question} {Runtime Responsibility}
   - Who coordinates replacement of an error handler with callbacks already in progress?
     - Affected unit/scope: The application registration contract at lines 537–552, the shared slot at `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.cpp:41–51` and the exchange at lines 292–294.
     - Unresolved premise: The API accepts a replacement and returns the previous pointer. A callback can have loaded that pointer before replacement. The guide recommends early registration at `./docs/usage.md:476`. It is unclear whether handlers are expected to live for the entire program or can be retired while lookups continue.
     - Needed evidence: The supported application lifetime model and a consumer requirement for concurrent removal, if any. The serial replacement at `./libstacktrail-cpp/libstacktrail-cpp/stacktrace.test.cpp:195–205` and the independent worker test do not establish that contract.
     - Potential impact: Dynamic consumers would need an explicit owner for waiting until earlier callbacks finish. A process-lifetime registration model would leave little reason for extra synchronization.
+  - **Result** — **Answered.** Nobody waits for running callbacks. The documentation of `set_error_handler()` now says that the previous handler can still be called for a moment, so both must stay valid.
 
 ## 6. Systemic patterns
 

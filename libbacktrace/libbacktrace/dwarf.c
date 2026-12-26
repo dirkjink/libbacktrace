@@ -574,6 +574,8 @@ struct function {
   // Map PC ranges to inlined functions.
   struct function_addrs *function_addrs;
   size_t function_addrs_count;
+  // The function of the unit that was read before this one, or NULL.
+  struct function *previous;
 };
 
 // An address range for a function.  This maps a PC value to a
@@ -2870,6 +2872,20 @@ static int build_address_map(struct backtrace_state *state,
   pa->high = pa->low;
   pa->u = NULL;
 
+  if (!backtrace_vector_release(state, &addrs->vec, error_callback, data) ||
+      !backtrace_vector_release(state, &units, error_callback, data)) {
+    goto fail;
+  }
+
+  backtrace_qsort((struct unit_addrs *)addrs->vec.base, addrs->count,
+                  sizeof(struct unit_addrs), unit_addrs_compare);
+  if (!resolve_unit_addrs_overlap(state, base_address, error_callback, data,
+                                  addrs)) {
+    goto fail;
+  }
+
+  // No qsort for units required, already sorted.
+
   // The units hold shallow copies of the cached abbrevs; the abbrevs
   // themselves are intentionally never freed after this point.
   // Release just the cache bookkeeping vector.
@@ -2886,12 +2902,11 @@ fail:
     for (i = 0; i < units_count; i++) {
       backtrace_free(state, pu[i], sizeof **pu, error_callback, data);
     }
-    backtrace_vector_free(state, &units, error_callback, data);
   }
-  if (addrs->count > 0) {
-    backtrace_vector_free(state, &addrs->vec, error_callback, data);
-    addrs->count = 0;
-  }
+  // Both can have memory without an entry that counts.
+  backtrace_vector_free(state, &units, error_callback, data);
+  backtrace_vector_free(state, &addrs->vec, error_callback, data);
+  addrs->count = 0;
   return 0;
 }
 
@@ -3947,6 +3962,8 @@ struct function_scopes {
   int count;
   // Structures to use again.
   struct function_scope *unused;
+  // All functions that have been read, to release them after an error.
+  struct function *functions;
 };
 
 // Begin to read the children of FUNCTION at DEPTH.  Returns 1 on success, 0 on
@@ -4045,6 +4062,28 @@ static void free_function_scopes(struct backtrace_state *state,
   }
 }
 
+// Release all functions in SCOPES with the addresses of the functions inlined
+// into them, after an error.
+
+static void free_functions(struct backtrace_state *state,
+                           struct function_scopes *scopes,
+                           backtrace_error_callback error_callback,
+                           void *data) {
+  while (scopes->functions != NULL) {
+    struct function *function = scopes->functions;
+
+    scopes->functions = function->previous;
+    if (function->function_addrs != NULL) {
+      // There is an extra entry at the end.
+      backtrace_free(
+          state, function->function_addrs,
+          (function->function_addrs_count + 1) * sizeof(struct function_addrs),
+          error_callback, data);
+    }
+    backtrace_free(state, function, sizeof *function, error_callback, data);
+  }
+}
+
 // Read entries and all their children up to the end of the unit, or to the end
 // of the entries that UNIT_BUF is in.  Add function addresses to VEC_FUNCTION,
 // or for inlined functions to the function around them in SCOPES.  Returns 1 on
@@ -4106,6 +4145,8 @@ static int read_function_entries(
         return 0;
       }
       memset(function, 0, sizeof *function);
+      function->previous = scopes->functions;
+      scopes->functions = function;
     }
 
     memset(&pcrange, 0, sizeof pcrange);
@@ -4223,6 +4264,7 @@ static int read_function_entries(
     // If we couldn't find a name for the function, we have no use
     // for it.
     if (is_function && function->name == NULL) {
+      scopes->functions = function->previous;
       backtrace_free(state, function, sizeof *function, error_callback, data);
       is_function = 0;
     }
@@ -4235,6 +4277,7 @@ static int read_function_entries(
           return 0;
         }
       } else {
+        scopes->functions = function->previous;
         backtrace_free(state, function, sizeof *function, error_callback, data);
         is_function = 0;
       }
@@ -4277,6 +4320,7 @@ static int read_function_info(
   struct function_vector lvec;
   struct function_vector *pfvec;
   struct dwarf_buf unit_buf;
+  struct function_scopes scopes;
   struct function_addrs *p;
   struct function_addrs *addrs;
   size_t addrs_count;
@@ -4293,11 +4337,10 @@ static int read_function_info(
       ".debug_info", ddata->dwarf_sections.data[DEBUG_INFO], u->unit_data,
       u->unit_data_len, ddata->is_bigendian, error_callback, data);
 
+  memset(&scopes, 0, sizeof scopes);
   while (unit_buf.left > 0) {
-    struct function_scopes scopes;
     int ret;
 
-    memset(&scopes, 0, sizeof scopes);
     ret = read_function_entries(state, ddata, u, &unit_buf, lhdr,
                                 error_callback, data, pfvec, &scopes);
     free_function_scopes(state, &scopes, error_callback, data);
@@ -4326,7 +4369,7 @@ static int read_function_info(
 
   if (fvec == NULL) {
     if (!backtrace_vector_release(state, &lvec.vec, error_callback, data)) {
-      return 0;
+      goto fail;
     }
     addrs = (struct function_addrs *)pfvec->vec.base;
   } else {
@@ -4348,6 +4391,7 @@ static int read_function_info(
   return 1;
 
 fail:
+  free_functions(state, &scopes, error_callback, data);
   // FVEC must not take the functions along to the next unit.
   if (fvec == NULL) {
     backtrace_vector_free(state, &lvec.vec, error_callback, data);
@@ -4827,31 +4871,16 @@ static struct dwarf_data *build_dwarf_data(
   struct unit_vector units_vec;
   struct dwarf_data *fdata;
 
-  if (!build_address_map(state, base_address, dwarf_sections, is_bigendian,
-                         altlink, error_callback, data, &addrs_vec,
-                         &units_vec)) {
-    return NULL;
-  }
-
-  if (!backtrace_vector_release(state, &addrs_vec.vec, error_callback, data)) {
-    return NULL;
-  }
-  if (!backtrace_vector_release(state, &units_vec.vec, error_callback, data)) {
-    return NULL;
-  }
-
-  backtrace_qsort((struct unit_addrs *)addrs_vec.vec.base, addrs_vec.count,
-                  sizeof(struct unit_addrs), unit_addrs_compare);
-  if (!resolve_unit_addrs_overlap(state, base_address, error_callback, data,
-                                  &addrs_vec)) {
-    return NULL;
-  }
-
-  // No qsort for units required, already sorted.
-
   fdata = ((struct dwarf_data *)backtrace_alloc(
       state, sizeof(struct dwarf_data), error_callback, data));
   if (fdata == NULL) {
+    return NULL;
+  }
+
+  if (!build_address_map(state, base_address, dwarf_sections, is_bigendian,
+                         altlink, error_callback, data, &addrs_vec,
+                         &units_vec)) {
+    backtrace_free(state, fdata, sizeof *fdata, error_callback, data);
     return NULL;
   }
 

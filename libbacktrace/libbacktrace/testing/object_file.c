@@ -15,6 +15,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef HAVE_WINDOWS_H
+#  define WIN32_LEAN_AND_MEAN
+#  include <windows.h>
+#endif
 
 static int state_flags;
 
@@ -121,15 +125,35 @@ void object_file_path(char *path, size_t size, const char *argv0) {
   (void)snprintf(path, size, "./%s.input", name);
 }
 
-void object_file_write(const struct object_file *file, const char *path) {
+// Returns 1 on success, 0 on failure with the reason in errno.
+static int try_write(const struct object_file *file, const char *path) {
   FILE *stream = fopen(path, "wb");
 
   if (stream == NULL) {
-    perror(path);
-    exit(EXIT_FAILURE);
+    return 0;
   }
-  if (fwrite(file->data, 1, file->size, stream) != file->size ||
-      fclose(stream) != 0) {
+  if (fwrite(file->data, 1, file->size, stream) != file->size) {
+    const int reason = errno;
+
+    (void)fclose(stream);
+    errno = reason;
+    return 0;
+  }
+  return fclose(stream) == 0;
+}
+
+void object_file_write(const struct object_file *file, const char *path) {
+  int written = try_write(file, path);
+
+#ifdef HAVE_WINDOWS_H
+  // Another program, such as a virus scanner, can have the file open for a
+  // moment; Windows then refuses to write it. Wait for up to 5 seconds.
+  for (int i = 0; !written && i < 100; ++i) {
+    Sleep(50);
+    written = try_write(file, path);
+  }
+#endif
+  if (!written) {
     perror(path);
     exit(EXIT_FAILURE);
   }
@@ -356,6 +380,28 @@ uint64_t object_file_kept_blocks(const struct object_file *file,
 
   (void)object_file_pcinfo(file, path, address);
   return get_nr_live_allocs() - before;
+}
+
+int object_file_keeps_little(const struct object_file *file, const char *path,
+                             uintptr_t address, uint64_t least, uint64_t most) {
+  const uint64_t first = get_nr_allocs();
+  const uint64_t full = object_file_kept_blocks(file, path, address);
+  const uint64_t count = get_nr_allocs() - first;
+  int passed = 1;
+
+  for (uint64_t i = 1; i <= count; ++i) {
+    uint64_t kept;
+
+    set_fail_only_at_alloc(get_nr_allocs() + i);
+    kept = object_file_kept_blocks(file, path, address);
+    set_fail_at_alloc(0);
+    if (kept > 1 && (kept < least || kept > most) && kept != full) {
+      fprintf(stderr, "allocation %llu fails and %llu blocks are kept\n",
+              (unsigned long long)i, (unsigned long long)kept);
+      passed = 0;
+    }
+  }
+  return passed;
 }
 
 #endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)

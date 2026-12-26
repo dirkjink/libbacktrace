@@ -130,7 +130,7 @@ static int f3(int f1line __attribute__((unused)),
       fprintf(stderr, "test1: [1]: missing function name\n");
       data.failed = 1;
     } else if (strcmp(all[1].function, "f2") != 0) {
-      fprintf(stderr, "test1: [1]: got %s expected %s\n", all[0].function,
+      fprintf(stderr, "test1: [1]: got %s expected %s\n", all[1].function,
               "f2");
       data.failed = 1;
     }
@@ -141,7 +141,7 @@ static int f3(int f1line __attribute__((unused)),
       fprintf(stderr, "test1: [2]: missing function name\n");
       data.failed = 1;
     } else if (strcmp(all[2].function, "test1") != 0) {
-      fprintf(stderr, "test1: [2]: got %s expected %s\n", all[0].function,
+      fprintf(stderr, "test1: [2]: got %s expected %s\n", all[2].function,
               "test1");
       data.failed = 1;
     }

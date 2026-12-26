@@ -2,13 +2,13 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Test for libbacktrace storage allocation stress handling.
+// Test for libstacktrail storage allocation stress handling.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,7 +37,7 @@ int f3(int f1line, int f2line) {
   data.failed = 0;
 
   f3line = __LINE__ + 1;
-  i = backtrace_full(state, 0, callback_one, error_callback_one, &data);
+  i = stacktrail_full(state, 0, callback_one, error_callback_one, &data);
 
   if (i != 0) {
     fprintf(stderr, "test_full: unexpected return value %d\n", i);
@@ -57,7 +57,7 @@ int f3(int f1line, int f2line) {
   check("test_full", 2, all, f1line, "test_full", "fileline.test.c",
         &data.failed);
 
-  check_that("backtrace_full alloc stress", !data.failed);
+  check_that("stacktrail_full alloc stress", !data.failed);
 
   return failures;
 }
@@ -69,16 +69,16 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   although no freed memory can be used again.
   // Why it matters: in a program with several threads the lock is often
   //   taken; the library then allocates new memory each time.
-  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
-                                 error_callback_create, NULL);
+  state = stacktrail_create_state(argv[0], STACKTRAIL_SUPPORTS_THREADS,
+                                  error_callback_create, NULL);
 
   // Grab the storage allocation lock prior to doing anything interesting.
-  // The intent here is to insure that the backtrace_alloc code is forced
+  // The intent here is to insure that the stacktrail_alloc code is forced
   // to always call mmap() for new memory as opposed to reusing previously
   // allocated memory from the free list. Doing things this way helps
   // simulate what you might see in a multithreaded program in which there
   // are racing calls to the allocator.
-  struct backtrace_state *state_internal = (struct backtrace_state *)state;
+  struct stacktrail_state *state_internal = (struct stacktrail_state *)state;
   state_internal->lock_alloc = 1;
 
   // Kick off the test

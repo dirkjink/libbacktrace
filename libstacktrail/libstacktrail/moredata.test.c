@@ -3,22 +3,22 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Test for libbacktrace library with moredata flag.
+// Test for libstacktrail library with moredata flag.
 
 // This program tests the externally visible interfaces of the
-// libbacktrace library.
+// libstacktrail library.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-// backtrace_syminfo_callback with moredata flag.
+// stacktrail_syminfo_callback with moredata flag.
 
 static void md_callback_three(void *vdata, uintptr_t pc, const char *symname,
                               uintptr_t symval, uintptr_t symsize)
@@ -26,20 +26,20 @@ static void md_callback_three(void *vdata, uintptr_t pc, const char *symname,
 
 static void md_callback_three(void *vdata, uintptr_t pc, const char *symname,
                               uintptr_t symval, uintptr_t symsize) {
-  struct backtrace_moredata *md = (struct backtrace_moredata *)vdata;
-  struct symdata *data = (struct symdata *)md->backtrace_data;
+  struct stacktrail_moredata *md = (struct stacktrail_moredata *)vdata;
+  struct symdata *data = (struct symdata *)md->stacktrail_data;
 
-  if (md->backtrace_version != BACKTRACE_MOREDATA_VERSION) {
+  if (md->stacktrail_version != STACKTRAIL_MOREDATA_VERSION) {
     fprintf(stderr,
             "md_callback_three: wrong moredata version: got %u, want %u\n",
-            md->backtrace_version, BACKTRACE_MOREDATA_VERSION);
+            md->stacktrail_version, STACKTRAIL_MOREDATA_VERSION);
     data->failed = 1;
     return;
   }
 
-  if (md->backtrace_decl_lineno != 0) {
+  if (md->stacktrail_decl_lineno != 0) {
     fprintf(stderr, "md_callback_three: unexpected non-zero decl_lineno %d\n",
-            md->backtrace_decl_lineno);
+            md->stacktrail_decl_lineno);
     data->failed = 1;
     return;
   }
@@ -73,7 +73,7 @@ static int f3(int f1line, int f2line) {
   data.mdall = &mdall[0];
 
   f3line = __LINE__ + 1;
-  i = backtrace_full(state, 0, md_callback_one, error_callback_one, &data);
+  i = stacktrail_full(state, 0, md_callback_one, error_callback_one, &data);
 
   if (i != 0) {
     fprintf(stderr, "test_full: unexpected return value %d\n", i);
@@ -111,7 +111,7 @@ static int f3(int f1line, int f2line) {
     }
   }
 
-  check_that("backtrace_full noinline", !data.bdata.failed);
+  check_that("stacktrail_full noinline", !data.bdata.failed);
 
   return failures;
 }
@@ -141,7 +141,7 @@ static inline int f13(int f1line, int f2line) {
   data.mdall = &mdall[0];
 
   f3line = __LINE__ + 1;
-  i = backtrace_full(state, 0, md_callback_one, error_callback_one, &data);
+  i = stacktrail_full(state, 0, md_callback_one, error_callback_one, &data);
 
   if (i != 0) {
     fprintf(stderr, "test_full_inline: unexpected return value %d\n", i);
@@ -170,7 +170,7 @@ static inline int f13(int f1line, int f2line) {
     }
   }
 
-  check_that("backtrace_full inline", !data.bdata.failed);
+  check_that("stacktrail_full inline", !data.bdata.failed);
 
   return failures;
 }
@@ -182,21 +182,21 @@ int global = 1;
 // Run all the tests.
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
-  // What is tested: the flag MOREDATA of backtrace_create_state(): the
-  //   callbacks get a struct backtrace_moredata.
+  // What is tested: the flag MOREDATA of stacktrail_create_state(): the
+  //   callbacks get a struct stacktrail_moredata.
   // Success criteria: the struct has the version expected and the line
   //   of the declaration of each function, also of inlined ones.
   // Why it matters: the flag changes what the first argument of a
   //   callback points to; a callback that relies on it would read other
   //   data.
-  state = backtrace_create_state(
-      argv[0], BACKTRACE_SUPPORTS_THREADS | BACKTRACE_FLAG_MOREDATA,
+  state = stacktrail_create_state(
+      argv[0], STACKTRAIL_SUPPORTS_THREADS | STACKTRAIL_FLAG_MOREDATA,
       error_callback_create, NULL);
 
-#if BACKTRACE_SUPPORTED
+#if STACKTRAIL_SUPPORTED
   test_full();
   test_full_inline();
-#  if BACKTRACE_SUPPORTS_DATA
+#  if STACKTRAIL_SUPPORTS_DATA
   check_variable("global", &global, sizeof global, md_callback_three);
 #  endif
 #endif

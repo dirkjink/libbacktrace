@@ -14,9 +14,9 @@ specification, and why:
 ```
 <workspace>/                  # the root, or workspaces/<name>/: composes, defines no target
 ├── CMakeLists.txt  CMakePresets.json  CMakePresets.policy.json  vcpkg.json
-├── libbacktrace/                 # a package: one library (lib<name>) or one program
+├── libstacktrail/                 # a package: one library (lib<name>) or one program
 │   ├── CMakeLists.txt  .clang-format
-│   ├── libbacktrace/             # sources, headers, *.test.c side by side
+│   ├── libstacktrail/             # sources, headers, *.test.c side by side
 │   │   ├── private/          # never installed
 │   │   └── testing/          # shared by the unit tests
 │   ├── cmake/  docs/  tools/
@@ -53,15 +53,15 @@ specification, and why:
   `target_compile_features()` ([CMK-4](https://dirkjink.github.io/cmake-canonical/spec/cmake/#cmk-4) to
   [CMK-6](https://dirkjink.github.io/cmake-canonical/spec/cmake/#cmk-6)).
 - Names ([CMK-7](https://dirkjink.github.io/cmake-canonical/spec/cmake/#cmk-7)): package and target
-  `libbacktrace`, export `backtrace::backtrace`, macros `LIBBACKTRACE_*`, test switch
-  `LIBBACKTRACE_BUILD_TESTS`, unit test `libbacktrace.sort.test` from its
+  `libstacktrail`, export `stacktrail::stacktrail`, macros `LIBSTACKTRAIL_*`, test switch
+  `LIBSTACKTRAIL_BUILD_TESTS`, unit test `libstacktrail.sort.test` from its
   path.
 - Headers go into file sets and are installed only through them; the
   installation with its package configuration is the contract
   ([CMK-9](https://dirkjink.github.io/cmake-canonical/spec/cmake/#cmk-9), [CMK-14](https://dirkjink.github.io/cmake-canonical/spec/cmake/#cmk-14),
   [CMK-15](https://dirkjink.github.io/cmake-canonical/spec/cmake/#cmk-15)).
 - A package uses another only by its export name:
-  `if(NOT TARGET backtrace::backtrace) find_package(libbacktrace … CONFIG REQUIRED) endif()`
+  `if(NOT TARGET stacktrail::stacktrail) find_package(libstacktrail … CONFIG REQUIRED) endif()`
   ([CMK-13](https://dirkjink.github.io/cmake-canonical/spec/cmake/#cmk-13)).
 - Sources generated from a schema or a language of our own: the input lies
   beside the code in `<pkg>/<pkg>/`, the output below `generated/` in the
@@ -93,12 +93,12 @@ specification, and why:
 - Files: `.c`, `.h`, `.test.c`, named `lower_case`; headers use
   `#pragma once` and compile on their own
   ([CODE-3](https://dirkjink.github.io/cmake-canonical/spec/code/#code-3) to [CODE-6](https://dirkjink.github.io/cmake-canonical/spec/code/#code-6)).
-- Includes always as `<libbacktrace/private/internal.h>`, never with `""`
+- Includes always as `<libstacktrail/private/internal.h>`, never with `""`
   ([CODE-9](https://dirkjink.github.io/cmake-canonical/spec/code/#code-9), [CODE-10](https://dirkjink.github.io/cmake-canonical/spec/code/#code-10)).
 - clang-format decides the formatting ([CODE-12](https://dirkjink.github.io/cmake-canonical/spec/code/#code-12), [CODE-38](https://dirkjink.github.io/cmake-canonical/spec/code/#code-38)).
 - Names: `lower_case`, macros and enumerators `UPPER_CASE`. Public names, and
-  functions that several source files share, start with `backtrace_`, public
-  enumerators with `BACKTRACE_`, new public macros with `LIBBACKTRACE_`.
+  functions that several source files share, start with `stacktrail_`, public
+  enumerators with `STACKTRAIL_`, new public macros with `LIBSTACKTRAIL_`.
   Shared internal functions are declared in `private/`; what one file uses
   alone is `static` ([CODE-20](https://dirkjink.github.io/cmake-canonical/spec/code/#code-20), [CODE-21](https://dirkjink.github.io/cmake-canonical/spec/code/#code-21),
   [CODE-39](https://dirkjink.github.io/cmake-canonical/spec/code/#code-39), [CODE-40](https://dirkjink.github.io/cmake-canonical/spec/code/#code-40)).
@@ -112,19 +112,19 @@ specification, and why:
 
 - Each object file format has a directory: `elf/`, `macho/`, `pecoff/`,
   and `unknown/` for a target without a known one. Each defines
-  `backtrace_initialize()` of `private/internal.h` and has a unit test
+  `stacktrail_initialize()` of `private/internal.h` and has a unit test
   ([PLAT-1](https://dirkjink.github.io/cmake-canonical/spec/platform/#plat-1), [PLAT-3](https://dirkjink.github.io/cmake-canonical/spec/platform/#plat-3)).
-- `LIBBACKTRACE_PLATFORM` chooses the directory; `auto`, the default, takes
+- `LIBSTACKTRAIL_PLATFORM` chooses the directory; `auto`, the default, takes
   the format of the target ([PLAT-2](https://dirkjink.github.io/cmake-canonical/spec/platform/#plat-2)). CI
   builds and tests every value on Linux.
 - The ways to unwind, to read files and to allocate memory are source files
-  of their own (`backtrace.c`, `mmapio.c`, `mmap.c`, `alloc.c` and others),
-  chosen by `libbacktrace/cmake/libbacktrace-configure-checks.cmake`.
+  of their own (`stacktrail.c`, `mmapio.c`, `mmap.c`, `alloc.c` and others),
+  chosen by `libstacktrail/cmake/libstacktrail-configure-checks.cmake`.
 - What a system offers is found out by the configure checks and read from
   the generated `private/config.h`.
-- Only `libbacktrace/libbacktrace/private/platform_config.h` tests the
+- Only `libstacktrail/libstacktrail/private/platform_config.h` tests the
   compiler's and the platform's macros; code reads its flags with
-  `#if LIBBACKTRACE_IS(OS_WINDOWS)`, never with `#ifdef`
+  `#if LIBSTACKTRAIL_IS(OS_WINDOWS)`, never with `#ifdef`
   ([PLAT-4](https://dirkjink.github.io/cmake-canonical/spec/platform/#plat-4), [PLAT-5](https://dirkjink.github.io/cmake-canonical/spec/platform/#plat-5)).
 - The header is tested against the target CMake found, and a mistyped
   flag and a missing include do not compile ([PLAT-6](https://dirkjink.github.io/cmake-canonical/spec/platform/#plat-6)).

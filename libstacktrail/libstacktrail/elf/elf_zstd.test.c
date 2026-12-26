@@ -3,9 +3,9 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Test for libbacktrace zstd code.
+// Test for libstacktrail zstd code.
 
-#include <libbacktrace/private/config.h>
+#include <libstacktrail/private/config.h>
 
 #include <assert.h>
 #include <stdint.h>
@@ -18,12 +18,12 @@
 #  include <zstd.h>
 #endif
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/elf_decompress.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/compressed_sample.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/elf_decompress.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/compressed_sample.h>
+#include <libstacktrail/testing/testlib.h>
 
 // Some tests for the local zstd inflation code.
 
@@ -215,7 +215,7 @@ static const struct compressed_sample tests[] = {
 // Uncompress TEST from a buffer that is OFFSET bytes away from an aligned one:
 // the decoder reads aligned words.
 
-static void test_sample(struct backtrace_state *state,
+static void test_sample(struct stacktrail_state *state,
                         const struct compressed_sample *test, size_t offset) {
   const size_t length = sample_length(test);
   // The exact size, so that the address sanitizer notices a read beyond it.
@@ -227,7 +227,7 @@ static void test_sample(struct backtrace_state *state,
   memcpy(compressed + offset, test->compressed, test->compressed_len);
   (void)snprintf(name, sizeof name, "uncompress %s at offset %zu", test->name,
                  offset);
-  check_that(name, backtrace_uncompress_zstd(
+  check_that(name, stacktrail_uncompress_zstd(
                        state, compressed + offset, test->compressed_len,
                        error_callback_create, NULL, uncompressed, length) &&
                        sample_matches(test, uncompressed, length));
@@ -241,7 +241,7 @@ static void test_sample(struct backtrace_state *state,
 // it is, but has no checksum that the decoder reads, so other data is not
 // wrong.
 
-static int test_damaged(struct backtrace_state *state,
+static int test_damaged(struct stacktrail_state *state,
                         const struct compressed_sample *test, size_t size,
                         size_t index, unsigned char mask) {
   const size_t length = sample_length(test);
@@ -254,8 +254,8 @@ static int test_damaged(struct backtrace_state *state,
   if (index < size) {
     copy[index] ^= mask;
   }
-  right = !backtrace_uncompress_zstd(state, copy, size, ignore_error, NULL,
-                                     uncompressed, length) ||
+  right = !stacktrail_uncompress_zstd(state, copy, size, ignore_error, NULL,
+                                      uncompressed, length) ||
           size == test->compressed_len || length == 0;
   free(uncompressed);
   free(copy);
@@ -264,7 +264,7 @@ static int test_damaged(struct backtrace_state *state,
 
 // A block with so many sequences that their number takes three bytes. Each one
 // copies three bytes from the third last offset, so 8, 4 and 1 in turn.
-static void test_many_sequences(struct backtrace_state *state) {
+static void test_many_sequences(struct stacktrail_state *state) {
   enum {
     SEQUENCES = 0x7f00 + 0x0105,
     START = 8,
@@ -305,16 +305,16 @@ static void test_many_sequences(struct backtrace_state *state) {
   for (size_t i = START; i < SIZE; ++i) {
     expected[i] = expected[i - offsets[((i - START) / 3) % 3]];
   }
-  passed = backtrace_uncompress_zstd(state, compressed, sizeof compressed,
-                                     error_callback_create, NULL, uncompressed,
-                                     SIZE) &&
+  passed = stacktrail_uncompress_zstd(state, compressed, sizeof compressed,
+                                      error_callback_create, NULL, uncompressed,
+                                      SIZE) &&
            memcmp(uncompressed, expected, SIZE) == 0;
   check_that("many sequences", passed);
 }
 
 // Test the hand coded samples.
 
-static void test_samples(struct backtrace_state *state) {
+static void test_samples(struct stacktrail_state *state) {
   size_t i;
   size_t offset;
 
@@ -327,7 +327,7 @@ static void test_samples(struct backtrace_state *state) {
 
 // Test a larger text, if available.
 
-static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
+static void test_large(struct stacktrail_state *state ATTRIBUTE_UNUSED) {
 #ifdef HAVE_ZSTD
   int passed = 0;
   unsigned char *orig_buf;
@@ -356,13 +356,13 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
     char *rbuf;
     size_t got;
 
-    len = strlen(LIBBACKTRACE_TEST_DATA_DIR) + strlen(names[i]) + 2;
+    len = strlen(LIBSTACKTRAIL_TEST_DATA_DIR) + strlen(names[i]) + 2;
     namebuf = malloc(len);
     if (namebuf == NULL) {
       perror("malloc");
       goto fail;
     }
-    snprintf(namebuf, len, "%s/%s", LIBBACKTRACE_TEST_DATA_DIR, names[i]);
+    snprintf(namebuf, len, "%s/%s", LIBSTACKTRAIL_TEST_DATA_DIR, names[i]);
     e = fopen(namebuf, "r");
     free(namebuf);
     if (e == NULL) {
@@ -437,10 +437,10 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
     goto fail;
   }
 
-  if (!backtrace_uncompress_zstd(state, (unsigned char *)compressed_buf,
-                                 compressed_size, error_callback_create, NULL,
-                                 uncompressed_buf, orig_bufsize)) {
-    fprintf(stderr, "zstd large: backtrace_uncompress_zstd failed\n");
+  if (!stacktrail_uncompress_zstd(state, (unsigned char *)compressed_buf,
+                                  compressed_size, error_callback_create, NULL,
+                                  uncompressed_buf, orig_bufsize)) {
+    fprintf(stderr, "zstd large: stacktrail_uncompress_zstd failed\n");
     goto fail;
   }
 
@@ -481,10 +481,10 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   that is cut off is reported.
   // Why it matters: debug sections may be compressed with zstd; the
   //   library must not depend on libzstd to read them.
-  struct backtrace_state *state;
+  struct stacktrail_state *state;
 
-  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
-                                 error_callback_create, NULL);
+  state = stacktrail_create_state(argv[0], STACKTRAIL_SUPPORTS_THREADS,
+                                  error_callback_create, NULL);
 
   test_samples(state);
   test_many_sequences(state);

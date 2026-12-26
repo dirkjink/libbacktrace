@@ -4,11 +4,11 @@
 
 #include <signal.h>
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <setjmp.h>
 #include <stdint.h>
@@ -37,8 +37,8 @@ static int interrupted(void) {
 }
 
 static void on_trap(int signal_number ATTRIBUTE_UNUSED) {
-  (void)backtrace_full(state, 0, callback_one, error_callback_one, &full);
-  (void)backtrace_simple(state, 0, callback_two, error_callback_two, &simple);
+  (void)stacktrail_full(state, 0, callback_one, error_callback_one, &full);
+  (void)stacktrail_simple(state, 0, callback_two, error_callback_two, &simple);
   siglongjmp(back, 1);
 }
 
@@ -87,7 +87,7 @@ static void check_interrupted(const char *test, const struct info *all,
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
-  // What is tested: backtrace_full() and backtrace_simple() in a signal
+  // What is tested: stacktrail_full() and stacktrail_simple() in a signal
   //   handler. The signal comes from a trap that is the first instruction of
   //   its line.
   // Success criteria: the interrupted function is in the backtrace with the
@@ -101,14 +101,14 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   struct sigaction action;
   struct bdata looked_up = {.all = lines, .max = MAX};
 
-  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
-                                 error_callback_create, NULL);
+  state = stacktrail_create_state(argv[0], STACKTRAIL_SUPPORTS_THREADS,
+                                  error_callback_create, NULL);
   full.all = frames;
   full.max = MAX;
   simple.addrs = addresses;
   simple.max = MAX;
   // Load the debug information now, not in the handler.
-  (void)backtrace_full(state, 0, callback_one, error_callback_one, &full);
+  (void)stacktrail_full(state, 0, callback_one, error_callback_one, &full);
   full.index = 0;
 
   memset(&action, 0, sizeof action);
@@ -124,12 +124,12 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     (void)interrupted();
   }
 
-  check_interrupted("backtrace_full in a signal handler", frames, full.index);
+  check_interrupted("stacktrail_full in a signal handler", frames, full.index);
   for (size_t i = 0; i < simple.index; ++i) {
-    (void)backtrace_pcinfo(state, addresses[i], callback_one,
-                           error_callback_one, &looked_up);
+    (void)stacktrail_pcinfo(state, addresses[i], callback_one,
+                            error_callback_one, &looked_up);
   }
-  check_interrupted("backtrace_simple in a signal handler", lines,
+  check_interrupted("stacktrail_simple in a signal handler", lines,
                     looked_up.index);
   if (full.failed || simple.failed || looked_up.failed) {
     ++failures;

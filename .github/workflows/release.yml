@@ -104,10 +104,10 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           mkdir -p dist
-          for out in dist/libbacktrace-"$VERSION".tar.gz "$RUNNER_TEMP"/check.tar.gz; do
-            .github/scripts/source-archive.sh "libbacktrace-$VERSION" "$out"
+          for out in dist/stacktrail-"$VERSION".tar.gz "$RUNNER_TEMP"/check.tar.gz; do
+            .github/scripts/source-archive.sh "stacktrail-$VERSION" "$out"
           done
-          cmp dist/libbacktrace-"$VERSION".tar.gz "$RUNNER_TEMP"/check.tar.gz
+          cmp dist/stacktrail-"$VERSION".tar.gz "$RUNNER_TEMP"/check.tar.gz
 
       # Same compiler and cache as the build job "Linux (gcc-13)"; a tag can
       # restore the caches of the default branch.
@@ -123,7 +123,7 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           "$VCPKG_ROOT/vcpkg" install --triplet x64-linux --x-install-root=build/sbom/vcpkg_installed
-          python3 .github/scripts/vcpkg-sbom.py build/sbom/vcpkg_installed/x64-linux dist/libbacktrace-"$VERSION".spdx.json
+          python3 .github/scripts/vcpkg-sbom.py build/sbom/vcpkg_installed/x64-linux dist/stacktrail-"$VERSION".spdx.json
 
       # vcpkg's new packages for later runs, also when the step failed
       - name: Keep the vcpkg packages
@@ -190,6 +190,6 @@ jobs:
     uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
     with:
       base64-subjects: ${{ needs.build.outputs.hashes }}
-      provenance-name: libbacktrace-${{ needs.build.outputs.version }}.intoto.jsonl
+      provenance-name: stacktrail-${{ needs.build.outputs.version }}.intoto.jsonl
       upload-assets: true
       upload-tag-name: ${{ needs.build.outputs.tag }}

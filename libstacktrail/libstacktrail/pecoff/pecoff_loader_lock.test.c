@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <process.h>
 #include <stdint.h>
@@ -14,7 +14,7 @@
 
 enum { LOADERS = 4, READERS = 4, ROUNDS = 40, PATIENCE = 120000 };
 
-static struct backtrace_state *shared_state;
+static struct stacktrail_state *shared_state;
 static uintptr_t system_function;
 
 struct worker {
@@ -26,8 +26,8 @@ static struct lookup look_up(uintptr_t address) {
   struct lookup result;
 
   memset(&result, 0, sizeof result);
-  (void)backtrace_syminfo(shared_state, address, lookup_on_symbol,
-                          lookup_on_error, &result);
+  (void)stacktrail_syminfo(shared_state, address, lookup_on_symbol,
+                           lookup_on_error, &result);
   return result;
 }
 
@@ -87,8 +87,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
                                               "GetTickCount");
   object_file_path(path, sizeof path, argv[0]);
   memset(&result, 0, sizeof result);
-  shared_state = backtrace_create_state(argv[0], BACKTRACE_FLAG_THREADED,
-                                        lookup_on_error, &result);
+  shared_state = stacktrail_create_state(argv[0], STACKTRAIL_FLAG_THREADED,
+                                         lookup_on_error, &result);
   result = look_up(system_function);
   check_that("first lookup", result.calls == 1);
 
@@ -97,7 +97,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 
     if (i < LOADERS) {
       (void)snprintf(worker->path, sizeof worker->path, "%s-%d.dll", path, i);
-      if (!CopyFileA(LIBBACKTRACE_TEST_DLL, worker->path, FALSE)) {
+      if (!CopyFileA(LIBSTACKTRAIL_TEST_DLL, worker->path, FALSE)) {
         fprintf(stderr, "CopyFile: error %lu\n", GetLastError());
         return EXIT_FAILURE;
       }

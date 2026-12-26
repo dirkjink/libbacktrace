@@ -5,32 +5,32 @@
 
 // Create the backtrace state.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <string.h>
 #include <sys/types.h>
 
 // An error callback for callers that pass NULL.
 
-void backtrace_ignore_error(void *data ATTRIBUTE_UNUSED,
-                            const char *msg ATTRIBUTE_UNUSED,
-                            int errnum ATTRIBUTE_UNUSED) {}
+void stacktrail_ignore_error(void *data ATTRIBUTE_UNUSED,
+                             const char *msg ATTRIBUTE_UNUSED,
+                             int errnum ATTRIBUTE_UNUSED) {}
 
 // Append an entry to a list of the state.
 
-void backtrace_list_append(struct backtrace_state *state,
-                           struct backtrace_list_entry **head,
-                           struct backtrace_list_entry *entry) {
-  struct backtrace_list_entry **link;
+void stacktrail_list_append(struct stacktrail_state *state,
+                            struct stacktrail_list_entry **head,
+                            struct stacktrail_list_entry *entry) {
+  struct stacktrail_list_entry **link;
 
   entry->next = NULL;
   link = head;
   do {
-    struct backtrace_list_entry *present;
+    struct stacktrail_list_entry *present;
 
-    while ((present = backtrace_list_load(state, link)) != NULL) {
+    while ((present = stacktrail_list_load(state, link)) != NULL) {
       link = &present->next;
     }
     if (!state->threaded) {
@@ -38,72 +38,72 @@ void backtrace_list_append(struct backtrace_state *state,
       return;
     }
     // If another thread has appended an entry here, go on behind it.
-  } while (!backtrace_sync_bool_compare_and_swap(link, NULL, entry));
+  } while (!stacktrail_sync_bool_compare_and_swap(link, NULL, entry));
 }
 
 // Report a frame.
 
-int backtrace_report_frame(const struct backtrace_state *state,
-                           backtrace_full_callback callback, void *data,
-                           uintptr_t pc, const char *filename, int lineno,
-                           const char *function, unsigned int disc,
-                           int decl_lineno) {
-  struct backtrace_moredata md;
+int stacktrail_report_frame(const struct stacktrail_state *state,
+                            stacktrail_full_callback callback, void *data,
+                            uintptr_t pc, const char *filename, int lineno,
+                            const char *function, unsigned int disc,
+                            int decl_lineno) {
+  struct stacktrail_moredata md;
 
   if (!state->moredata) {
     return callback(data, pc, filename, lineno, function);
   }
   memset(&md, 0, sizeof md);
-  md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-  md.backtrace_data = data;
-  md.backtrace_discriminator = disc;
-  md.backtrace_decl_lineno = decl_lineno;
+  md.stacktrail_version = STACKTRAIL_MOREDATA_VERSION;
+  md.stacktrail_data = data;
+  md.stacktrail_discriminator = disc;
+  md.stacktrail_decl_lineno = decl_lineno;
   return callback(&md, pc, filename, lineno, function);
 }
 
 // Report a symbol.
 
-void backtrace_report_symbol(const struct backtrace_state *state,
-                             backtrace_syminfo_callback callback, void *data,
-                             uintptr_t pc, const char *symname,
-                             uintptr_t symval, uintptr_t symsize) {
-  struct backtrace_moredata md;
+void stacktrail_report_symbol(const struct stacktrail_state *state,
+                              stacktrail_syminfo_callback callback, void *data,
+                              uintptr_t pc, const char *symname,
+                              uintptr_t symval, uintptr_t symsize) {
+  struct stacktrail_moredata md;
 
   if (!state->moredata) {
     callback(data, pc, symname, symval, symsize);
     return;
   }
   memset(&md, 0, sizeof md);
-  md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-  md.backtrace_data = data;
+  md.stacktrail_version = STACKTRAIL_MOREDATA_VERSION;
+  md.stacktrail_data = data;
   callback(&md, pc, symname, symval, symsize);
 }
 
 // Create the backtrace state.  This will then be passed to all the
 // other routines.
 
-struct backtrace_state *backtrace_create_state(
-    const char *filename, int flags, backtrace_error_callback error_callback,
+struct stacktrail_state *stacktrail_create_state(
+    const char *filename, int flags, stacktrail_error_callback error_callback,
     void *data) {
   int threaded;
   int moredata;
   int file_only;
-  struct backtrace_state init_state;
-  struct backtrace_state *state;
+  struct stacktrail_state init_state;
+  struct stacktrail_state *state;
 
   if (error_callback == NULL) {
-    error_callback = backtrace_ignore_error;
+    error_callback = stacktrail_ignore_error;
   }
 
-  threaded = (flags & BACKTRACE_FLAG_THREADED) != 0;
-  moredata = (flags & BACKTRACE_FLAG_MOREDATA) != 0;
-  file_only = (flags & BACKTRACE_FLAG_FILE_ONLY) != 0;
-  if ((flags & ~(BACKTRACE_FLAG_THREADED | BACKTRACE_FLAG_MOREDATA |
-                 BACKTRACE_FLAG_FILE_ONLY)) != 0) {
-    error_callback(data, "backtrace_create_state: unsupported flag", 0);
+  threaded = (flags & STACKTRAIL_FLAG_THREADED) != 0;
+  moredata = (flags & STACKTRAIL_FLAG_MOREDATA) != 0;
+  file_only = (flags & STACKTRAIL_FLAG_FILE_ONLY) != 0;
+  if ((flags & ~(STACKTRAIL_FLAG_THREADED | STACKTRAIL_FLAG_MOREDATA |
+                 STACKTRAIL_FLAG_FILE_ONLY)) != 0) {
+    error_callback(data, "stacktrail_create_state: unsupported flag", 0);
     return NULL;
   }
-  if (file_only && backtrace_using_fdpic()) {
+  if (file_only && stacktrail_using_fdpic()) {
     error_callback(data, "FDPIC does not support reading a single file", 0);
     return NULL;
   }
@@ -118,8 +118,8 @@ struct backtrace_state *backtrace_create_state(
   init_state.moredata = moredata;
   init_state.file_only = file_only;
 
-  state = ((struct backtrace_state *)backtrace_alloc(&init_state, sizeof *state,
-                                                     error_callback, data));
+  state = ((struct stacktrail_state *)stacktrail_alloc(
+      &init_state, sizeof *state, error_callback, data));
   if (state == NULL) {
     return NULL;
   }
@@ -130,8 +130,9 @@ struct backtrace_state *backtrace_create_state(
 
 // Release a state for a single file.
 
-void backtrace_free_state(struct backtrace_state *state,
-                          backtrace_error_callback error_callback, void *data) {
+void stacktrail_free_state(struct stacktrail_state *state,
+                           stacktrail_error_callback error_callback,
+                           void *data) {
   if (state == NULL) {
     return;
   }
@@ -144,6 +145,6 @@ void backtrace_free_state(struct backtrace_state *state,
   }
 
   // The records of the views are in the memory.
-  backtrace_release_all_views(state);
-  backtrace_free_all(state);
+  stacktrail_release_all_views(state);
+  stacktrail_free_all(state);
 }

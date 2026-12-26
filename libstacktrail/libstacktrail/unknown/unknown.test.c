@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -17,20 +17,20 @@ static int lowest_free_descriptor(const char *path) {
   int descriptor;
 
   memset(&result, 0, sizeof result);
-  descriptor = backtrace_open(path, lookup_on_error, &result, NULL);
+  descriptor = stacktrail_open(path, lookup_on_error, &result, NULL);
   if (descriptor < 0) {
     check_that("open the program", 0);
     return -1;
   }
-  (void)backtrace_close(descriptor, lookup_on_error, &result);
+  (void)stacktrail_close(descriptor, lookup_on_error, &result);
   return descriptor;
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the lookup functions of a library that knows no object
   //   file format, with every flag of the state.
-  // Success criteria: backtrace_syminfo() reports one error that names the
-  //   reason; backtrace_pcinfo() calls back once, without a file, a line
+  // Success criteria: stacktrail_syminfo() reports one error that names the
+  //   reason; stacktrail_pcinfo() calls back once, without a file, a line
   //   or a function name, and without an error.
   // Why it matters: a program that is ported to a new system still gets the
   //   addresses of a backtrace, and no crash.

@@ -1,7 +1,7 @@
 # Usage guide
 
-How to add libbacktrace to a program, print backtraces and handle crashes.
-The [API reference](https://dirkjink.github.io/libbacktrace/api/libbacktrace/)
+How to add stacktrail to a program, print backtraces and handle crashes.
+The [API reference](https://dirkjink.github.io/stacktrail/api/libstacktrail/)
 describes every function and parameter; this page shows how they work
 together.
 
@@ -11,17 +11,17 @@ example needs a POSIX system.
 ## Add the library to a program
 
 Build and install it first, as the
-[README](https://github.com/dirkjink/libbacktrace#quick-start) shows. In a
+[README](https://github.com/dirkjink/stacktrail#quick-start) shows. In a
 CMake project, link the imported target:
 
 ```cmake
 cmake_minimum_required(VERSION 3.28)
 project(app LANGUAGES C)
 
-find_package(libbacktrace 1.0 CONFIG REQUIRED)
+find_package(libstacktrail 1.0 CONFIG REQUIRED)
 
 add_executable(app main.c)
-target_link_libraries(app PRIVATE backtrace::backtrace)
+target_link_libraries(app PRIVATE stacktrail::stacktrail)
 ```
 
 ```sh
@@ -37,7 +37,7 @@ program after an update.
 Without CMake:
 
 ```sh
-cc -g main.c -I<prefix>/include -L<prefix>/lib -lbacktrace -o app
+cc -g main.c -I<prefix>/include -L<prefix>/lib -lstacktrail -o app
 ```
 
 Compile the program with `-g`. File names and line numbers come from the
@@ -46,21 +46,21 @@ DWARF debug information, and optimized code can have it too (`-O2 -g`).
 ## Print a backtrace
 
 ```c
-#include <libbacktrace/backtrace.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <stdio.h>
 
-static struct backtrace_state *state;
+static struct stacktrail_state *state;
 
 static void on_error(void *data, const char *msg, int errnum) {
   (void)data;
-  fprintf(stderr, "libbacktrace: %s (%d)\n", msg, errnum);
+  fprintf(stderr, "libstacktrail: %s (%d)\n", msg, errnum);
 }
 
-static void work(void) { backtrace_print(state, 0, stderr); }
+static void work(void) { stacktrail_print(state, 0, stderr); }
 
 int main(void) {
-  state = backtrace_create_state(NULL, BACKTRACE_FLAG_THREADED, on_error,
+  state = stacktrail_create_state(NULL, STACKTRAIL_FLAG_THREADED, on_error,
                                  NULL);
   if (state == NULL) {
     return 1;
@@ -93,8 +93,8 @@ The rules for the state:
 - **Pass `NULL` as the file name.** The library then finds the running
   executable itself. A name of your own must stay valid as long as the state; to
   read a file that does not run, see [Look into another file](#look-into-another-file).
-- **Pass `BACKTRACE_FLAG_THREADED` (1) as the flags** if more than one thread
-  may use the state. This requires `BACKTRACE_SUPPORTS_THREADS` to be 1.
+- **Pass `STACKTRAIL_FLAG_THREADED` (1) as the flags** if more than one thread
+  may use the state. This requires `STACKTRAIL_SUPPORTS_THREADS` to be 1.
 - **Pass an error callback** if you want to know why something failed. With
   `NULL`, the library ignores errors.
 
@@ -103,16 +103,16 @@ numbers does that, so it is slower than the later ones.
 
 ## Choose the flags
 
-The second argument of `backtrace_create_state()` is 0 or a combination of these
+The second argument of `stacktrail_create_state()` is 0 or a combination of these
 flags with `|`:
 
 | Flag | Value | Effect | Allowed if this is 1 |
 | --- | --- | --- | --- |
-| `BACKTRACE_FLAG_THREADED` | 1 | several threads may use the state at the same time | `BACKTRACE_SUPPORTS_THREADS` |
-| `BACKTRACE_FLAG_MOREDATA` | 2 | the callbacks [get more data per frame](#get-more-data-per-frame) | `BACKTRACE_SUPPORTS_MOREDATA` |
-| `BACKTRACE_FLAG_FILE_ONLY` | 4 | the state describes [another file](#look-into-another-file), not the running program | `BACKTRACE_SUPPORTS_FILE_ONLY` |
+| `STACKTRAIL_FLAG_THREADED` | 1 | several threads may use the state at the same time | `STACKTRAIL_SUPPORTS_THREADS` |
+| `STACKTRAIL_FLAG_MOREDATA` | 2 | the callbacks [get more data per frame](#get-more-data-per-frame) | `STACKTRAIL_SUPPORTS_MOREDATA` |
+| `STACKTRAIL_FLAG_FILE_ONLY` | 4 | the state describes [another file](#look-into-another-file), not the running program | `STACKTRAIL_SUPPORTS_FILE_ONLY` |
 
-With a flag that is not allowed, `backtrace_create_state()` calls the error
+With a flag that is not allowed, `stacktrail_create_state()` calls the error
 callback and returns `NULL`. The macros in the last column are described in
 [Check for support at compile time](#check-for-support-at-compile-time).
 
@@ -120,19 +120,19 @@ callback and returns `NULL`. The macros in the last column are described in
 
 | Function | Gives you | Needs |
 | --- | --- | --- |
-| `backtrace_print()` | the current stack, printed to a `FILE *` | debug information |
-| `backtrace_full()` | the current stack; a callback per frame with file, line and function | debug information |
-| `backtrace_simple()` | the current stack; a callback per frame with the address only | nothing |
-| `backtrace_pcinfo()` | file, line and function of one code address | debug information |
-| `backtrace_syminfo()` | symbol name, start and size for one address | symbol table |
+| `stacktrail_print()` | the current stack, printed to a `FILE *` | debug information |
+| `stacktrail_full()` | the current stack; a callback per frame with file, line and function | debug information |
+| `stacktrail_simple()` | the current stack; a callback per frame with the address only | nothing |
+| `stacktrail_pcinfo()` | file, line and function of one code address | debug information |
+| `stacktrail_syminfo()` | symbol name, start and size for one address | symbol table |
 
-Where debug information is missing, the first two and `backtrace_pcinfo()`
+Where debug information is missing, the first two and `stacktrail_pcinfo()`
 fall back to the symbol table: you get the function name, but no file or line.
 The same goes for a function that incomplete debug information leaves out.
 
 ## Format the frames yourself
 
-`backtrace_full()` calls your function for each frame. The `data` pointer
+`stacktrail_full()` calls your function for each frame. The `data` pointer
 carries your own state. `PRIxPTR` from `<inttypes.h>` prints an address in full;
 `%lx` would cut it off on 64-bit Windows:
 
@@ -154,18 +154,18 @@ static int on_frame(void *data, uintptr_t pc, const char *filename, int lineno,
   return trace->depth >= trace->max_depth;  // non-zero stops the trace
 }
 
-void print_trace(struct backtrace_state *state) {
+void print_trace(struct stacktrail_state *state) {
   struct trace trace = {.out = stderr, .max_depth = 32};
 
   // Skip one frame: print_trace() itself.
-  backtrace_full(state, 1, on_frame, on_error, &trace);
+  stacktrail_full(state, 1, on_frame, on_error, &trace);
 }
 ```
 
 - `filename` and `function` may be `NULL`, and `lineno` may be 0.
 - Both strings may become invalid when the callback returns. Copy them if you
   need them later.
-- `skip` counts from the function that calls `backtrace_full()`. A function
+- `skip` counts from the function that calls `stacktrail_full()`. A function
   that was inlined counts as a frame of its own. Do not pass a negative number:
   the first frame is then unspecified.
 - The error callback receives the same `data` pointer as the frame callback.
@@ -176,7 +176,7 @@ void print_trace(struct backtrace_state *state) {
 ## Capture now, resolve later
 
 Profilers and allocation trackers take many backtraces and print few of them.
-Save the addresses with `backtrace_simple()`, which reads no debug
+Save the addresses with `stacktrail_simple()`, which reads no debug
 information, and look them up when you need them:
 
 ```c
@@ -194,21 +194,21 @@ static int save_pc(void *data, uintptr_t pc) {
   return stack->count == MAX_FRAMES;
 }
 
-void capture(struct backtrace_state *state, struct stack *stack) {
+void capture(struct stacktrail_state *state, struct stack *stack) {
   stack->count = 0;
-  backtrace_simple(state, 1, save_pc, on_error, stack);
+  stacktrail_simple(state, 1, save_pc, on_error, stack);
 }
 
-void print_stack(struct backtrace_state *state, const struct stack *stack) {
+void print_stack(struct stacktrail_state *state, const struct stack *stack) {
   struct trace trace = {.out = stderr, .max_depth = 1000};
 
   for (int i = 0; i < stack->count; ++i) {
-    backtrace_pcinfo(state, stack->pcs[i], on_frame, on_error, &trace);
+    stacktrail_pcinfo(state, stack->pcs[i], on_frame, on_error, &trace);
   }
 }
 ```
 
-`backtrace_pcinfo()` can call `on_frame()` several times for one address: once
+`stacktrail_pcinfo()` can call `on_frame()` several times for one address: once
 for each inlined function, innermost first.
 
 The addresses are valid only in the process that captured them. Resolve them
@@ -216,7 +216,7 @@ there, not in another run of the program.
 
 ## Look up a symbol
 
-`backtrace_syminfo()` finds the function or variable that contains an address:
+`stacktrail_syminfo()` finds the function or variable that contains an address:
 
 ```c
 static void on_symbol(void *data, uintptr_t pc, const char *symname,
@@ -231,12 +231,12 @@ static void on_symbol(void *data, uintptr_t pc, const char *symname,
   }
 }
 
-void print_symbol(struct backtrace_state *state, const void *address) {
-  backtrace_syminfo(state, (uintptr_t)address, on_symbol, on_error, NULL);
+void print_symbol(struct stacktrail_state *state, const void *address) {
+  stacktrail_syminfo(state, (uintptr_t)address, on_symbol, on_error, NULL);
 }
 ```
 
-Variables work only if `BACKTRACE_SUPPORTS_DATA` is 1, which excludes
+Variables work only if `STACKTRAIL_SUPPORTS_DATA` is 1, which excludes
 Windows. Functions always work.
 
 ## Print a backtrace when the program crashes
@@ -247,21 +247,21 @@ consequences:
 1. **Take one backtrace before installing the handler.** The first one loads
    the debug information and calls `dl_iterate_phdr()`, which is not
    async-signal-safe. Creating the state is not enough.
-2. **Do not use `backtrace_print()` in the handler.** It calls `fprintf()`. Use
-   `backtrace_full()` with a callback that calls `write()`.
-3. **Check `BACKTRACE_USES_MALLOC`.** If it is 1, only `backtrace_simple()` is
+2. **Do not use `stacktrail_print()` in the handler.** It calls `fprintf()`. Use
+   `stacktrail_full()` with a callback that calls `write()`.
+3. **Check `STACKTRAIL_USES_MALLOC`.** If it is 1, only `stacktrail_simple()` is
    safe in a handler. It is 0 on systems with an anonymous `mmap()`, such as
    GNU/Linux.
 
 ```c
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
 
 #include <signal.h>
 #include <string.h>
 #include <unistd.h>
 
-static struct backtrace_state *state;
+static struct stacktrail_state *state;
 
 static void put_string(const char *s) {
   ssize_t ignored = write(STDERR_FILENO, s, strlen(s));
@@ -283,7 +283,7 @@ static void put_number(int n) {
 static void on_error(void *data, const char *msg, int errnum) {
   (void)data;
   (void)errnum;
-  put_string("libbacktrace: ");
+  put_string("libstacktrail: ");
   put_string(msg);
   put_string("\n");
 }
@@ -318,7 +318,7 @@ static void on_crash(int sig) {
   put_string("fatal signal ");
   put_number(sig);
   put_string("\n");
-  backtrace_full(state, 0, on_frame, on_error, &frames_left);
+  stacktrail_full(state, 0, on_frame, on_error, &frames_left);
   // SA_RESETHAND restored the default action, so this ends the program.
   raise(sig);
 }
@@ -330,13 +330,13 @@ int install_crash_handler(void) {
   struct sigaction action = {.sa_handler = on_crash,
                              .sa_flags = SA_ONSTACK | SA_RESETHAND};
 
-  state = backtrace_create_state(NULL, BACKTRACE_SUPPORTS_THREADS, on_error,
+  state = stacktrail_create_state(NULL, STACKTRAIL_SUPPORTS_THREADS, on_error,
                                  NULL);
   if (state == NULL) {
     return -1;
   }
   // Load the debug information now, not in the handler.
-  backtrace_full(state, 0, ignore_frame, on_error, NULL);
+  stacktrail_full(state, 0, ignore_frame, on_error, NULL);
 
   // With a stack of its own, the handler also works after a stack overflow.
   if (sigaltstack(&alternate, NULL) != 0) {
@@ -395,50 +395,50 @@ throw exceptions: they would pass through C code.
 
 ## Get more data per frame
 
-With the flag `BACKTRACE_FLAG_MOREDATA` (2), the `data` argument of the callbacks of
-`backtrace_full()`, `backtrace_pcinfo()` and `backtrace_syminfo()` points to a
-`struct backtrace_moredata`. Your own pointer is in its `backtrace_data`:
+With the flag `STACKTRAIL_FLAG_MOREDATA` (2), the `data` argument of the callbacks of
+`stacktrail_full()`, `stacktrail_pcinfo()` and `stacktrail_syminfo()` points to a
+`struct stacktrail_moredata`. Your own pointer is in its `stacktrail_data`:
 
 ```c
 static int on_frame_more(void *data, uintptr_t pc, const char *filename,
                          int lineno, const char *function) {
-  const struct backtrace_moredata *more = data;
-  struct trace *trace = more->backtrace_data;
+  const struct stacktrail_moredata *more = data;
+  struct trace *trace = more->stacktrail_data;
 
   (void)pc;
   fprintf(trace->out, "%s (declared at line %d) at %s:%d\n",
-          function != NULL ? function : "???", more->backtrace_decl_lineno,
+          function != NULL ? function : "???", more->stacktrail_decl_lineno,
           filename != NULL ? filename : "???", lineno);
   return 0;
 }
 ```
 
-Create the state with `BACKTRACE_FLAG_THREADED | BACKTRACE_FLAG_MOREDATA` to
+Create the state with `STACKTRAIL_FLAG_THREADED | STACKTRAIL_FLAG_MOREDATA` to
 combine them. The flag belongs to the state, so all callbacks used with that state must expect the struct.
-Error callbacks and `backtrace_simple()` still get your pointer directly. Copy
+Error callbacks and `stacktrail_simple()` still get your pointer directly. Copy
 what you need: the struct is valid only during the callback.
 
 ## Look into another file
 
 A state normally describes the running program. With the flag
-`BACKTRACE_FLAG_FILE_ONLY` (4) it describes one file on disk, which does not
+`STACKTRAIL_FLAG_FILE_ONLY` (4) it describes one file on disk, which does not
 run:
 
 ```c
 void print_line(const char *path, uintptr_t address) {
   struct trace trace = {.out = stdout, .max_depth = 1000};
-  struct backtrace_state *file =
-      backtrace_create_state(path, BACKTRACE_FLAG_FILE_ONLY, on_error, NULL);
+  struct stacktrail_state *file =
+      stacktrail_create_state(path, STACKTRAIL_FLAG_FILE_ONLY, on_error, NULL);
 
   if (file != NULL) {
-    backtrace_pcinfo(file, address, on_frame, on_error, &trace);
-    backtrace_syminfo(file, address, on_symbol, on_error, NULL);
-    backtrace_free_state(file, on_error, NULL);
+    stacktrail_pcinfo(file, address, on_frame, on_error, &trace);
+    stacktrail_syminfo(file, address, on_symbol, on_error, NULL);
+    stacktrail_free_state(file, on_error, NULL);
   }
 }
 ```
 
-- **Free the state** with `backtrace_free_state()` when you are done with the
+- **Free the state** with `stacktrail_free_state()` when you are done with the
   file. The names that the callbacks got are invalid then; copy what you still
   need. The state of the running program cannot be freed, and the function
   reports an error for it.
@@ -447,39 +447,38 @@ void print_line(const char *path, uintptr_t address) {
   objects can be read alike, but not the members of an archive (`.a`).
 - **Only this file is read**, together with its separate debug information. The
   modules of the running program do not count, and a missing file is an error.
-- **The path is required.** With `NULL`, `backtrace_create_state()` fails.
-- **`backtrace_full()` and `backtrace_print()` report an error**, because the
+- **The path is required.** With `NULL`, `stacktrail_create_state()` fails.
+- **`stacktrail_full()` and `stacktrail_print()` report an error**, because the
   stack belongs to the running program. Keep a second state for that.
 - **The file must fit the library:** the object file format it was built for
-  (see `LIBBACKTRACE_PLATFORM` in the README), the byte order of the host and,
+  (see `LIBSTACKTRAIL_PLATFORM` in the README), the byte order of the host and,
   with ELF, the size of its addresses. Of a universal Mach-O file, the
   library reads the first part for its own processor. For a running program it
   reads the part that is loaded, for example arm64e rather than arm64.
 
 ## Check for support at compile time
 
-`<libbacktrace/backtrace_supported.h>` describes the library as it was built. Each
+`<libstacktrail/stacktrail_supported.h>` describes the library as it was built. Each
 macro is 1 or 0:
 
 | Macro | 1 means | 0 means |
 | --- | --- | --- |
-| `BACKTRACE_SUPPORTED` | backtraces should work on this target | the compiler has no unwinder, or the library was built for another object file format |
-| `BACKTRACE_SUPPORTS_THREADS` | `BACKTRACE_FLAG_THREADED` is allowed | never 0 |
-| `BACKTRACE_SUPPORTS_MOREDATA` | `BACKTRACE_FLAG_MOREDATA` is allowed | never 0 |
-| `BACKTRACE_SUPPORTS_FILE_ONLY` | `BACKTRACE_FLAG_FILE_ONLY` is allowed | the target uses the FDPIC ABI |
-| `BACKTRACE_SUPPORTS_DATA` | `backtrace_syminfo()` also finds variables | it finds functions only: Windows |
-| `BACKTRACE_USES_MALLOC` | the library calls `malloc()`; see [crashes](#print-a-backtrace-when-the-program-crashes) | it gets its memory from `mmap()` |
+| `STACKTRAIL_SUPPORTED` | backtraces should work on this target | the compiler has no unwinder, or the library was built for another object file format |
+| `STACKTRAIL_SUPPORTS_THREADS` | `STACKTRAIL_FLAG_THREADED` is allowed | never 0 |
+| `STACKTRAIL_SUPPORTS_MOREDATA` | `STACKTRAIL_FLAG_MOREDATA` is allowed | never 0 |
+| `STACKTRAIL_SUPPORTS_FILE_ONLY` | `STACKTRAIL_FLAG_FILE_ONLY` is allowed | the target uses the FDPIC ABI |
+| `STACKTRAIL_SUPPORTS_DATA` | `stacktrail_syminfo()` also finds variables | it finds functions only: Windows |
+| `STACKTRAIL_USES_MALLOC` | the library calls `malloc()`; see [crashes](#print-a-backtrace-when-the-program-crashes) | it gets its memory from `mmap()` |
 
-Older versions of libbacktrace lack the macros for newer flags. `#if` takes a
-macro that is not defined as 0, so the same check covers them:
+Check the macro before you use a flag that is not allowed everywhere:
 
 ```c
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
 
-struct backtrace_state *open_file(const char *path) {
-#if BACKTRACE_SUPPORTS_FILE_ONLY
-  return backtrace_create_state(path, BACKTRACE_FLAG_FILE_ONLY, on_error, NULL);
+struct stacktrail_state *open_file(const char *path) {
+#if STACKTRAIL_SUPPORTS_FILE_ONLY
+  return stacktrail_create_state(path, STACKTRAIL_FLAG_FILE_ONLY, on_error, NULL);
 #else
   (void)path;
   return NULL;
@@ -487,12 +486,12 @@ struct backtrace_state *open_file(const char *path) {
 }
 ```
 
-Check the `BACKTRACE_SUPPORTS_` macro and not the flag itself: the flags are
+Check the `STACKTRAIL_SUPPORTS_` macro and not the flag itself: the flags are
 constants of an `enum`, which `#if` and `#ifdef` do not see.
 
-`<libbacktrace/version.h>` has the version of the library:
-`LIBBACKTRACE_VERSION_MAJOR`, `LIBBACKTRACE_VERSION_MINOR` and
-`LIBBACKTRACE_VERSION_PATCH` as numbers for `#if`, and `LIBBACKTRACE_VERSION_STR`
+`<libstacktrail/version.h>` has the version of the library:
+`LIBSTACKTRAIL_VERSION_MAJOR`, `LIBSTACKTRAIL_VERSION_MINOR` and
+`LIBSTACKTRAIL_VERSION_PATCH` as numbers for `#if`, and `LIBSTACKTRAIL_VERSION_STR`
 as a string.
 
 ## Ship without debug information
@@ -583,12 +582,12 @@ atos -i -o app.dSYM/Contents/Resources/DWARF/app -l <load address> <address>
 `addr2line` and `llvm-symbolizer` expect the address in the file. For a
 position-independent program, a shared library or a DLL, the two differ by the
 place where the system loaded the module; on GNU/Linux, `/proc/<pid>/maps` shows
-it. `backtrace_syminfo()` helps as well: the distance of an address from the
+it. `stacktrail_syminfo()` helps as well: the distance of an address from the
 start of its symbol is the same in memory and in the file.
 
 Two more differences explain results that do not match:
 
-- For a caller, `backtrace_full()` and `backtrace_simple()` report the last byte
+- For a caller, `stacktrail_full()` and `stacktrail_simple()` report the last byte
   of the call. The stack of a debugger shows the address behind it, where
   execution continues, so it is greater by one.
 - Debuggers can find debug information that the library does not read, for

@@ -3,14 +3,14 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Test functions for libbacktrace library.
+// Test functions for libstacktrail library.
 
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/testing/testlib.h>
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/filenames.h>
-#include <libbacktrace/private/internal.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/filenames.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <assert.h>
 #include <stdint.h>
@@ -116,7 +116,7 @@ void error_callback_one(void *vdata, const char *msg, int errnum) {
   data->failed = 1;
 }
 
-// The backtrace_simple callback function.
+// The stacktrail_simple callback function.
 
 int callback_two(void *vdata, uintptr_t pc) {
   struct sdata *data = (struct sdata *)vdata;
@@ -133,7 +133,7 @@ int callback_two(void *vdata, uintptr_t pc) {
   return 0;
 }
 
-// An error callback passed to backtrace_simple.
+// An error callback passed to stacktrail_simple.
 
 void error_callback_two(void *vdata, const char *msg, int errnum) {
   struct sdata *data = (struct sdata *)vdata;
@@ -146,7 +146,7 @@ void error_callback_two(void *vdata, const char *msg, int errnum) {
   data->failed = 1;
 }
 
-// The backtrace_syminfo callback function.
+// The stacktrail_syminfo callback function.
 
 void callback_three(void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
                     const char *symname, uintptr_t symval, uintptr_t symsize) {
@@ -162,7 +162,7 @@ void callback_three(void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
   data->size = symsize;
 }
 
-// The backtrace_syminfo error callback function.
+// The stacktrail_syminfo error callback function.
 
 void error_callback_three(void *vdata, const char *msg, int errnum) {
   struct symdata *data = (struct symdata *)vdata;
@@ -175,7 +175,7 @@ void error_callback_three(void *vdata, const char *msg, int errnum) {
   data->failed = 1;
 }
 
-// The backtrace_create_state error callback function.
+// The stacktrail_create_state error callback function.
 
 void error_callback_create(void *data ATTRIBUTE_UNUSED, const char *msg,
                            int errnum) {
@@ -191,20 +191,20 @@ void error_callback_create(void *data ATTRIBUTE_UNUSED, const char *msg,
 
 int md_callback_one(void *vdata, uintptr_t pc, const char *filename, int lineno,
                     const char *function) {
-  struct backtrace_moredata *md = (struct backtrace_moredata *)vdata;
-  struct mddata *mddata = (struct mddata *)md->backtrace_data;
+  struct stacktrail_moredata *md = (struct stacktrail_moredata *)vdata;
+  struct mddata *mddata = (struct mddata *)md->stacktrail_data;
   struct bdata *data = &mddata->bdata;
 
-  if (md->backtrace_version != BACKTRACE_MOREDATA_VERSION) {
+  if (md->stacktrail_version != STACKTRAIL_MOREDATA_VERSION) {
     fprintf(stderr,
             "md_callback_one: wrong moredata version: got %u, want %u\n",
-            md->backtrace_version, BACKTRACE_MOREDATA_VERSION);
+            md->stacktrail_version, STACKTRAIL_MOREDATA_VERSION);
     data->failed = 1;
     return 1;
   }
 
   if (data->index < data->max) {
-    mddata->mdall[data->index].decl_lineno = md->backtrace_decl_lineno;
+    mddata->mdall[data->index].decl_lineno = md->stacktrail_decl_lineno;
   }
 
   return callback_one((void *)data, pc, filename, lineno, function);
@@ -227,15 +227,15 @@ void check_that(const char *test, int passed) {
 // Look up a variable by an address inside it.
 
 void check_variable(const char *name, const void *variable, size_t size,
-                    backtrace_syminfo_callback callback) {
-  static const char test[] = "backtrace_syminfo variable";
+                    stacktrail_syminfo_callback callback) {
+  static const char test[] = "stacktrail_syminfo variable";
   const uintptr_t start = (uintptr_t)variable;
   const size_t length = strlen(name);
   struct symdata symdata = {NULL, 0, 0, 0};
   int i;
 
-  i = backtrace_syminfo(state, size > 1 ? start + 1 : start, callback,
-                        error_callback_three, &symdata);
+  i = stacktrail_syminfo(state, size > 1 ? start + 1 : start, callback,
+                         error_callback_three, &symdata);
   if (i == 0) {
     fprintf(stderr, "%s: unexpected return value %d\n", test, i);
     symdata.failed = 1;

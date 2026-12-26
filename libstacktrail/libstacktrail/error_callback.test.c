@@ -2,11 +2,11 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -37,43 +37,43 @@ static void count_error(void *data, const char *message ATTRIBUTE_UNUSED,
 }
 
 enum function { PCINFO, SYMINFO, FULL, SIMPLE, FUNCTION_COUNT };
-static const char *const names[] = {"backtrace_pcinfo", "backtrace_syminfo",
-                                    "backtrace_full", "backtrace_simple"};
+static const char *const names[] = {"stacktrail_pcinfo", "stacktrail_syminfo",
+                                    "stacktrail_full", "stacktrail_simple"};
 
 // Call FUNCTION twice, the second time after the failure is known, with a
 // state of its own: only the first call reads the file. Returns whether both
 // return 0.
 static int call_twice(enum function function, const char *path, int flags,
-                      backtrace_error_callback error_callback, void *data) {
+                      stacktrail_error_callback error_callback, void *data) {
   // Never the program of this test in place of the file.
-  struct backtrace_state *state = backtrace_create_state(
-      path, flags | BACKTRACE_FLAG_FILE_ONLY, NULL, NULL);
+  struct stacktrail_state *state = stacktrail_create_state(
+      path, flags | STACKTRAIL_FLAG_FILE_ONLY, NULL, NULL);
   int results = 0;
 
   if (state == NULL) {
-    fprintf(stderr, "backtrace_create_state failed\n");
+    fprintf(stderr, "stacktrail_create_state failed\n");
     exit(EXIT_FAILURE);
   }
   for (int call = 0; call < 2; ++call) {
     switch (function) {
       case PCINFO:
         results |=
-            backtrace_pcinfo(state, 1, full_callback, error_callback, data);
+            stacktrail_pcinfo(state, 1, full_callback, error_callback, data);
         break;
       case SYMINFO:
         // The result says only whether the file could be read.
-        (void)backtrace_syminfo(state, 1, syminfo_callback, error_callback,
-                                data);
+        (void)stacktrail_syminfo(state, 1, syminfo_callback, error_callback,
+                                 data);
         break;
       case FULL:
         results |=
-            backtrace_full(state, 0, full_callback, error_callback, data);
+            stacktrail_full(state, 0, full_callback, error_callback, data);
         break;
       case SIMPLE:
       default:
         // More frames than there are.
-        results |= backtrace_simple(state, 1 << 20, simple_callback,
-                                    error_callback, data);
+        results |= stacktrail_simple(state, 1 << 20, simple_callback,
+                                     error_callback, data);
         break;
     }
   }
@@ -84,11 +84,11 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: every public function that takes an error callback, with
   //   NULL for it, when an error occurs: an unsupported flag, an executable
   //   that is not an object file, and more frames to skip than there are.
-  // Success criteria: backtrace_create_state() returns NULL for the flag; with
+  // Success criteria: stacktrail_create_state() returns NULL for the flag; with
   //   a callback, each of the other functions reports an error; without one,
   //   those that return the result of a callback return 0, on the first call
   //   and after the failure is known, and the program does not crash.
-  // Why it matters: backtrace.h allows NULL. A program that asks for no error
+  // Why it matters: stacktrail.h allows NULL. A program that asks for no error
   //   messages must not crash because there is one.
   static const char zeros[256];
   char path[4096];
@@ -103,17 +103,17 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     return EXIT_FAILURE;
   }
 
-  if (backtrace_create_state(NULL, 1 << 30, NULL, NULL) != NULL) {
-    fprintf(stderr, "backtrace_create_state accepted an unsupported flag\n");
+  if (stacktrail_create_state(NULL, 1 << 30, NULL, NULL) != NULL) {
+    fprintf(stderr, "stacktrail_create_state accepted an unsupported flag\n");
     passed = 0;
   }
 
-  for (int threaded = 0; threaded <= BACKTRACE_SUPPORTS_THREADS; ++threaded) {
+  for (int threaded = 0; threaded <= STACKTRAIL_SUPPORTS_THREADS; ++threaded) {
     for (int i = 0; i < FUNCTION_COUNT; ++i) {
       const enum function function = (enum function)i;
       // Without an object file format, the library does not look at the file.
       const int has_error =
-          BACKTRACE_SUPPORTED || (function != PCINFO && function != FULL);
+          STACKTRAIL_SUPPORTED || (function != PCINFO && function != FULL);
       int errors = 0;
 
       (void)call_twice(function, path, threaded, count_error, &errors);

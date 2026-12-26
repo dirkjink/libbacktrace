@@ -2,12 +2,12 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <inttypes.h>
 #include <stdint.h>
@@ -18,7 +18,7 @@
 
 // Print a backtrace with TEST_STATE to a file, and read it into TEXT.
 static size_t __attribute__((noinline)) ATTRIBUTE_NOIPA print_to_text(
-    struct backtrace_state *test_state, int skip, char *text, size_t size) {
+    struct stacktrail_state *test_state, int skip, char *text, size_t size) {
   FILE *file = tmpfile();
   size_t length;
 
@@ -26,7 +26,7 @@ static size_t __attribute__((noinline)) ATTRIBUTE_NOIPA print_to_text(
     perror("tmpfile");
     exit(EXIT_FAILURE);
   }
-  backtrace_print(test_state, skip, file);
+  stacktrail_print(test_state, skip, file);
   if (fseek(file, 0, SEEK_SET) != 0) {
     perror("fseek");
     exit(EXIT_FAILURE);
@@ -38,7 +38,7 @@ static size_t __attribute__((noinline)) ATTRIBUTE_NOIPA print_to_text(
 }
 
 // The same with the standard error output of the process.
-static size_t print_errors_to_text(struct backtrace_state *test_state,
+static size_t print_errors_to_text(struct stacktrail_state *test_state,
                                    char *text, size_t size) {
   static char output[65536];
   FILE *file = tmpfile();
@@ -65,18 +65,19 @@ static size_t print_errors_to_text(struct backtrace_state *test_state,
 
 // Readers of the debug information that know no address: once with a symbol,
 // once without. Like the readers of the library, they pass a struct
-// backtrace_moredata if the state asks for it.
-static struct backtrace_moredata more_for(void *data) {
-  const struct backtrace_moredata more = {
-      .backtrace_version = BACKTRACE_MOREDATA_VERSION, .backtrace_data = data};
+// stacktrail_moredata if the state asks for it.
+static struct stacktrail_moredata more_for(void *data) {
+  const struct stacktrail_moredata more = {
+      .stacktrail_version = STACKTRAIL_MOREDATA_VERSION,
+      .stacktrail_data = data};
   return more;
 }
 
-static int no_line(struct backtrace_state *test_state, uintptr_t pc,
-                   backtrace_full_callback callback,
-                   backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
+static int no_line(struct stacktrail_state *test_state, uintptr_t pc,
+                   stacktrail_full_callback callback,
+                   stacktrail_error_callback error_callback ATTRIBUTE_UNUSED,
                    void *data) {
-  struct backtrace_moredata more = more_for(data);
+  struct stacktrail_moredata more = more_for(data);
   return callback(test_state->moredata ? &more : data, pc, NULL, 0, NULL);
 }
 
@@ -84,47 +85,47 @@ static int no_line(struct backtrace_state *test_state, uintptr_t pc,
 enum { BELOW_END = 0xf };
 static const uintptr_t high_address = UINTPTR_MAX - BELOW_END;
 
-static int high_line(struct backtrace_state *test_state,
+static int high_line(struct stacktrail_state *test_state,
                      uintptr_t pc ATTRIBUTE_UNUSED,
-                     backtrace_full_callback callback,
-                     backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
+                     stacktrail_full_callback callback,
+                     stacktrail_error_callback error_callback ATTRIBUTE_UNUSED,
                      void *data) {
-  struct backtrace_moredata more = more_for(data);
+  struct stacktrail_moredata more = more_for(data);
   return callback(test_state->moredata ? &more : data, high_address, "high.c",
                   7, "high");
 }
 
 // The same address with a symbol, which starts at 0x10.
 static void high_symbol(
-    struct backtrace_state *test_state, uintptr_t address ATTRIBUTE_UNUSED,
-    backtrace_syminfo_callback callback,
-    backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
-  struct backtrace_moredata more = more_for(data);
+    struct stacktrail_state *test_state, uintptr_t address ATTRIBUTE_UNUSED,
+    stacktrail_syminfo_callback callback,
+    stacktrail_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
+  struct stacktrail_moredata more = more_for(data);
   callback(test_state->moredata ? &more : data, high_address, "low", 0x10,
            high_address);
 }
 
-static void one_symbol(struct backtrace_state *test_state, uintptr_t address,
-                       backtrace_syminfo_callback callback,
-                       backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
-                       void *data) {
-  struct backtrace_moredata more = more_for(data);
+static void one_symbol(
+    struct stacktrail_state *test_state, uintptr_t address,
+    stacktrail_syminfo_callback callback,
+    stacktrail_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
+  struct stacktrail_moredata more = more_for(data);
   callback(test_state->moredata ? &more : data, address, "a_symbol",
            address - 0x12, 0x100);
 }
 
-static void no_symbol(struct backtrace_state *test_state, uintptr_t address,
-                      backtrace_syminfo_callback callback,
-                      backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
+static void no_symbol(struct stacktrail_state *test_state, uintptr_t address,
+                      stacktrail_syminfo_callback callback,
+                      stacktrail_error_callback error_callback ATTRIBUTE_UNUSED,
                       void *data) {
-  struct backtrace_moredata more = more_for(data);
+  struct stacktrail_moredata more = more_for(data);
   callback(test_state->moredata ? &more : data, address, NULL, 0, 0);
 }
 
-static void symbol_error(struct backtrace_state *test_state ATTRIBUTE_UNUSED,
+static void symbol_error(struct stacktrail_state *test_state ATTRIBUTE_UNUSED,
                          uintptr_t address ATTRIBUTE_UNUSED,
-                         backtrace_syminfo_callback callback ATTRIBUTE_UNUSED,
-                         backtrace_error_callback error_callback, void *data) {
+                         stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
+                         stacktrail_error_callback error_callback, void *data) {
   error_callback(data, "expected message of the test", 2);
 }
 
@@ -133,8 +134,8 @@ static void test_flags(const char *program, int flags) {
   static char text[65536];
   char high[(2 * sizeof high_address) + 1];
   char expected[128];
-  struct backtrace_state *test_state =
-      backtrace_create_state(program, flags, error_callback_create, NULL);
+  struct stacktrail_state *test_state =
+      stacktrail_create_state(program, flags, error_callback_create, NULL);
 
   if (test_state == NULL) {
     check_that("create a state", 0);
@@ -188,11 +189,11 @@ static void test_flags(const char *program, int flags) {
   (void)print_errors_to_text(test_state, text, sizeof text);
   check_that(
       "an error goes to the standard error output",
-      strstr(text, "libbacktrace: expected message of the test: ") != NULL);
+      strstr(text, "libstacktrail: expected message of the test: ") != NULL);
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
-  // What is tested: backtrace_print() with the debug information of this
+  // What is tested: stacktrail_print() with the debug information of this
   //   program, and with addresses of which only a symbol, or nothing, is
   //   known, for each combination of the flags of the state.
   // Success criteria: each frame is one line with its number; the innermost
@@ -201,7 +202,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   with the offset of the address, both in full; an unknown address with
   //   question marks; an error goes to the standard error output and not into
   //   the file.
-  // Why it matters: backtrace_print() is the shortest way to a backtrace,
+  // Why it matters: stacktrail_print() is the shortest way to a backtrace,
   //   and what a user sends with an error report.
   for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
     test_flags(argv[0], flags);

@@ -3,14 +3,14 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 # Compiles one source and passes only if the compiler rejects it with the
-# expected diagnostic, for the tests of libbacktrace/private/platform_config.h in
-# cmake/libbacktrace-unit-tests.cmake (rule PLAT-6). CTest's WILL_FAIL
+# expected diagnostic, for the tests of libstacktrail/private/platform_config.h in
+# cmake/libstacktrail-unit-tests.cmake (rule PLAT-6). CTest's WILL_FAIL
 # would pass on any failure: a mistyped path or a missing include directory
 # would count as the expected error.
 #
 #   cmake -DCOMPILER=<c compiler> -DINCLUDE_DIR=<dir> "-DOPTIONS=<option> ..."
 #         -DSOURCE=<file> "-DEXPECTED=<regular expression>"
-#         -P libbacktrace-expect-compile-error.cmake
+#         -P libstacktrail-expect-compile-error.cmake
 #
 # Checks the syntax only, as C17 with GCC's and Clang's options (TOOL-5);
 # <option> ... are further options without spaces, such as -D and -U. Passes

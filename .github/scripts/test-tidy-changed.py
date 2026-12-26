@@ -81,7 +81,7 @@ class SelectionTests(unittest.TestCase):
         # as layout.py does; as build files outside every package they
         # already reach every file, without an entry in GLOBAL_PATTERNS.
         layout = {"nested": [],
-                  "packages": [{"path": "libbacktrace", "kind": "library"}]}
+                  "packages": [{"path": "libstacktrail", "kind": "library"}]}
         for file in (".github/scripts/layout.cmake", ".github/scripts/discover-layout.cmake"):
             self.assertTrue(tidy.is_build_file(file))
             self.assertIsNone(tidy.build_file_scope(file, layout))

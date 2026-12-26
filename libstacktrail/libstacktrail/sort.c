@@ -5,9 +5,9 @@
 
 // Sort without allocating memory.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -150,8 +150,8 @@ tail_recurse:
   }
 }
 
-void backtrace_qsort(void *basearg, size_t count, size_t size,
-                     int (*compar)(const void *, const void *)) {
+void stacktrail_qsort(void *basearg, size_t count, size_t size,
+                      int (*compar)(const void *, const void *)) {
   unsigned depth = 0;
   size_t c = count;
 

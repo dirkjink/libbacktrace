@@ -3,13 +3,13 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Filename header for libbacktrace library.
+// Filename header for libstacktrail library.
 
 #pragma once
 
-#include <libbacktrace/private/platform_config.h>
+#include <libstacktrail/private/platform_config.h>
 
-#if LIBBACKTRACE_IS(DOS_PATHS)
+#if LIBSTACKTRAIL_IS(DOS_PATHS)
 #  define IS_DIR_SEPARATOR(c) ((c) == '/' || (c) == '\\')
 #  define HAS_DRIVE_SPEC(f) ((f)[0] != '\0' && (f)[1] == ':')
 #  define IS_ABSOLUTE_PATH(f) (IS_DIR_SEPARATOR((f)[0]) || HAS_DRIVE_SPEC(f))

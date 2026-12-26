@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/fuzz_alloc.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/testing/fuzz_alloc.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -73,7 +73,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   if (size < HEADER_SIZE) {
     return 0;
   }
-  struct backtrace_state *state = fuzz_state();
+  struct stacktrail_state *state = fuzz_state();
   struct dwarf_sections sections = {0};
   struct dwarf_sections alternate = {0};
   unsigned char *copies[DEBUG_MAX] = {0};
@@ -81,7 +81,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   struct input input = {data + HEADER_SIZE, size - HEADER_SIZE};
   const int is_big = data[LENGTHS_SIZE] & 1;
   struct dwarf_data *alternate_data = NULL;
-  struct backtrace_base_address base_address;
+  struct stacktrail_base_address base_address;
   memset(&base_address, 0, sizeof base_address);
   fileline fileline_fn = NULL;
 
@@ -92,14 +92,14 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     input.data += LENGTHS_SIZE;
     input.size -= LENGTHS_SIZE;
     take_sections(&input, lengths, alternate_copies, &alternate);
-    is_read = backtrace_dwarf_add(state, base_address, &alternate, is_big, NULL,
-                                  fuzz_ignore_error, NULL, &fileline_fn,
-                                  &alternate_data);
+    is_read = stacktrail_dwarf_add(state, base_address, &alternate, is_big,
+                                   NULL, fuzz_ignore_error, NULL, &fileline_fn,
+                                   &alternate_data);
   }
   if (is_read &&
-      backtrace_dwarf_add(state, base_address, &sections, is_big,
-                          alternate_data, fuzz_ignore_error, NULL, &fileline_fn,
-                          NULL) &&
+      stacktrail_dwarf_add(state, base_address, &sections, is_big,
+                           alternate_data, fuzz_ignore_error, NULL,
+                           &fileline_fn, NULL) &&
       fileline_fn != NULL) {
     size_t length = 0;
     for (uintptr_t pc = 0; pc < 0x80; pc += 5) {

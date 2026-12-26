@@ -5,12 +5,12 @@
 
 // The decompressors for the sections of an ELF file: zlib, zstd and LZMA.
 
-#include <libbacktrace/private/elf_decompress.h>
+#include <libstacktrail/private/elf_decompress.h>
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/private/platform_config.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/private/platform_config.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -22,7 +22,7 @@
 // Compute the CRC-32 of BUF/LEN.  This uses the CRC used for
 // .gnu_debuglink files.
 
-uint32_t backtrace_crc32(uint32_t crc, const unsigned char *buf, size_t len) {
+uint32_t stacktrail_crc32(uint32_t crc, const unsigned char *buf, size_t len) {
   static const uint32_t crc32_table[256] = {
       0x00000000, 0x77073096, 0xee0e612c, 0x990951ba, 0x076dc419, 0x706af48f,
       0xe963a535, 0x9e6495a3, 0x0edb8832, 0x79dcb8a4, 0xe0d5e91e, 0x97d2d988,
@@ -128,11 +128,11 @@ static int elf_fetch_bits(const unsigned char **ppin,
     return 1;
   }
 
-#if LIBBACKTRACE_IS(ORDER_LITTLE) || LIBBACKTRACE_IS(ORDER_BIG)
+#if LIBSTACKTRAIL_IS(ORDER_LITTLE) || LIBSTACKTRAIL_IS(ORDER_BIG)
   // We've ensured that PIN is aligned.
   next = *(const uint32_t *)pin;
 
-#  if LIBBACKTRACE_IS(ORDER_BIG)
+#  if LIBSTACKTRAIL_IS(ORDER_BIG)
   next = __builtin_bswap32(next);
 #  endif
 #else
@@ -197,11 +197,11 @@ static void elf_fetch_bits_backward(const unsigned char **ppin,
 
   pin -= 4;
 
-#if LIBBACKTRACE_IS(ORDER_LITTLE) || LIBBACKTRACE_IS(ORDER_BIG)
+#if LIBSTACKTRAIL_IS(ORDER_LITTLE) || LIBSTACKTRAIL_IS(ORDER_BIG)
   // We've ensured that PIN is aligned.
   next = *(const uint32_t *)pin;
 
-#  if LIBBACKTRACE_IS(ORDER_BIG)
+#  if LIBSTACKTRAIL_IS(ORDER_BIG)
   next = __builtin_bswap32(next);
 #  endif
 #else
@@ -351,7 +351,7 @@ static int elf_fetch_backward_init(const unsigned char **ppin,
 
 #define ZLIB_TABLE_WORK_OFFSET (2 * sizeof(uint16_t) * ZLIB_HUFFMAN_TABLE_SIZE)
 
-#ifdef BACKTRACE_GENERATE_FIXED_HUFFMAN_TABLE
+#ifdef STACKTRAIL_GENERATE_FIXED_HUFFMAN_TABLE
 
 // Used by the main function that generates the fixed table to learn
 // the table size.
@@ -641,19 +641,19 @@ static int elf_zlib_inflate_table(const unsigned char *codes, size_t codes_len,
     }
   }
 
-#ifdef BACKTRACE_GENERATE_FIXED_HUFFMAN_TABLE
+#ifdef STACKTRAIL_GENERATE_FIXED_HUFFMAN_TABLE
   final_next_secondary = next_secondary;
 #endif
 
   return 1;
 }
 
-#ifdef BACKTRACE_GENERATE_FIXED_HUFFMAN_TABLE
+#ifdef STACKTRAIL_GENERATE_FIXED_HUFFMAN_TABLE
 
 // Used to generate the fixed Huffman table for block type 1.  To print it,
-// define the macro above, _GNU_SOURCE and LIBBACKTRACE_STATIC_DEFINE for this
+// define the macro above, _GNU_SOURCE and LIBSTACKTRAIL_STATIC_DEFINE for this
 // file, and link it with the library of a build. The include directories are
-// libbacktrace/ and, in the build tree, build/ci/libbacktrace/.
+// libstacktrail/ and, in the build tree, build/ci/libstacktrail/.
 
 #  include <stdio.h>
 
@@ -1989,12 +1989,12 @@ static int elf_zstd_make_match_baseline_fse(
   return 1;
 }
 
-#ifdef BACKTRACE_GENERATE_ZSTD_FSE_TABLES
+#ifdef STACKTRAIL_GENERATE_ZSTD_FSE_TABLES
 
 // Used to generate the predefined FSE decoding tables for zstd.  To print them,
-// define the macro above, _GNU_SOURCE and LIBBACKTRACE_STATIC_DEFINE for this
+// define the macro above, _GNU_SOURCE and LIBSTACKTRAIL_STATIC_DEFINE for this
 // file, and link it with the library of a build. The include directories are
-// libbacktrace/ and, in the build tree, build/ci/libbacktrace/.
+// libstacktrail/ and, in the build tree, build/ci/libstacktrail/.
 
 #  include <stdio.h>
 
@@ -3647,10 +3647,10 @@ static int elf_zstd_decompress(const unsigned char *pin, size_t sin,
 // be decompressed, so that the caller can go on without it; if not, the caller
 // owns that buffer.
 
-static int elf_uncompress_zdebug(struct backtrace_state *state,
+static int elf_uncompress_zdebug(struct stacktrail_state *state,
                                  const unsigned char *compressed,
                                  size_t compressed_size, uint16_t *zdebug_table,
-                                 backtrace_error_callback error_callback,
+                                 stacktrail_error_callback error_callback,
                                  void *data, unsigned char **uncompressed,
                                  size_t *uncompressed_size) {
   size_t sz;
@@ -3673,14 +3673,14 @@ static int elf_uncompress_zdebug(struct backtrace_state *state,
     sz = (sz << 8) | compressed[i + 4];
   }
 
-  po = (unsigned char *)backtrace_alloc(state, sz, error_callback, data);
+  po = (unsigned char *)stacktrail_alloc(state, sz, error_callback, data);
   if (po == NULL) {
     return 0;
   }
 
   if (!elf_zlib_inflate(compressed + 12, compressed_size - 12, zdebug_table, po,
                         sz)) {
-    backtrace_free(state, po, sz, error_callback, data);
+    stacktrail_free(state, po, sz, error_callback, data);
     return 1;
   }
 
@@ -3692,68 +3692,68 @@ static int elf_uncompress_zdebug(struct backtrace_state *state,
 
 // Decompress the zlib stream of a section.
 
-int backtrace_uncompress_zlib(struct backtrace_state *state,
-                              const unsigned char *compressed,
-                              size_t compressed_size,
-                              backtrace_error_callback error_callback,
-                              void *data, unsigned char *uncompressed,
-                              size_t uncompressed_size) {
+int stacktrail_uncompress_zlib(struct stacktrail_state *state,
+                               const unsigned char *compressed,
+                               size_t compressed_size,
+                               stacktrail_error_callback error_callback,
+                               void *data, unsigned char *uncompressed,
+                               size_t uncompressed_size) {
   uint16_t *zdebug_table;
   int ret;
 
-  zdebug_table = ((uint16_t *)backtrace_alloc(state, ZLIB_TABLE_SIZE,
-                                              error_callback, data));
+  zdebug_table = ((uint16_t *)stacktrail_alloc(state, ZLIB_TABLE_SIZE,
+                                               error_callback, data));
   if (zdebug_table == NULL) {
     return 0;
   }
   ret = elf_zlib_inflate(compressed, compressed_size, zdebug_table,
                          uncompressed, uncompressed_size);
-  backtrace_free(state, zdebug_table, ZLIB_TABLE_SIZE, error_callback, data);
+  stacktrail_free(state, zdebug_table, ZLIB_TABLE_SIZE, error_callback, data);
   return ret;
 }
 
 // Decompress a whole section in the old format.
 
-int backtrace_uncompress_zdebug(struct backtrace_state *state,
-                                const unsigned char *compressed,
-                                size_t compressed_size,
-                                backtrace_error_callback error_callback,
-                                void *data, unsigned char **uncompressed,
-                                size_t *uncompressed_size) {
+int stacktrail_uncompress_zdebug(struct stacktrail_state *state,
+                                 const unsigned char *compressed,
+                                 size_t compressed_size,
+                                 stacktrail_error_callback error_callback,
+                                 void *data, unsigned char **uncompressed,
+                                 size_t *uncompressed_size) {
   uint16_t *zdebug_table;
   int ret;
 
-  zdebug_table = ((uint16_t *)backtrace_alloc(state, ZLIB_TABLE_SIZE,
-                                              error_callback, data));
+  zdebug_table = ((uint16_t *)stacktrail_alloc(state, ZLIB_TABLE_SIZE,
+                                               error_callback, data));
   if (zdebug_table == NULL) {
     return 0;
   }
   ret = elf_uncompress_zdebug(state, compressed, compressed_size, zdebug_table,
                               error_callback, data, uncompressed,
                               uncompressed_size);
-  backtrace_free(state, zdebug_table, ZLIB_TABLE_SIZE, error_callback, data);
+  stacktrail_free(state, zdebug_table, ZLIB_TABLE_SIZE, error_callback, data);
   return ret;
 }
 
 // Decompress the zstd stream of a section.
 
-int backtrace_uncompress_zstd(struct backtrace_state *state,
-                              const unsigned char *compressed,
-                              size_t compressed_size,
-                              backtrace_error_callback error_callback,
-                              void *data, unsigned char *uncompressed,
-                              size_t uncompressed_size) {
+int stacktrail_uncompress_zstd(struct stacktrail_state *state,
+                               const unsigned char *compressed,
+                               size_t compressed_size,
+                               stacktrail_error_callback error_callback,
+                               void *data, unsigned char *uncompressed,
+                               size_t uncompressed_size) {
   unsigned char *zdebug_table;
   int ret;
 
-  zdebug_table = ((unsigned char *)backtrace_alloc(state, ZSTD_TABLE_SIZE,
-                                                   error_callback, data));
+  zdebug_table = ((unsigned char *)stacktrail_alloc(state, ZSTD_TABLE_SIZE,
+                                                    error_callback, data));
   if (zdebug_table == NULL) {
     return 0;
   }
   ret = elf_zstd_decompress(compressed, compressed_size, zdebug_table,
                             uncompressed, uncompressed_size);
-  backtrace_free(state, zdebug_table, ZSTD_TABLE_SIZE, error_callback, data);
+  stacktrail_free(state, zdebug_table, ZSTD_TABLE_SIZE, error_callback, data);
   return ret;
 }
 
@@ -4205,8 +4205,8 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
   }
 
   // Block header CRC.
-  computed_crc = backtrace_crc32(0, compressed + block_header_offset,
-                                 block_header_size - 4);
+  computed_crc = stacktrail_crc32(0, compressed + block_header_offset,
+                                  block_header_size - 4);
   stream_crc = elf_read_le32(compressed + off);
   if (unlikely(computed_crc != stream_crc)) {
     elf_uncompress_failed();
@@ -4649,7 +4649,7 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
         elf_uncompress_failed();
         return 0;
       }
-      computed_crc = backtrace_crc32(0, uncompressed, uncompressed_offset);
+      computed_crc = stacktrail_crc32(0, uncompressed, uncompressed_offset);
       stream_crc = elf_read_le32(compressed + off);
       if (computed_crc != stream_crc) {
         elf_uncompress_failed();
@@ -4693,12 +4693,12 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
 // code will carry on in that case.  Returns 1 on success.  *UNCOMPRESSED is
 // then a buffer that the caller owns, or NULL if the stream is empty.
 
-int backtrace_uncompress_lzma(struct backtrace_state *state,
-                              const unsigned char *compressed,
-                              size_t compressed_size,
-                              backtrace_error_callback error_callback,
-                              void *data, unsigned char **uncompressed,
-                              size_t *uncompressed_size) {
+int stacktrail_uncompress_lzma(struct stacktrail_state *state,
+                               const unsigned char *compressed,
+                               size_t compressed_size,
+                               stacktrail_error_callback error_callback,
+                               void *data, unsigned char **uncompressed,
+                               size_t *uncompressed_size) {
   size_t header_size;
   size_t footer_size;
   unsigned char check;
@@ -4750,7 +4750,7 @@ int backtrace_uncompress_lzma(struct backtrace_state *state,
   }
 
   // Next comes a CRC of the stream flags.
-  computed_crc = backtrace_crc32(0, compressed + 6, 2);
+  computed_crc = stacktrail_crc32(0, compressed + 6, 2);
   stream_crc = elf_read_le32(compressed + 8);
   if (unlikely(computed_crc != stream_crc)) {
     elf_uncompress_failed();
@@ -4785,7 +4785,7 @@ int backtrace_uncompress_lzma(struct backtrace_state *state,
   offset -= 4;
 
   // Before that is a footer CRC.
-  computed_crc = backtrace_crc32(0, compressed + offset, 6);
+  computed_crc = stacktrail_crc32(0, compressed + offset, 6);
   stream_crc = elf_read_le32(compressed + offset - 4);
   if (unlikely(computed_crc != stream_crc)) {
     elf_uncompress_failed();
@@ -4849,7 +4849,7 @@ int backtrace_uncompress_lzma(struct backtrace_state *state,
     return 0;
   }
   computed_crc =
-      backtrace_crc32(0, compressed + index_offset, offset - index_offset);
+      stacktrail_crc32(0, compressed + index_offset, offset - index_offset);
   stream_crc = elf_read_le32(compressed + offset);
   if (unlikely(computed_crc != stream_crc)) {
     elf_uncompress_failed();
@@ -4858,17 +4858,17 @@ int backtrace_uncompress_lzma(struct backtrace_state *state,
 
   // Allocate space to hold the uncompressed data.  If we succeed in
   // uncompressing the LZMA data, this memory goes to the caller.
-  mem =
-      (unsigned char *)backtrace_alloc(state, total_size, error_callback, data);
+  mem = (unsigned char *)stacktrail_alloc(state, total_size, error_callback,
+                                          data);
   if (unlikely(mem == NULL)) {
     return 0;
   }
 
   // Allocate space for probabilities.
-  probs = ((uint16_t *)backtrace_alloc(
+  probs = ((uint16_t *)stacktrail_alloc(
       state, LZMA_PROB_TOTAL_COUNT * sizeof(uint16_t), error_callback, data));
   if (unlikely(probs == NULL)) {
-    backtrace_free(state, mem, total_size, error_callback, data);
+    stacktrail_free(state, mem, total_size, error_callback, data);
     return 0;
   }
 
@@ -4897,8 +4897,8 @@ int backtrace_uncompress_lzma(struct backtrace_state *state,
       ok = 0;
     }
   }
-  backtrace_free(state, probs, LZMA_PROB_TOTAL_COUNT * sizeof(uint16_t),
-                 error_callback, data);
+  stacktrail_free(state, probs, LZMA_PROB_TOTAL_COUNT * sizeof(uint16_t),
+                  error_callback, data);
 
   // The index follows the last block.
   if (ok && unlikely(offset != index_offset)) {
@@ -4906,7 +4906,7 @@ int backtrace_uncompress_lzma(struct backtrace_state *state,
     ok = 0;
   }
   if (!ok) {
-    backtrace_free(state, mem, total_size, error_callback, data);
+    stacktrail_free(state, mem, total_size, error_callback, data);
     return 0;
   }
 

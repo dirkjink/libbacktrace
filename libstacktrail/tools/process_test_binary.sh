@@ -6,7 +6,7 @@
 
 # Makes a copy of a test program whose debug information is removed,
 # compressed or moved to another file
-# (cmake/libbacktrace-unit-tests.cmake).
+# (cmake/libstacktrail-unit-tests.cmake).
 #
 # Usage: process_test_binary.sh <kind> <program> <output>
 #

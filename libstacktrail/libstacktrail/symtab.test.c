@@ -3,19 +3,19 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Minidebug test for libbacktrace library.
+// Minidebug test for libstacktrail library.
 
-// This program tests using libbacktrace with a program that uses the
+// This program tests using libstacktrail with a program that uses the
 // minidebuginfo format in a .gnu_debugdata section.  See
 // https://sourceware.org/gdb/current/onlinedocs/gdb/MiniDebugInfo.html
 // for a bit more information about minidebuginfo.  What is relevant
-// for libbacktrace is that we have just a symbol table, with no debug
+// for libstacktrail is that we have just a symbol table, with no debug
 // info, so we should be able to do a function backtrace, but we can't
 // do a file/line backtrace.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -73,7 +73,7 @@ static int f3(int f1line __attribute__((unused)),
   data.max = 20;
   data.failed = 0;
 
-  i = backtrace_full(state, 0, callback_mtest, error_callback_one, &data);
+  i = stacktrail_full(state, 0, callback_mtest, error_callback_one, &data);
 
   if (i != 0) {
     fprintf(stderr, "test_full: unexpected return value %d\n", i);
@@ -98,12 +98,12 @@ static int f3(int f1line __attribute__((unused)),
       symdata.size = 0;
       symdata.failed = 0;
 
-      i = backtrace_syminfo(state, addrs[j], callback_three,
-                            error_callback_three, &symdata);
+      i = stacktrail_syminfo(state, addrs[j], callback_three,
+                             error_callback_three, &symdata);
       if (i == 0) {
         fprintf(stderr,
                 ("test_full: [%zu], unexpected return value from "
-                 "backtrace_syminfo %d\n"),
+                 "stacktrail_syminfo %d\n"),
                 j, i);
         data.failed = 1;
       } else if (symdata.name == NULL) {
@@ -148,12 +148,12 @@ static int f3(int f1line __attribute__((unused)),
     }
   }
 
-  check_that("backtrace_full noinline", !data.failed);
+  check_that("stacktrail_full noinline", !data.failed);
 
   return failures;
 }
 
-// Test the backtrace_simple function with non-inlined functions.
+// Test the stacktrail_simple function with non-inlined functions.
 
 static int test_simple(void)
     __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
@@ -176,7 +176,7 @@ static int f23(int f1line __attribute__((unused)),
   data.max = 20;
   data.failed = 0;
 
-  i = backtrace_simple(state, 0, callback_two, error_callback_two, &data);
+  i = stacktrail_simple(state, 0, callback_two, error_callback_two, &data);
 
   if (i != 0) {
     fprintf(stderr, "test_simple: unexpected return value %d\n", i);
@@ -194,12 +194,12 @@ static int f23(int f1line __attribute__((unused)),
       symdata.size = 0;
       symdata.failed = 0;
 
-      i = backtrace_syminfo(state, addrs[j], callback_three,
-                            error_callback_three, &symdata);
+      i = stacktrail_syminfo(state, addrs[j], callback_three,
+                             error_callback_three, &symdata);
       if (i == 0) {
         fprintf(stderr,
                 ("test_simple: [%d]: unexpected return value "
-                 "from backtrace_syminfo %d\n"),
+                 "from stacktrail_syminfo %d\n"),
                 j, i);
         symdata.failed = 1;
       }
@@ -242,7 +242,7 @@ static int f23(int f1line __attribute__((unused)),
     }
   }
 
-  check_that("backtrace_simple noinline", !data.failed);
+  check_that("stacktrail_simple noinline", !data.failed);
 
   return failures;
 }
@@ -253,19 +253,19 @@ int global = 1;
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: backtraces of this program from its symbol table:
-  //   full, simple and backtrace_syminfo() for a variable.
+  //   full, simple and stacktrail_syminfo() for a variable.
   // Success criteria: each frame has the function of the call in this
   //   source.
   // Why it matters: the copies of this program have only the compressed
   //   symbol table of a "mini debug info", which this shows is found
   //   and read.
-  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
-                                 error_callback_create, NULL);
+  state = stacktrail_create_state(argv[0], STACKTRAIL_SUPPORTS_THREADS,
+                                  error_callback_create, NULL);
 
-#if BACKTRACE_SUPPORTED
+#if STACKTRAIL_SUPPORTED
   test_full();
   test_simple();
-#  if BACKTRACE_SUPPORTS_DATA
+#  if STACKTRAIL_SUPPORTS_DATA
   check_variable("global", &global, sizeof global, callback_three);
 #  endif
 #endif

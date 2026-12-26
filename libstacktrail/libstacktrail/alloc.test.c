@@ -2,12 +2,12 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Test for libbacktrace library.
+// Test for libstacktrail library.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/testing/instrumented_alloc.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/instrumented_alloc.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -45,7 +45,7 @@ static int f2(int f1line) { return f3(f1line, __LINE__) + 2; }
 static int f3(int f1line ATTRIBUTE_UNUSED, int f2line ATTRIBUTE_UNUSED) {
   int i;
 
-  i = backtrace_full(state, 0, callback_full, error_callback_full, NULL);
+  i = stacktrail_full(state, 0, callback_full, error_callback_full, NULL);
 
   if (i != 0) {
     fprintf(stderr, "test_full: unexpected return value %d\n", i);
@@ -62,7 +62,7 @@ static int f3(int f1line ATTRIBUTE_UNUSED, int f2line ATTRIBUTE_UNUSED) {
 // Run all the tests.
 
 int main(int argc, char **argv) {
-  // What is tested: backtrace_full() when an allocation fails: the
+  // What is tested: stacktrail_full() when an allocation fails: the
   //   library is linked with an allocator that makes the n-th
   //   allocation fail, n being the argument.
   // Success criteria: the program ends without a crash; without an
@@ -81,13 +81,13 @@ int main(int argc, char **argv) {
     set_fail_at_alloc(fail_at);
   }
 
-  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
-                                 error_callback_full, NULL);
+  state = stacktrail_create_state(argv[0], STACKTRAIL_SUPPORTS_THREADS,
+                                  error_callback_full, NULL);
   if (state == NULL) {
     exit(failures ? EXIT_FAILURE : EXIT_SUCCESS);
   }
 
-#if BACKTRACE_SUPPORTED
+#if STACKTRAIL_SUPPORTED
   test_full();
 #endif
 

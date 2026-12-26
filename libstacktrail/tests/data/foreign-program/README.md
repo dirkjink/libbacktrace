@@ -1,10 +1,10 @@
 # Expected output for the programs for other systems
 
-What libbacktrace has to report for one small program,
-[testing/foreign_program](../../../libbacktrace/testing/foreign_program/main.c),
+What libstacktrail has to report for one small program,
+[testing/foreign_program](../../../libstacktrail/testing/foreign_program/main.c),
 built for other systems and processors. The tests
-`libbacktrace.foreign_program.test.*`
-([source](../../../libbacktrace/foreign_program.test.c)) build it anew in each
+`libstacktrail.foreign_program.test.*`
+([source](../../../libstacktrail/foreign_program.test.c)) build it anew in each
 build directory and compare with these files. The
 [testing guide](../../../../docs/testing.md#foreign-programs) shows how to run them.
 
@@ -38,7 +38,7 @@ A section starts with the name of the program in brackets, for Windows with
 
 ## One line for each lookup
 
-Each line is the result of one call of `backtrace_pcinfo()`: the address, two
+Each line is the result of one call of `stacktrail_pcinfo()`: the address, two
 spaces, and what the library knows about it. There are three kinds.
 
 **Lines**, in programs with debug information:

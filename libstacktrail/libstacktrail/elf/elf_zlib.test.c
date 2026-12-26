@@ -3,9 +3,9 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Test for libbacktrace inflate code.
+// Test for libstacktrail inflate code.
 
-#include <libbacktrace/private/config.h>
+#include <libstacktrail/private/config.h>
 
 #include <assert.h>
 #include <stdint.h>
@@ -18,12 +18,12 @@
 #  include <zlib.h>
 #endif
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/elf_decompress.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/compressed_sample.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/elf_decompress.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/compressed_sample.h>
+#include <libstacktrail/testing/testlib.h>
 
 // Some tests for the local zlib inflation code.
 
@@ -136,7 +136,7 @@ static const struct compressed_sample tests[] = {
 // a read beyond it. Return 0 for a wrong result that is not reported: the
 // format has a checksum.
 
-static int test_damaged(struct backtrace_state *state,
+static int test_damaged(struct stacktrail_state *state,
                         const struct compressed_sample *test, size_t size,
                         size_t index, unsigned char mask) {
   const size_t length = sample_length(test);
@@ -156,12 +156,12 @@ static int test_damaged(struct backtrace_state *state,
   if (index < size) {
     copy[12 + index] ^= mask;
   }
-  if (backtrace_uncompress_zdebug(state, copy, 12 + size, ignore_error, NULL,
-                                  &uncompressed, &uncompressed_len) &&
+  if (stacktrail_uncompress_zdebug(state, copy, 12 + size, ignore_error, NULL,
+                                   &uncompressed, &uncompressed_len) &&
       uncompressed != NULL) {
     right = uncompressed_len == length &&
             memcmp(uncompressed, test->uncompressed, length) == 0;
-    backtrace_free(state, uncompressed, uncompressed_len, ignore_error, NULL);
+    stacktrail_free(state, uncompressed, uncompressed_len, ignore_error, NULL);
   }
   free(copy);
   return right;
@@ -169,7 +169,7 @@ static int test_damaged(struct backtrace_state *state,
 
 // Test the hand coded samples.
 
-static void test_samples(struct backtrace_state *state) {
+static void test_samples(struct stacktrail_state *state) {
   for (size_t i = 0; i < sizeof tests / sizeof tests[0]; ++i) {
     const struct compressed_sample *test = &tests[i];
     const size_t length = sample_length(test);
@@ -190,21 +190,21 @@ static void test_samples(struct backtrace_state *state) {
     memcpy(copy + 12, test->compressed, test->compressed_len);
     // Without a result, the function returns 1 and leaves the variables.
     passed =
-        backtrace_uncompress_zdebug(state, copy, size, error_callback_create,
-                                    NULL, &uncompressed, &uncompressed_len) &&
+        stacktrail_uncompress_zdebug(state, copy, size, error_callback_create,
+                                     NULL, &uncompressed, &uncompressed_len) &&
         uncompressed != NULL &&
         sample_matches(test, uncompressed, uncompressed_len);
     (void)snprintf(name, sizeof name, "inflate %s", test->name);
     check_that(name, passed);
-    backtrace_free(state, uncompressed, uncompressed_len, error_callback_create,
-                   NULL);
+    stacktrail_free(state, uncompressed, uncompressed_len,
+                    error_callback_create, NULL);
     free(copy);
   }
 }
 
 // Test a larger text, if available.
 
-static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
+static void test_large(struct stacktrail_state *state ATTRIBUTE_UNUSED) {
 #ifdef HAVE_ZLIB
   int passed = 0;
   unsigned char *orig_buf;
@@ -234,13 +234,13 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
     char *rbuf;
     size_t got;
 
-    len = strlen(LIBBACKTRACE_TEST_DATA_DIR) + strlen(names[i]) + 2;
+    len = strlen(LIBSTACKTRAIL_TEST_DATA_DIR) + strlen(names[i]) + 2;
     namebuf = malloc(len);
     if (namebuf == NULL) {
       perror("malloc");
       goto fail;
     }
-    snprintf(namebuf, len, "%s/%s", LIBBACKTRACE_TEST_DATA_DIR, names[i]);
+    snprintf(namebuf, len, "%s/%s", LIBSTACKTRAIL_TEST_DATA_DIR, names[i]);
     e = fopen(namebuf, "r");
     free(namebuf);
     if (e == NULL) {
@@ -299,11 +299,11 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
         (char)(((uint64_t)orig_bufsize >> ((7 - i) * 8)) & 0xff);
   }
 
-  if (!backtrace_uncompress_zdebug(state, (unsigned char *)compressed_buf,
-                                   compressed_bufsize, error_callback_create,
-                                   NULL, &uncompressed_buf,
-                                   &uncompressed_bufsize)) {
-    fprintf(stderr, "inflate large: backtrace_uncompress_zdebug failed\n");
+  if (!stacktrail_uncompress_zdebug(state, (unsigned char *)compressed_buf,
+                                    compressed_bufsize, error_callback_create,
+                                    NULL, &uncompressed_buf,
+                                    &uncompressed_bufsize)) {
+    fprintf(stderr, "inflate large: stacktrail_uncompress_zdebug failed\n");
     goto fail;
   }
 
@@ -342,10 +342,10 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   gives them.
   // Why it matters: debug sections are often compressed with zlib; the
   //   library must not depend on zlib to read them.
-  struct backtrace_state *state;
+  struct stacktrail_state *state;
 
-  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
-                                 error_callback_create, NULL);
+  state = stacktrail_create_state(argv[0], STACKTRAIL_SUPPORTS_THREADS,
+                                  error_callback_create, NULL);
 
   test_samples(state);
   test_damaged_samples(state, tests, sizeof tests / sizeof tests[0],

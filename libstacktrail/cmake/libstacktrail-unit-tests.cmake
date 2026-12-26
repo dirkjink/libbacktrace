@@ -3,13 +3,13 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-# The unit tests of libbacktrace. Most of them check the backtrace of their
+# The unit tests of libstacktrail. Most of them check the backtrace of their
 # own program, so one source is built several times: against variants of the
 # library, with other debug information, and with the debug information
 # removed, compressed or moved to another file.
 #
 # A test is named like its source (CMK-7), a variant after a further dot:
-# libbacktrace.backtrace.test, libbacktrace.backtrace.test.alloc.
+# libstacktrail.stacktrail.test, libstacktrail.stacktrail.test.alloc.
 
 include(CheckLibraryExists)
 include(CheckLinkerFlag)
@@ -17,136 +17,136 @@ include(CheckLinkerFlag)
 # --- What tests are left out for ------------------------------------------------------
 # Tests without their tools are not added, and without backtraces the programs
 # do nothing. Neither may go unnoticed.
-set(libbacktrace_missing "")
-if(NOT BACKTRACE_SUPPORTED)
-  list(APPEND libbacktrace_missing "backtraces of this platform")
+set(libstacktrail_missing "")
+if(NOT STACKTRAIL_SUPPORTED)
+  list(APPEND libstacktrail_missing "backtraces of this platform")
 endif()
 if(NOT CMAKE_USE_PTHREADS_INIT)
-  list(APPEND libbacktrace_missing "POSIX threads")
+  list(APPEND libstacktrail_missing "POSIX threads")
 endif()
-set(libbacktrace_test_tools SH)
-if(libbacktrace_platform STREQUAL "macho")
-  list(APPEND libbacktrace_test_tools DSYMUTIL)
+set(libstacktrail_test_tools SH)
+if(libstacktrail_platform STREQUAL "macho")
+  list(APPEND libstacktrail_test_tools DSYMUTIL)
 else()
-  list(APPEND libbacktrace_test_tools OBJCOPY)
+  list(APPEND libstacktrail_test_tools OBJCOPY)
 endif()
-if(libbacktrace_platform STREQUAL "elf")
-  list(APPEND libbacktrace_test_tools READELF NM XZ DWZ)
+if(libstacktrail_platform STREQUAL "elf")
+  list(APPEND libstacktrail_test_tools READELF NM XZ DWZ)
 endif()
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
   # For the programs for other systems.
-  list(APPEND libbacktrace_test_tools STRIP CLANG LD64_LLD LLVM_NM LLVM_STRIP LLVM_DSYMUTIL
+  list(APPEND libstacktrail_test_tools STRIP CLANG LD64_LLD LLVM_NM LLVM_STRIP LLVM_DSYMUTIL
     MINGW_GCC MINGW_NM MINGW_STRIP)
 endif()
-foreach(tool IN LISTS libbacktrace_test_tools)
-  if(NOT LIBBACKTRACE_${tool})
+foreach(tool IN LISTS libstacktrail_test_tools)
+  if(NOT LIBSTACKTRAIL_${tool})
     string(TOLOWER ${tool} tool)
-    list(APPEND libbacktrace_missing ${tool})
+    list(APPEND libstacktrail_missing ${tool})
   endif()
 endforeach()
 # Compilers and linkers do not know every form of debug information.
-set(libbacktrace_compressions zlib-gnu zlib-gabi zstd)
-if(libbacktrace_platform_is_native)
-  check_c_compiler_flag(-gdwarf-5 LIBBACKTRACE_HAVE_DWARF5)
-  if(NOT LIBBACKTRACE_HAVE_DWARF5)
-    list(APPEND libbacktrace_missing "DWARF 5")
+set(libstacktrail_compressions zlib-gnu zlib-gabi zstd)
+if(libstacktrail_platform_is_native)
+  check_c_compiler_flag(-gdwarf-5 LIBSTACKTRAIL_HAVE_DWARF5)
+  if(NOT LIBSTACKTRAIL_HAVE_DWARF5)
+    list(APPEND libstacktrail_missing "DWARF 5")
   endif()
 endif()
-if(libbacktrace_platform_is_native AND libbacktrace_platform STREQUAL "elf")
-  check_c_compiler_flag(-flto LIBBACKTRACE_HAVE_LTO)
-  if(NOT LIBBACKTRACE_HAVE_LTO)
-    list(APPEND libbacktrace_missing "link time optimization")
+if(libstacktrail_platform_is_native AND libstacktrail_platform STREQUAL "elf")
+  check_c_compiler_flag(-flto LIBSTACKTRAIL_HAVE_LTO)
+  if(NOT LIBSTACKTRAIL_HAVE_LTO)
+    list(APPEND libstacktrail_missing "link time optimization")
   endif()
-  check_c_compiler_flag(-gdwarf64 LIBBACKTRACE_HAVE_DWARF64)
-  if(NOT LIBBACKTRACE_HAVE_DWARF64)
-    list(APPEND libbacktrace_missing "64-bit DWARF")
+  check_c_compiler_flag(-gdwarf64 LIBSTACKTRAIL_HAVE_DWARF64)
+  if(NOT LIBSTACKTRAIL_HAVE_DWARF64)
+    list(APPEND libstacktrail_missing "64-bit DWARF")
   endif()
-  foreach(format IN LISTS libbacktrace_compressions)
-    string(MAKE_C_IDENTIFIER LIBBACKTRACE_LINKER_COMPRESSES_${format} supported)
+  foreach(format IN LISTS libstacktrail_compressions)
+    string(MAKE_C_IDENTIFIER LIBSTACKTRAIL_LINKER_COMPRESSES_${format} supported)
     check_linker_flag(C LINKER:--compress-debug-sections=${format} ${supported})
     if(NOT ${supported})
-      list(APPEND libbacktrace_missing "a linker that compresses with ${format}")
+      list(APPEND libstacktrail_missing "a linker that compresses with ${format}")
     endif()
   endforeach()
-  check_linker_flag(C LINKER:--build-id LIBBACKTRACE_HAVE_BUILD_ID)
-  if(NOT LIBBACKTRACE_HAVE_BUILD_ID)
-    list(APPEND libbacktrace_missing "a linker with build IDs")
+  check_linker_flag(C LINKER:--build-id LIBSTACKTRAIL_HAVE_BUILD_ID)
+  if(NOT LIBSTACKTRAIL_HAVE_BUILD_ID)
+    list(APPEND libstacktrail_missing "a linker with build IDs")
   endif()
 endif()
-if(libbacktrace_platform STREQUAL "elf")
+if(libstacktrail_platform STREQUAL "elf")
   # The tests of the decompressors compare with the original libraries.
-  check_library_exists(z compress "" LIBBACKTRACE_HAVE_ZLIB)
-  check_library_exists(zstd ZSTD_compress "" LIBBACKTRACE_HAVE_ZSTD)
-  check_library_exists(lzma lzma_auto_decoder "" LIBBACKTRACE_HAVE_LIBLZMA)
+  check_library_exists(z compress "" LIBSTACKTRAIL_HAVE_ZLIB)
+  check_library_exists(zstd ZSTD_compress "" LIBSTACKTRAIL_HAVE_ZSTD)
+  check_library_exists(lzma lzma_auto_decoder "" LIBSTACKTRAIL_HAVE_LIBLZMA)
   foreach(library IN ITEMS zlib zstd liblzma)
-    string(TOUPPER LIBBACKTRACE_HAVE_${library} found)
+    string(TOUPPER LIBSTACKTRAIL_HAVE_${library} found)
     if(NOT ${found})
-      list(APPEND libbacktrace_missing "the library ${library}")
+      list(APPEND libstacktrail_missing "the library ${library}")
     endif()
   endforeach()
 endif()
-if(libbacktrace_missing)
-  list(JOIN libbacktrace_missing ", " libbacktrace_missing)
-  if(LIBBACKTRACE_REQUIRE_ALL_TESTS)
-    message(FATAL_ERROR "libbacktrace: tests are left out, missing: ${libbacktrace_missing}")
+if(libstacktrail_missing)
+  list(JOIN libstacktrail_missing ", " libstacktrail_missing)
+  if(LIBSTACKTRAIL_REQUIRE_ALL_TESTS)
+    message(FATAL_ERROR "libstacktrail: tests are left out, missing: ${libstacktrail_missing}")
   endif()
-  message(STATUS "libbacktrace: tests are left out, missing: ${libbacktrace_missing}")
+  message(STATUS "libstacktrail: tests are left out, missing: ${libstacktrail_missing}")
 endif()
 
-set(libbacktrace_platform_source libbacktrace/${libbacktrace_platform}/${libbacktrace_platform}.c)
+set(libstacktrail_platform_source libstacktrail/${libstacktrail_platform}/${libstacktrail_platform}.c)
 
 # --- Variants of the library --------------------------------------------------------
 # malloc() and read() instead of mmap().
-libbacktrace_add_variant(alloc ${libbacktrace_unwind_sources} ${libbacktrace_platform_source}
-  libbacktrace/read.c libbacktrace/alloc.c)
+libstacktrail_add_variant(alloc ${libstacktrail_unwind_sources} ${libstacktrail_platform_source}
+  libstacktrail/read.c libstacktrail/alloc.c)
 # Allocations that fail on request.
-libbacktrace_add_variant(instrumented_alloc ${libbacktrace_unwind_sources} ${libbacktrace_platform_source}
-  libbacktrace/read.c libbacktrace/testing/instrumented_alloc.c)
+libstacktrail_add_variant(instrumented_alloc ${libstacktrail_unwind_sources} ${libstacktrail_platform_source}
+  libstacktrail/read.c libstacktrail/testing/instrumented_alloc.c)
 # No unwinder: every backtrace reports an error.
-libbacktrace_add_variant(nounwind libbacktrace/nounwind.c ${libbacktrace_platform_source}
-  ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})
+libstacktrail_add_variant(nounwind libstacktrail/nounwind.c ${libstacktrail_platform_source}
+  ${libstacktrail_view_sources} ${libstacktrail_alloc_sources})
 
 # --- Every platform ---------------------------------------------------------------------
 # DWARF units and object files that tests build in memory.
-set(libbacktrace_object_file_sources
-  ${PROJECT_SOURCE_DIR}/libbacktrace/testing/dwarf_unit.c
-  ${PROJECT_SOURCE_DIR}/libbacktrace/testing/object_file.c)
+set(libstacktrail_object_file_sources
+  ${PROJECT_SOURCE_DIR}/libstacktrail/testing/dwarf_unit.c
+  ${PROJECT_SOURCE_DIR}/libstacktrail/testing/object_file.c)
 
 foreach(variant IN ITEMS "" alloc)
   if(variant)
-    set(library VARIANT ${variant} LIBRARY libbacktrace_${variant})
+    set(library VARIANT ${variant} LIBRARY libstacktrail_${variant})
   else()
     set(library)
   endif()
-  libbacktrace_add_unit_test(libbacktrace/dwarf.test.c ${library})
-  libbacktrace_add_unit_test(libbacktrace/mmap.test.c ${library}
-    SOURCES ${libbacktrace_object_file_sources})
-  libbacktrace_add_unit_test(libbacktrace/sort.test.c ${library})
-  libbacktrace_add_unit_test(libbacktrace/view.test.c ${library}
-    SOURCES ${libbacktrace_object_file_sources})
+  libstacktrail_add_unit_test(libstacktrail/dwarf.test.c ${library})
+  libstacktrail_add_unit_test(libstacktrail/mmap.test.c ${library}
+    SOURCES ${libstacktrail_object_file_sources})
+  libstacktrail_add_unit_test(libstacktrail/sort.test.c ${library})
+  libstacktrail_add_unit_test(libstacktrail/view.test.c ${library}
+    SOURCES ${libstacktrail_object_file_sources})
   # Without a file format, the library does not open the file.
-  if(NOT libbacktrace_platform STREQUAL "unknown")
-    libbacktrace_add_unit_test(libbacktrace/state.test.c ${library}
-      SOURCES ${libbacktrace_object_file_sources})
+  if(NOT libstacktrail_platform STREQUAL "unknown")
+    libstacktrail_add_unit_test(libstacktrail/state.test.c ${library}
+      SOURCES ${libstacktrail_object_file_sources})
   endif()
 endforeach()
-libbacktrace_add_unit_test(libbacktrace/read.test.c SOURCES ${libbacktrace_object_file_sources})
-libbacktrace_add_unit_test(libbacktrace/executable.test.c SOURCES ${libbacktrace_object_file_sources})
-libbacktrace_add_unit_test(libbacktrace/error_callback.test.c)
-libbacktrace_add_unit_test(libbacktrace/error_callback.test.c VARIANT nounwind
-  LIBRARY libbacktrace_nounwind)
+libstacktrail_add_unit_test(libstacktrail/read.test.c SOURCES ${libstacktrail_object_file_sources})
+libstacktrail_add_unit_test(libstacktrail/executable.test.c SOURCES ${libstacktrail_object_file_sources})
+libstacktrail_add_unit_test(libstacktrail/error_callback.test.c)
+libstacktrail_add_unit_test(libstacktrail/error_callback.test.c VARIANT nounwind
+  LIBRARY libstacktrail_nounwind)
 
 # DWARF units and object files in memory. In the variants "alloc", they are also
 # damaged, and allocations fail on request.
-libbacktrace_add_unit_test(libbacktrace/dwarf_forms.test.c SOURCES ${libbacktrace_object_file_sources})
-libbacktrace_add_unit_test(libbacktrace/dwarf_forms.test.c VARIANT alloc
-  LIBRARY libbacktrace_instrumented_alloc
-  DEFINITIONS LIBBACKTRACE_TEST_FAILING_ALLOC
-  SOURCES ${libbacktrace_object_file_sources})
+libstacktrail_add_unit_test(libstacktrail/dwarf_forms.test.c SOURCES ${libstacktrail_object_file_sources})
+libstacktrail_add_unit_test(libstacktrail/dwarf_forms.test.c VARIANT alloc
+  LIBRARY libstacktrail_instrumented_alloc
+  DEFINITIONS LIBSTACKTRAIL_TEST_FAILING_ALLOC
+  SOURCES ${libstacktrail_object_file_sources})
 
 if(CMAKE_USE_PTHREADS_INIT)
-  libbacktrace_add_unit_test(libbacktrace/dwarf_nesting.test.c
-    SOURCES ${libbacktrace_object_file_sources}
+  libstacktrail_add_unit_test(libstacktrail/dwarf_nesting.test.c
+    SOURCES ${libstacktrail_object_file_sources}
     LIBRARIES Threads::Threads)
 endif()
 
@@ -155,59 +155,59 @@ endif()
 # writes.
 if(HAVE_DL_ITERATE_PHDR)
   # The modules that the test names, not the test program and its libraries.
-  set(libbacktrace_test_modules dl_iterate_phdr=libbacktrace_test_modules)
+  set(libstacktrail_test_modules dl_iterate_phdr=libstacktrail_test_modules)
 else()
-  set(libbacktrace_test_modules)
+  set(libstacktrail_test_modules)
 endif()
 foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown)
   string(REGEX MATCH "^[a-z]+" base ${format})
   string(REGEX MATCH "[0-9]+$" size ${format})
   if(size)
-    libbacktrace_add_variant(format_${format} ${libbacktrace_unwind_sources} libbacktrace/elf/elf.c
-      ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})
-    target_compile_definitions(libbacktrace_format_${format} PRIVATE BACKTRACE_ELF_SIZE=${size})
+    libstacktrail_add_variant(format_${format} ${libstacktrail_unwind_sources} libstacktrail/elf/elf.c
+      ${libstacktrail_view_sources} ${libstacktrail_alloc_sources})
+    target_compile_definitions(libstacktrail_format_${format} PRIVATE STACKTRAIL_ELF_SIZE=${size})
   endif()
 
   foreach(alloc IN ITEMS "" alloc)
     set(variant ${size})
     set(definitions)
     if(size)
-      list(APPEND definitions BACKTRACE_ELF_SIZE=${size})
+      list(APPEND definitions STACKTRAIL_ELF_SIZE=${size})
     endif()
     if(alloc)
       list(APPEND variant alloc)
-      list(APPEND definitions LIBBACKTRACE_TEST_FAILING_ALLOC)
-      set(allocator libbacktrace/read.c libbacktrace/testing/instrumented_alloc.c)
+      list(APPEND definitions LIBSTACKTRAIL_TEST_FAILING_ALLOC)
+      set(allocator libstacktrail/read.c libstacktrail/testing/instrumented_alloc.c)
     else()
-      set(allocator ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})
+      set(allocator ${libstacktrail_view_sources} ${libstacktrail_alloc_sources})
     endif()
     list(JOIN variant "-" variant)
     set(library crafted_${format}${alloc})
-    libbacktrace_add_variant(${library} ${libbacktrace_unwind_sources}
-      libbacktrace/${base}/${base}.c ${allocator})
+    libstacktrail_add_variant(${library} ${libstacktrail_unwind_sources}
+      libstacktrail/${base}/${base}.c ${allocator})
     if(size)
-      target_compile_definitions(libbacktrace_${library} PRIVATE BACKTRACE_ELF_SIZE=${size})
+      target_compile_definitions(libstacktrail_${library} PRIVATE STACKTRAIL_ELF_SIZE=${size})
     endif()
     if(base STREQUAL "elf")
       # One directory per variant: they run at the same time and write a debug
       # file with the same build ID.
       set(build_id_dir ${PROJECT_BINARY_DIR}/crafted-build-id-${format}${alloc})
-      target_compile_definitions(libbacktrace_${library} PRIVATE ${libbacktrace_test_modules}
+      target_compile_definitions(libstacktrail_${library} PRIVATE ${libstacktrail_test_modules}
         SYSTEM_BUILD_ID_DIR="${build_id_dir}/")
-      list(APPEND definitions LIBBACKTRACE_TEST_BUILD_ID_DIR="${build_id_dir}")
+      list(APPEND definitions LIBSTACKTRAIL_TEST_BUILD_ID_DIR="${build_id_dir}")
     endif()
-    libbacktrace_add_unit_test(libbacktrace/${base}/${base}.test.c VARIANT ${variant}
-      LIBRARY libbacktrace_${library}
+    libstacktrail_add_unit_test(libstacktrail/${base}/${base}.test.c VARIANT ${variant}
+      LIBRARY libstacktrail_${library}
       DEFINITIONS ${definitions}
-      SOURCES ${libbacktrace_object_file_sources})
+      SOURCES ${libstacktrail_object_file_sources})
   endforeach()
 
   if(NOT size)
     # Only the crafted ELF files need other definitions than the test program.
-    add_library(libbacktrace_format_${format} ALIAS libbacktrace_crafted_${format})
+    add_library(libstacktrail_format_${format} ALIAS libstacktrail_crafted_${format})
   endif()
-  libbacktrace_add_unit_test(libbacktrace/format.test.c VARIANT ${format}
-    LIBRARY libbacktrace_format_${format})
+  libstacktrail_add_unit_test(libstacktrail/format.test.c VARIANT ${format}
+    LIBRARY libstacktrail_format_${format})
 endforeach()
 
 # --- Files of other tools ---------------------------------------------------------------
@@ -215,21 +215,21 @@ endforeach()
 # here, because that repository has no license; what the library has to report for them is
 # in tests/data/object-testfiles/. The readers use the byte order and the pointers of the host:
 # little-endian and 64 bits fit all of these files.
-if(LIBBACKTRACE_OBJECT_TESTFILES_DIR)
+if(LIBSTACKTRAIL_OBJECT_TESTFILES_DIR)
   if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_C_BYTE_ORDER STREQUAL "LITTLE_ENDIAN")
-    message(FATAL_ERROR "LIBBACKTRACE_OBJECT_TESTFILES_DIR needs a 64-bit little-endian target.")
+    message(FATAL_ERROR "LIBSTACKTRAIL_OBJECT_TESTFILES_DIR needs a 64-bit little-endian target.")
   endif()
-  if(NOT EXISTS "${LIBBACKTRACE_OBJECT_TESTFILES_DIR}/elf/base")
-    message(FATAL_ERROR "LIBBACKTRACE_OBJECT_TESTFILES_DIR: no object-testfiles in "
-                        "\"${LIBBACKTRACE_OBJECT_TESTFILES_DIR}\".")
+  if(NOT EXISTS "${LIBSTACKTRAIL_OBJECT_TESTFILES_DIR}/elf/base")
+    message(FATAL_ERROR "LIBSTACKTRAIL_OBJECT_TESTFILES_DIR: no object-testfiles in "
+                        "\"${LIBSTACKTRAIL_OBJECT_TESTFILES_DIR}\".")
   endif()
-  set(libbacktrace_testfiles_elf_32
+  set(libstacktrail_testfiles_elf_32
     elf/base-loongarch32
     elf/base-relr-i686
     elf/nostd-mipsel
     elf/yara-fuzzing/crash-f1fd008da535b110853885221ebfaac3f262a1c1e280f10929f7b353c44996c8
   )
-  set(libbacktrace_testfiles_elf_64
+  set(libstacktrail_testfiles_elf_64
     dwarf/base-clang-g1
     dwarf/base-clang-g2
     dwarf/base-clang-macinfo
@@ -273,7 +273,7 @@ if(LIBBACKTRACE_OBJECT_TESTFILES_DIR)
     elf/symtab_shndx.o
     elf/yara-fuzzing/crash-7dc27920ae1cb85333e7f2735a45014488134673
   )
-  set(libbacktrace_testfiles_macho
+  set(libstacktrail_testfiles_macho
     macho/base-aarch64
     macho/base-aarch64-codesign
     macho/base-x86_64
@@ -288,7 +288,7 @@ if(LIBBACKTRACE_OBJECT_TESTFILES_DIR)
     macho/static-aarch64
     macho/static-x86
   )
-  set(libbacktrace_testfiles_pecoff
+  set(libstacktrail_testfiles_pecoff
     pe/base.exe
     pe/base-gnu.exe
     pe/base.obj
@@ -298,19 +298,19 @@ if(LIBBACKTRACE_OBJECT_TESTFILES_DIR)
   if(WIN32 OR CYGWIN)
     # The results differ there: C:\ is the start of an absolute path, and an
     # offset behind the end of all files is another error.
-    list(REMOVE_ITEM libbacktrace_testfiles_pecoff pe/base-gnu.exe)
-    list(REMOVE_ITEM libbacktrace_testfiles_elf_32
+    list(REMOVE_ITEM libstacktrail_testfiles_pecoff pe/base-gnu.exe)
+    list(REMOVE_ITEM libstacktrail_testfiles_elf_32
       elf/yara-fuzzing/crash-f1fd008da535b110853885221ebfaac3f262a1c1e280f10929f7b353c44996c8)
   endif()
   foreach(format IN ITEMS elf_32 elf_64 macho pecoff)
-    libbacktrace_add_unit_test(libbacktrace/object_testfiles.test.c VARIANT ${format} NO_TEST
-      LIBRARY libbacktrace_crafted_${format})
-    set(name libbacktrace.object_testfiles.test.${format})
+    libstacktrail_add_unit_test(libstacktrail/object_testfiles.test.c VARIANT ${format} NO_TEST
+      LIBRARY libstacktrail_crafted_${format})
+    set(name libstacktrail.object_testfiles.test.${format})
     # Rationale: in the source of ${name}
     add_test(NAME ${name} COMMAND ${name}
-      ${LIBBACKTRACE_OBJECT_TESTFILES_DIR} ${PROJECT_SOURCE_DIR}/tests/data/object-testfiles
-      ${libbacktrace_testfiles_${format}})
-    set_tests_properties(${name} PROPERTIES ${libbacktrace_test_properties})
+      ${LIBSTACKTRAIL_OBJECT_TESTFILES_DIR} ${PROJECT_SOURCE_DIR}/tests/data/object-testfiles
+      ${libstacktrail_testfiles_${format}})
+    set_tests_properties(${name} PROPERTIES ${libstacktrail_test_properties})
   endforeach()
 endif()
 
@@ -319,32 +319,32 @@ endif()
 # with Clang and LLD, which need nothing else for a program without libraries,
 # and with GCC for this system and for Windows, whose debug information differs.
 # Only on Linux, and as above only where the readers fit the files.
-if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND LIBBACKTRACE_SH
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND LIBSTACKTRAIL_SH
     AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_C_BYTE_ORDER STREQUAL "LITTLE_ENDIAN")
-  # libbacktrace_add_foreign_program_test(<name> <format> <target> [<gcc> <nm> <strip>]),
+  # libstacktrail_add_foreign_program_test(<name> <format> <target> [<gcc> <nm> <strip>]),
   # the target as tools/build_foreign_program.sh takes it.
-  function(libbacktrace_add_foreign_program_test name format target)
-    set(tools CLANG=${LIBBACKTRACE_CLANG} LLD=${libbacktrace_lld_directory} NM=${LIBBACKTRACE_LLVM_NM}
-      STRIP=${LIBBACKTRACE_LLVM_STRIP} DSYMUTIL=${LIBBACKTRACE_LLVM_DSYMUTIL})
-    set(tool_files ${LIBBACKTRACE_CLANG} ${LIBBACKTRACE_LD64_LLD} ${LIBBACKTRACE_LLVM_NM}
-      ${LIBBACKTRACE_LLVM_STRIP} ${LIBBACKTRACE_LLVM_DSYMUTIL})
+  function(libstacktrail_add_foreign_program_test name format target)
+    set(tools CLANG=${LIBSTACKTRAIL_CLANG} LLD=${libstacktrail_lld_directory} NM=${LIBSTACKTRAIL_LLVM_NM}
+      STRIP=${LIBSTACKTRAIL_LLVM_STRIP} DSYMUTIL=${LIBSTACKTRAIL_LLVM_DSYMUTIL})
+    set(tool_files ${LIBSTACKTRAIL_CLANG} ${LIBSTACKTRAIL_LD64_LLD} ${LIBSTACKTRAIL_LLVM_NM}
+      ${LIBSTACKTRAIL_LLVM_STRIP} ${LIBSTACKTRAIL_LLVM_DSYMUTIL})
     if(ARGC GREATER 3)
       set(tools GCC=${ARGV3} NM=${ARGV4} STRIP=${ARGV5})
       set(tool_files ${ARGV3} ${ARGV4} ${ARGV5})
     endif()
-    set(source ${PROJECT_SOURCE_DIR}/libbacktrace/testing/foreign_program)
+    set(source ${PROJECT_SOURCE_DIR}/libstacktrail/testing/foreign_program)
     set(output ${PROJECT_BINARY_DIR}/foreign-programs/${name})
-    if(NOT TARGET libbacktrace.foreign_program.test.${format})
+    if(NOT TARGET libstacktrail.foreign_program.test.${format})
       string(COMPARE EQUAL ${format} macho is_macho)
       string(COMPARE NOTEQUAL ${format} pecoff finds_data)
-      libbacktrace_add_unit_test(libbacktrace/foreign_program.test.c VARIANT ${format} NO_TEST
-        LIBRARY libbacktrace_format_${format}
-        DEFINITIONS LIBBACKTRACE_TEST_IS_MACHO=${is_macho} LIBBACKTRACE_TEST_FINDS_DATA=${finds_data}
-        SOURCES ${libbacktrace_object_file_sources})
+      libstacktrail_add_unit_test(libstacktrail/foreign_program.test.c VARIANT ${format} NO_TEST
+        LIBRARY libstacktrail_format_${format}
+        DEFINITIONS LIBSTACKTRAIL_TEST_IS_MACHO=${is_macho} LIBSTACKTRAIL_TEST_FINDS_DATA=${finds_data}
+        SOURCES ${libstacktrail_object_file_sources})
     endif()
     add_custom_command(OUTPUT ${output}/programs
       COMMAND ${CMAKE_COMMAND} -E env ${tools}
-        ${LIBBACKTRACE_SH} ${PROJECT_SOURCE_DIR}/tools/build_foreign_program.sh
+        ${LIBSTACKTRAIL_SH} ${PROJECT_SOURCE_DIR}/tools/build_foreign_program.sh
         ${target} ${source} ${output}
       DEPENDS ${PROJECT_SOURCE_DIR}/tools/build_foreign_program.sh
         ${source}/main.c ${source}/second.c ${source}/inlined.h
@@ -352,35 +352,35 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_NAME STREQUAL "Linux
         ${tool_files}
       COMMENT "Building the program for ${target}"
       VERBATIM)
-    set(test libbacktrace.foreign_program.test.${format}.${name})
+    set(test libstacktrail.foreign_program.test.${format}.${name})
     add_custom_target(${test} ALL DEPENDS ${output}/programs)
-    # Rationale: in the source of libbacktrace.foreign_program.test.${format}
-    add_test(NAME ${test} COMMAND libbacktrace.foreign_program.test.${format} ${source} ${output}/programs
+    # Rationale: in the source of libstacktrail.foreign_program.test.${format}
+    add_test(NAME ${test} COMMAND libstacktrail.foreign_program.test.${format} ${source} ${output}/programs
       ${PROJECT_SOURCE_DIR}/tests/data/foreign-program/${name}.txt)
-    set_tests_properties(${test} PROPERTIES ${libbacktrace_test_properties})
+    set_tests_properties(${test} PROPERTIES ${libstacktrail_test_properties})
   endfunction()
 
-  if(LIBBACKTRACE_CLANG AND LIBBACKTRACE_LD64_LLD AND LIBBACKTRACE_LLVM_NM AND LIBBACKTRACE_LLVM_STRIP
-      AND LIBBACKTRACE_LLVM_DSYMUTIL)
-    cmake_path(GET LIBBACKTRACE_LD64_LLD PARENT_PATH libbacktrace_lld_directory)
-    libbacktrace_add_foreign_program_test(x86_64-linux elf_64 x86_64-linux-gnu)
-    libbacktrace_add_foreign_program_test(aarch64-linux elf_64 aarch64-linux-gnu)
-    libbacktrace_add_foreign_program_test(riscv64-linux elf_64 riscv64-linux-gnu)
-    libbacktrace_add_foreign_program_test(i686-linux elf_32 i686-linux-gnu)
-    libbacktrace_add_foreign_program_test(armv7-linux elf_32 armv7a-linux-gnueabi)
-    libbacktrace_add_foreign_program_test(x86_64-macos macho x86_64-apple-macos11)
-    libbacktrace_add_foreign_program_test(arm64-macos macho arm64-apple-macos11)
-    libbacktrace_add_foreign_program_test(x86_64-windows pecoff x86_64-w64-windows-gnu)
-    libbacktrace_add_foreign_program_test(aarch64-windows pecoff aarch64-w64-windows-gnu)
-    libbacktrace_add_foreign_program_test(i686-windows pecoff i686-w64-windows-gnu)
+  if(LIBSTACKTRAIL_CLANG AND LIBSTACKTRAIL_LD64_LLD AND LIBSTACKTRAIL_LLVM_NM AND LIBSTACKTRAIL_LLVM_STRIP
+      AND LIBSTACKTRAIL_LLVM_DSYMUTIL)
+    cmake_path(GET LIBSTACKTRAIL_LD64_LLD PARENT_PATH libstacktrail_lld_directory)
+    libstacktrail_add_foreign_program_test(x86_64-linux elf_64 x86_64-linux-gnu)
+    libstacktrail_add_foreign_program_test(aarch64-linux elf_64 aarch64-linux-gnu)
+    libstacktrail_add_foreign_program_test(riscv64-linux elf_64 riscv64-linux-gnu)
+    libstacktrail_add_foreign_program_test(i686-linux elf_32 i686-linux-gnu)
+    libstacktrail_add_foreign_program_test(armv7-linux elf_32 armv7a-linux-gnueabi)
+    libstacktrail_add_foreign_program_test(x86_64-macos macho x86_64-apple-macos11)
+    libstacktrail_add_foreign_program_test(arm64-macos macho arm64-apple-macos11)
+    libstacktrail_add_foreign_program_test(x86_64-windows pecoff x86_64-w64-windows-gnu)
+    libstacktrail_add_foreign_program_test(aarch64-windows pecoff aarch64-w64-windows-gnu)
+    libstacktrail_add_foreign_program_test(i686-windows pecoff i686-w64-windows-gnu)
   endif()
-  if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND LIBBACKTRACE_NM AND LIBBACKTRACE_STRIP)
-    libbacktrace_add_foreign_program_test(gcc-linux elf_64 gcc:linux
-      ${CMAKE_C_COMPILER} ${LIBBACKTRACE_NM} ${LIBBACKTRACE_STRIP})
+  if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND LIBSTACKTRAIL_NM AND LIBSTACKTRAIL_STRIP)
+    libstacktrail_add_foreign_program_test(gcc-linux elf_64 gcc:linux
+      ${CMAKE_C_COMPILER} ${LIBSTACKTRAIL_NM} ${LIBSTACKTRAIL_STRIP})
   endif()
-  if(LIBBACKTRACE_MINGW_GCC AND LIBBACKTRACE_MINGW_NM AND LIBBACKTRACE_MINGW_STRIP)
-    libbacktrace_add_foreign_program_test(gcc-x86_64-windows pecoff gcc:x86_64-w64-mingw32
-      ${LIBBACKTRACE_MINGW_GCC} ${LIBBACKTRACE_MINGW_NM} ${LIBBACKTRACE_MINGW_STRIP})
+  if(LIBSTACKTRAIL_MINGW_GCC AND LIBSTACKTRAIL_MINGW_NM AND LIBSTACKTRAIL_MINGW_STRIP)
+    libstacktrail_add_foreign_program_test(gcc-x86_64-windows pecoff gcc:x86_64-w64-mingw32
+      ${LIBSTACKTRAIL_MINGW_GCC} ${LIBSTACKTRAIL_MINGW_NM} ${LIBSTACKTRAIL_MINGW_STRIP})
   endif()
 endif()
 
@@ -389,47 +389,47 @@ endif()
 # platform's macros (PLAT-4). Its test compares the flags with what CMake
 # found; the tests below it show that a mistake does not compile (PLAT-6).
 if(CMAKE_C_BYTE_ORDER STREQUAL "BIG_ENDIAN")
-  set(libbacktrace_expected_order ORDER_BIG)
+  set(libstacktrail_expected_order ORDER_BIG)
 else()
-  set(libbacktrace_expected_order ORDER_LITTLE)
+  set(libstacktrail_expected_order ORDER_LITTLE)
 endif()
 if(WIN32 OR CYGWIN)
-  set(libbacktrace_expected_dos_paths 1)
+  set(libstacktrail_expected_dos_paths 1)
 else()
-  set(libbacktrace_expected_dos_paths 0)
+  set(libstacktrail_expected_dos_paths 0)
 endif()
-set(libbacktrace_platform_config ${PROJECT_SOURCE_DIR}/libbacktrace/private/platform_config)
-libbacktrace_add_unit_test(libbacktrace/private/platform_config.test.c DEFINITIONS
-  LIBBACKTRACE_TEST_EXPECTED_ORDER=${libbacktrace_expected_order}
-  LIBBACKTRACE_TEST_EXPECTED_DOS_PATHS=${libbacktrace_expected_dos_paths})
-set(libbacktrace_compile_check ${CMAKE_COMMAND}
+set(libstacktrail_platform_config ${PROJECT_SOURCE_DIR}/libstacktrail/private/platform_config)
+libstacktrail_add_unit_test(libstacktrail/private/platform_config.test.c DEFINITIONS
+  LIBSTACKTRAIL_TEST_EXPECTED_ORDER=${libstacktrail_expected_order}
+  LIBSTACKTRAIL_TEST_EXPECTED_DOS_PATHS=${libstacktrail_expected_dos_paths})
+set(libstacktrail_compile_check ${CMAKE_COMMAND}
   -DCOMPILER=${CMAKE_C_COMPILER} -DINCLUDE_DIR=${PROJECT_SOURCE_DIR})
-set(libbacktrace_compile_check_script -P ${PROJECT_SOURCE_DIR}/cmake/libbacktrace-expect-compile-error.cmake)
+set(libstacktrail_compile_check_script -P ${PROJECT_SOURCE_DIR}/cmake/libstacktrail-expect-compile-error.cmake)
 
 # What is tested: a flag name that does not exist, read in #if.
 # Success criteria: platform_config.test.c with the flag ORDER_LITTEL does
 #   not compile, and the diagnostic is the preprocessor's (GCC: "missing
-#   binary operator", Clang: the undefined LIBBACKTRACE_FLAG_ORDER_LITTEL).
+#   binary operator", Clang: the undefined LIBSTACKTRAIL_FLAG_ORDER_LITTEL).
 # Why it matters: with #ifdef, a mistyped name is false and the code
 #   silently takes the other branch (PLAT-5).
-add_test(NAME libbacktrace.private.platform_config.unknown-flag
-  COMMAND ${libbacktrace_compile_check}
-    "-DOPTIONS=-DLIBBACKTRACE_TEST_EXPECTED_ORDER=ORDER_LITTEL -DLIBBACKTRACE_TEST_EXPECTED_DOS_PATHS=0"
-    -DSOURCE=${libbacktrace_platform_config}.test.c
-    "-DEXPECTED=missing binary operator|LIBBACKTRACE_FLAG_ORDER_LITTEL"
-    ${libbacktrace_compile_check_script})
+add_test(NAME libstacktrail.private.platform_config.unknown-flag
+  COMMAND ${libstacktrail_compile_check}
+    "-DOPTIONS=-DLIBSTACKTRAIL_TEST_EXPECTED_ORDER=ORDER_LITTEL -DLIBSTACKTRAIL_TEST_EXPECTED_DOS_PATHS=0"
+    -DSOURCE=${libstacktrail_platform_config}.test.c
+    "-DEXPECTED=missing binary operator|LIBSTACKTRAIL_FLAG_ORDER_LITTEL"
+    ${libstacktrail_compile_check_script})
 
 # What is tested: a file that reads a flag without including the header.
 # Success criteria: platform_config_not_included.c does not compile, and the
 #   diagnostic is the preprocessor's (GCC: "missing binary operator", Clang:
-#   the undefined LIBBACKTRACE_IS).
+#   the undefined LIBSTACKTRAIL_IS).
 # Why it matters: a forgotten include would otherwise make every flag false
 #   in that file (PLAT-5).
-add_test(NAME libbacktrace.private.platform_config.not-included
-  COMMAND ${libbacktrace_compile_check}
-    -DSOURCE=${libbacktrace_platform_config}_not_included.c
-    "-DEXPECTED=missing binary operator|LIBBACKTRACE_IS"
-    ${libbacktrace_compile_check_script})
+add_test(NAME libstacktrail.private.platform_config.not-included
+  COMMAND ${libstacktrail_compile_check}
+    -DSOURCE=${libstacktrail_platform_config}_not_included.c
+    "-DEXPECTED=missing binary operator|LIBSTACKTRAIL_IS"
+    ${libstacktrail_compile_check_script})
 
 # What is tested: the header with a compiler that it does not know, simulated
 #   by removing the macro __GNUC__.
@@ -437,171 +437,171 @@ add_test(NAME libbacktrace.private.platform_config.not-included
 #   header's own message "unsupported compiler".
 # Why it matters: the code needs attributes and builtin functions of GCC and
 #   Clang; another compiler must stop the build with a clear message (PLAT-4).
-add_test(NAME libbacktrace.private.platform_config.unsupported-compiler
-  COMMAND ${libbacktrace_compile_check}
-    "-DOPTIONS=-U__GNUC__ -DLIBBACKTRACE_TEST_EXPECTED_ORDER=${libbacktrace_expected_order} -DLIBBACKTRACE_TEST_EXPECTED_DOS_PATHS=${libbacktrace_expected_dos_paths}"
-    -DSOURCE=${libbacktrace_platform_config}.test.c
+add_test(NAME libstacktrail.private.platform_config.unsupported-compiler
+  COMMAND ${libstacktrail_compile_check}
+    "-DOPTIONS=-U__GNUC__ -DLIBSTACKTRAIL_TEST_EXPECTED_ORDER=${libstacktrail_expected_order} -DLIBSTACKTRAIL_TEST_EXPECTED_DOS_PATHS=${libstacktrail_expected_dos_paths}"
+    -DSOURCE=${libstacktrail_platform_config}.test.c
     "-DEXPECTED=unsupported compiler"
-    ${libbacktrace_compile_check_script})
+    ${libstacktrail_compile_check_script})
 
-set_tests_properties(libbacktrace.private.platform_config.unknown-flag
-  libbacktrace.private.platform_config.not-included libbacktrace.private.platform_config.unsupported-compiler
-  PROPERTIES ${libbacktrace_test_properties})
+set_tests_properties(libstacktrail.private.platform_config.unknown-flag
+  libstacktrail.private.platform_config.not-included libstacktrail.private.platform_config.unsupported-compiler
+  PROPERTIES ${libstacktrail_test_properties})
 
 # --- The program's own debug information ------------------------------------------------
 # Only where the platform directory reads the format of the target: with
 # another one, the library cannot read the test program.
-if(NOT libbacktrace_platform_is_native)
+if(NOT libstacktrail_platform_is_native)
   return()
 endif()
 
 foreach(variant IN ITEMS "" alloc)
   if(variant)
-    set(library VARIANT ${variant} LIBRARY libbacktrace_${variant})
+    set(library VARIANT ${variant} LIBRARY libstacktrail_${variant})
     set(o)
   else()
     set(library)
     set(o OPTIONS -O)
   endif()
-  libbacktrace_add_unit_test(libbacktrace/backtrace.test.c ${library} ${o})
+  libstacktrail_add_unit_test(libstacktrail/stacktrail.test.c ${library} ${o})
   # A function from a source file in another directory: a copy in the build
   # directory gives the line table a second directory.
-  configure_file(libbacktrace/testing/fileline_other_directory.c
+  configure_file(libstacktrail/testing/fileline_other_directory.c
     ${PROJECT_BINARY_DIR}/generated/fileline_other_directory.c COPYONLY)
-  libbacktrace_add_unit_test(libbacktrace/fileline.test.c ${library}
+  libstacktrail_add_unit_test(libstacktrail/fileline.test.c ${library}
     SOURCES ${PROJECT_BINARY_DIR}/generated/fileline_other_directory.c)
   if(CMAKE_USE_PTHREADS_INIT)
-    libbacktrace_add_unit_test(libbacktrace/threads.test.c ${library} LIBRARIES Threads::Threads)
+    libstacktrail_add_unit_test(libstacktrail/threads.test.c ${library} LIBRARIES Threads::Threads)
   endif()
 endforeach()
-libbacktrace_add_unit_test(libbacktrace/moredata.test.c OPTIONS -O)
-libbacktrace_add_unit_test(libbacktrace/print.test.c SOURCES ${libbacktrace_object_file_sources})
-libbacktrace_add_unit_test(libbacktrace/publish.test.c SOURCES ${libbacktrace_object_file_sources})
+libstacktrail_add_unit_test(libstacktrail/moredata.test.c OPTIONS -O)
+libstacktrail_add_unit_test(libstacktrail/print.test.c SOURCES ${libstacktrail_object_file_sources})
+libstacktrail_add_unit_test(libstacktrail/publish.test.c SOURCES ${libstacktrail_object_file_sources})
 if(HAVE_GETIPINFO AND NOT WIN32 AND NOT CYGWIN)
   # Signals of POSIX, and an unwinder that knows an interrupted frame.
-  libbacktrace_add_unit_test(libbacktrace/signal.test.c)
+  libstacktrail_add_unit_test(libstacktrail/signal.test.c)
 endif()
-libbacktrace_add_unit_test(libbacktrace/skip.test.c SOURCES ${libbacktrace_object_file_sources})
-libbacktrace_add_unit_test(libbacktrace/skip.test.c VARIANT alloc
-  LIBRARY libbacktrace_instrumented_alloc
-  DEFINITIONS LIBBACKTRACE_TEST_FAILING_ALLOC
-  SOURCES ${libbacktrace_object_file_sources})
-libbacktrace_add_unit_test(libbacktrace/symtab.test.c OPTIONS -O)
+libstacktrail_add_unit_test(libstacktrail/skip.test.c SOURCES ${libstacktrail_object_file_sources})
+libstacktrail_add_unit_test(libstacktrail/skip.test.c VARIANT alloc
+  LIBRARY libstacktrail_instrumented_alloc
+  DEFINITIONS LIBSTACKTRAIL_TEST_FAILING_ALLOC
+  SOURCES ${libstacktrail_object_file_sources})
+libstacktrail_add_unit_test(libstacktrail/symtab.test.c OPTIONS -O)
 
-libbacktrace_add_unit_test(libbacktrace/alloc.test.c LIBRARY libbacktrace_instrumented_alloc NO_TEST)
-if(LIBBACKTRACE_SH)
-  # What is tested: libbacktrace when an allocation fails.
+libstacktrail_add_unit_test(libstacktrail/alloc.test.c LIBRARY libstacktrail_instrumented_alloc NO_TEST)
+if(LIBSTACKTRAIL_SH)
+  # What is tested: libstacktrail when an allocation fails.
   # Success criteria: for a sample of the allocations of a backtrace, each made
   #   to fail in a run of its own, the program ends without a crash
   #   (tools/run_alloc_test.sh, which chooses the sample).
   # Why it matters: backtraces are made when something is wrong already; out
   #   of memory must not turn into a crash or an endless loop.
-  add_test(NAME libbacktrace.alloc.test COMMAND ${LIBBACKTRACE_SH}
-    ${PROJECT_SOURCE_DIR}/tools/run_alloc_test.sh $<TARGET_FILE:libbacktrace.alloc.test>)
-  set_tests_properties(libbacktrace.alloc.test PROPERTIES ${libbacktrace_test_properties})
+  add_test(NAME libstacktrail.alloc.test COMMAND ${LIBSTACKTRAIL_SH}
+    ${PROJECT_SOURCE_DIR}/tools/run_alloc_test.sh $<TARGET_FILE:libstacktrail.alloc.test>)
+  set_tests_properties(libstacktrail.alloc.test PROPERTIES ${libstacktrail_test_properties})
 endif()
 
-if(LIBBACKTRACE_HAVE_DWARF5)
-  libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT dwarf5 OPTIONS -gdwarf-5)
-  libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT dwarf5-alloc
-    LIBRARY libbacktrace_alloc OPTIONS -gdwarf-5)
+if(LIBSTACKTRAIL_HAVE_DWARF5)
+  libstacktrail_add_unit_test(libstacktrail/stacktrail.test.c VARIANT dwarf5 OPTIONS -gdwarf-5)
+  libstacktrail_add_unit_test(libstacktrail/stacktrail.test.c VARIANT dwarf5-alloc
+    LIBRARY libstacktrail_alloc OPTIONS -gdwarf-5)
 endif()
 
 # --- Debug information in another file ----------------------------------------------------
-if(LIBBACKTRACE_SH AND LIBBACKTRACE_OBJCOPY AND NOT libbacktrace_platform STREQUAL "macho")
+if(LIBSTACKTRAIL_SH AND LIBSTACKTRAIL_OBJCOPY AND NOT libstacktrail_platform STREQUAL "macho")
   foreach(kind IN ITEMS gnudebuglink gnudebuglinkfull)
-    libbacktrace_add_processed_test(libbacktrace.backtrace.test ${kind})
-    if(libbacktrace_platform STREQUAL "pecoff")
+    libstacktrail_add_processed_test(libstacktrail.stacktrail.test ${kind})
+    if(libstacktrail_platform STREQUAL "pecoff")
       # Not implemented for PE/COFF: upstream issue #173. The program must run
       # to its end and find no names, or report that there is no debug info;
       # WILL_FAIL would accept any failure, also that it does not start.
-      set_tests_properties(libbacktrace.backtrace.test.${kind} PROPERTIES PASS_REGULAR_EXPRESSION
-        "(missing file name or function name|no debug info in PE/COFF executable).*FAIL: backtrace_full inline skip 2 moredata")
+      set_tests_properties(libstacktrail.stacktrail.test.${kind} PROPERTIES PASS_REGULAR_EXPRESSION
+        "(missing file name or function name|no debug info in PE/COFF executable).*FAIL: stacktrail_full inline skip 2 moredata")
     endif()
   endforeach()
 endif()
 
 # --- Loaded modules of Windows --------------------------------------------------------------
-if(WIN32 AND libbacktrace_platform STREQUAL "pecoff")
-  add_library(libbacktrace_loaded_module MODULE libbacktrace/testing/loaded_module.c)
-  target_compile_options(libbacktrace_loaded_module PRIVATE -g)
+if(WIN32 AND libstacktrail_platform STREQUAL "pecoff")
+  add_library(libstacktrail_loaded_module MODULE libstacktrail/testing/loaded_module.c)
+  target_compile_options(libstacktrail_loaded_module PRIVATE -g)
   # The program has symbols, but no line numbers.
-  libbacktrace_add_unit_test(libbacktrace/pecoff/pecoff_dll.test.c
-    SOURCES ${libbacktrace_object_file_sources}
-    DEFINITIONS LIBBACKTRACE_TEST_DLL="$<TARGET_FILE:libbacktrace_loaded_module>"
+  libstacktrail_add_unit_test(libstacktrail/pecoff/pecoff_dll.test.c
+    SOURCES ${libstacktrail_object_file_sources}
+    DEFINITIONS LIBSTACKTRAIL_TEST_DLL="$<TARGET_FILE:libstacktrail_loaded_module>"
     LINK_OPTIONS LINKER:--strip-debug)
-  add_dependencies(libbacktrace.pecoff.pecoff_dll.test libbacktrace_loaded_module)
+  add_dependencies(libstacktrail.pecoff.pecoff_dll.test libstacktrail_loaded_module)
 
   foreach(source IN ITEMS pecoff_follow pecoff_loader_lock)
     # The first test counts the allocations.
     if(source STREQUAL "pecoff_follow")
-      set(library libbacktrace_instrumented_alloc)
+      set(library libstacktrail_instrumented_alloc)
     else()
-      set(library libbacktrace)
+      set(library libstacktrail)
     endif()
-    libbacktrace_add_unit_test(libbacktrace/pecoff/${source}.test.c LIBRARY ${library}
-      SOURCES ${libbacktrace_object_file_sources}
-      DEFINITIONS LIBBACKTRACE_TEST_DLL="$<TARGET_FILE:libbacktrace_loaded_module>")
-    add_dependencies(libbacktrace.pecoff.${source}.test libbacktrace_loaded_module)
+    libstacktrail_add_unit_test(libstacktrail/pecoff/${source}.test.c LIBRARY ${library}
+      SOURCES ${libstacktrail_object_file_sources}
+      DEFINITIONS LIBSTACKTRAIL_TEST_DLL="$<TARGET_FILE:libstacktrail_loaded_module>")
+    add_dependencies(libstacktrail.pecoff.${source}.test libstacktrail_loaded_module)
   endforeach()
 
   # A plugin with its own copy of the library.
-  add_library(libbacktrace_plugin MODULE libbacktrace/testing/plugin.c)
-  target_link_libraries(libbacktrace_plugin PRIVATE libbacktrace)
-  target_compile_features(libbacktrace_plugin PRIVATE c_std_17)
-  libbacktrace_add_unit_test(libbacktrace/pecoff/pecoff_unload.test.c
-    SOURCES ${libbacktrace_object_file_sources}
-    DEFINITIONS LIBBACKTRACE_TEST_DLL="$<TARGET_FILE:libbacktrace_loaded_module>"
-      LIBBACKTRACE_TEST_PLUGIN="$<TARGET_FILE:libbacktrace_plugin>")
-  add_dependencies(libbacktrace.pecoff.pecoff_unload.test libbacktrace_loaded_module libbacktrace_plugin)
+  add_library(libstacktrail_plugin MODULE libstacktrail/testing/plugin.c)
+  target_link_libraries(libstacktrail_plugin PRIVATE libstacktrail)
+  target_compile_features(libstacktrail_plugin PRIVATE c_std_17)
+  libstacktrail_add_unit_test(libstacktrail/pecoff/pecoff_unload.test.c
+    SOURCES ${libstacktrail_object_file_sources}
+    DEFINITIONS LIBSTACKTRAIL_TEST_DLL="$<TARGET_FILE:libstacktrail_loaded_module>"
+      LIBSTACKTRAIL_TEST_PLUGIN="$<TARGET_FILE:libstacktrail_plugin>")
+  add_dependencies(libstacktrail.pecoff.pecoff_unload.test libstacktrail_loaded_module libstacktrail_plugin)
 endif()
 
 # --- Loaded modules of macOS ----------------------------------------------------------------
-if(APPLE AND libbacktrace_platform STREQUAL "macho" AND CMAKE_C_COMPILER_ID STREQUAL "AppleClang"
+if(APPLE AND libstacktrail_platform STREQUAL "macho" AND CMAKE_C_COMPILER_ID STREQUAL "AppleClang"
     AND NOT CMAKE_OSX_ARCHITECTURES)
   # The variants of a processor that one file can have.
   if(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")
-    set(libbacktrace_architectures arm64 arm64e)
+    set(libstacktrail_architectures arm64 arm64e)
   else()
-    set(libbacktrace_architectures x86_64 x86_64h)
+    set(libstacktrail_architectures x86_64 x86_64h)
   endif()
-  add_library(libbacktrace_universal_module SHARED libbacktrace/testing/universal_module.c)
-  set_target_properties(libbacktrace_universal_module PROPERTIES
-    OSX_ARCHITECTURES "${libbacktrace_architectures}")
-  libbacktrace_add_unit_test(libbacktrace/macho/macho_universal.test.c
-    SOURCES ${libbacktrace_object_file_sources}
-    DEFINITIONS LIBBACKTRACE_TEST_MODULE="$<TARGET_FILE:libbacktrace_universal_module>")
-  add_dependencies(libbacktrace.macho.macho_universal.test libbacktrace_universal_module)
+  add_library(libstacktrail_universal_module SHARED libstacktrail/testing/universal_module.c)
+  set_target_properties(libstacktrail_universal_module PROPERTIES
+    OSX_ARCHITECTURES "${libstacktrail_architectures}")
+  libstacktrail_add_unit_test(libstacktrail/macho/macho_universal.test.c
+    SOURCES ${libstacktrail_object_file_sources}
+    DEFINITIONS LIBSTACKTRAIL_TEST_MODULE="$<TARGET_FILE:libstacktrail_universal_module>")
+  add_dependencies(libstacktrail.macho.macho_universal.test libstacktrail_universal_module)
 endif()
 
-if(NOT libbacktrace_platform STREQUAL "elf")
+if(NOT libstacktrail_platform STREQUAL "elf")
   return()
 endif()
 
 # --- ELF only -------------------------------------------------------------------------------
-if(LIBBACKTRACE_HAVE_LTO)
-  libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT lto OPTIONS -O -flto LINK_OPTIONS -flto)
+if(LIBSTACKTRAIL_HAVE_LTO)
+  libstacktrail_add_unit_test(libstacktrail/stacktrail.test.c VARIANT lto OPTIONS -O -flto LINK_OPTIONS -flto)
 endif()
 
 # 64-bit DWARF: with GCC, the line tables come from the assembler, which writes
 # them in the 32-bit format.
-if(LIBBACKTRACE_HAVE_DWARF5 AND LIBBACKTRACE_HAVE_DWARF64)
-  libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT dwarf64
+if(LIBSTACKTRAIL_HAVE_DWARF5 AND LIBSTACKTRAIL_HAVE_DWARF64)
+  libstacktrail_add_unit_test(libstacktrail/stacktrail.test.c VARIANT dwarf64
     OPTIONS -gdwarf-5 -gdwarf64)
 endif()
 
 # Compressed debug sections.
-foreach(format IN LISTS libbacktrace_compressions)
-  string(MAKE_C_IDENTIFIER LIBBACKTRACE_LINKER_COMPRESSES_${format} supported)
+foreach(format IN LISTS libstacktrail_compressions)
+  string(MAKE_C_IDENTIFIER LIBSTACKTRAIL_LINKER_COMPRESSES_${format} supported)
   if(${supported})
-    libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT ${format}
+    libstacktrail_add_unit_test(libstacktrail/stacktrail.test.c VARIANT ${format}
       LINK_OPTIONS LINKER:--compress-debug-sections=${format})
-    libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT ${format}-alloc
-      LIBRARY libbacktrace_alloc LINK_OPTIONS LINKER:--compress-debug-sections=${format})
+    libstacktrail_add_unit_test(libstacktrail/stacktrail.test.c VARIANT ${format}-alloc
+      LIBRARY libstacktrail_alloc LINK_OPTIONS LINKER:--compress-debug-sections=${format})
   endif()
 endforeach()
 
-if(NOT LIBBACKTRACE_SH OR NOT LIBBACKTRACE_OBJCOPY)
+if(NOT LIBSTACKTRAIL_SH OR NOT LIBSTACKTRAIL_OBJCOPY)
   return()
 endif()
 
@@ -609,46 +609,46 @@ endif()
 # library has any either.
 cmake_push_check_state(RESET)
 set(CMAKE_REQUIRED_LINK_OPTIONS -static)
-check_c_source_compiles("int main(void) { return 0; }" LIBBACKTRACE_LINKS_STATICALLY)
+check_c_source_compiles("int main(void) { return 0; }" LIBSTACKTRAIL_LINKS_STATICALLY)
 cmake_pop_check_state()
-libbacktrace_add_unit_test(libbacktrace/stripped.test.c NO_TEST OPTIONS -O
-  LINK_OPTIONS $<$<BOOL:${LIBBACKTRACE_LINKS_STATICALLY}>:-static>)
-libbacktrace_add_processed_test(libbacktrace.stripped.test stripped)
+libstacktrail_add_unit_test(libstacktrail/stripped.test.c NO_TEST OPTIONS -O
+  LINK_OPTIONS $<$<BOOL:${LIBSTACKTRAIL_LINKS_STATICALLY}>:-static>)
+libstacktrail_add_processed_test(libstacktrail.stripped.test stripped)
 
-if(LIBBACKTRACE_DWZ)
-  libbacktrace_add_processed_test(libbacktrace.backtrace.test dwz)
-  libbacktrace_add_processed_test(libbacktrace.backtrace.test dwz-gnudebuglink)
+if(LIBSTACKTRAIL_DWZ)
+  libstacktrail_add_processed_test(libstacktrail.stacktrail.test dwz)
+  libstacktrail_add_processed_test(libstacktrail.stacktrail.test dwz-gnudebuglink)
 endif()
-if(LIBBACKTRACE_XZ AND LIBBACKTRACE_NM)
-  libbacktrace_add_processed_test(libbacktrace.symtab.test minidebug)
+if(LIBSTACKTRAIL_XZ AND LIBSTACKTRAIL_NM)
+  libstacktrail_add_processed_test(libstacktrail.symtab.test minidebug)
 endif()
 
 # Debug files found by build ID, in a directory of the build tree.
-if(LIBBACKTRACE_HAVE_BUILD_ID AND LIBBACKTRACE_READELF)
-  libbacktrace_add_variant(elf_for_test ${libbacktrace_unwind_sources} libbacktrace/elf/elf.c
-    ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})
-  target_compile_definitions(libbacktrace_elf_for_test PRIVATE
-    SYSTEM_BUILD_ID_DIR="${libbacktrace_test_build_id_dir}")
+if(LIBSTACKTRAIL_HAVE_BUILD_ID AND LIBSTACKTRAIL_READELF)
+  libstacktrail_add_variant(elf_for_test ${libstacktrail_unwind_sources} libstacktrail/elf/elf.c
+    ${libstacktrail_view_sources} ${libstacktrail_alloc_sources})
+  target_compile_definitions(libstacktrail_elf_for_test PRIVATE
+    SYSTEM_BUILD_ID_DIR="${libstacktrail_test_build_id_dir}")
   # A program and a build ID of its own per kind: equal programs would get
   # the same ID and overwrite each other's debug file.
   foreach(kind IN ITEMS buildid buildidfull)
     string(SHA1 build_id ${kind})
     set(build_id_option LINKER:--build-id=0x${build_id})
-    libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT ${kind}-input NO_TEST
-      LIBRARY libbacktrace_elf_for_test LINK_OPTIONS ${build_id_option})
-    libbacktrace_add_processed_test(libbacktrace.backtrace.test.${kind}-input ${kind})
-    if(LIBBACKTRACE_DWZ)
+    libstacktrail_add_unit_test(libstacktrail/stacktrail.test.c VARIANT ${kind}-input NO_TEST
+      LIBRARY libstacktrail_elf_for_test LINK_OPTIONS ${build_id_option})
+    libstacktrail_add_processed_test(libstacktrail.stacktrail.test.${kind}-input ${kind})
+    if(LIBSTACKTRAIL_DWZ)
       string(SHA1 build_id dwz-${kind})
       set(build_id_option LINKER:--build-id=0x${build_id})
-      libbacktrace_add_unit_test(libbacktrace/backtrace.test.c VARIANT dwz-${kind}-input NO_TEST
-        LIBRARY libbacktrace_elf_for_test LINK_OPTIONS ${build_id_option})
-      libbacktrace_add_processed_test(libbacktrace.backtrace.test.dwz-${kind}-input dwz-${kind})
+      libstacktrail_add_unit_test(libstacktrail/stacktrail.test.c VARIANT dwz-${kind}-input NO_TEST
+        LIBRARY libstacktrail_elf_for_test LINK_OPTIONS ${build_id_option})
+      libstacktrail_add_processed_test(libstacktrail.stacktrail.test.dwz-${kind}-input dwz-${kind})
     endif()
   endforeach()
-  if(LIBBACKTRACE_XZ AND LIBBACKTRACE_NM)
+  if(LIBSTACKTRAIL_XZ AND LIBSTACKTRAIL_NM)
     string(SHA1 build_id minidebug2)
-    libbacktrace_add_unit_test(libbacktrace/symtab.test.c VARIANT minidebug2-input NO_TEST OPTIONS -O
-      LIBRARY libbacktrace_elf_for_test LINK_OPTIONS LINKER:--build-id=0x${build_id})
-    libbacktrace_add_processed_test(libbacktrace.symtab.test.minidebug2-input minidebug2)
+    libstacktrail_add_unit_test(libstacktrail/symtab.test.c VARIANT minidebug2-input NO_TEST OPTIONS -O
+      LIBRARY libstacktrail_elf_for_test LINK_OPTIONS LINKER:--build-id=0x${build_id})
+    libstacktrail_add_processed_test(libstacktrail.symtab.test.minidebug2-input minidebug2)
   endif()
 endif()

@@ -3,15 +3,15 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Test for libbacktrace library.
+// Test for libstacktrail library.
 
-// Test using the libbacktrace library from multiple threads.
+// Test using the libstacktrail library from multiple threads.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <pthread.h>
 #include <stdint.h>
@@ -45,7 +45,7 @@ static void pass_gate(struct gate *gate) {
 // Test that a simple backtrace works.  This is called via
 // pthread_create.  It returns the number of failures, as void *.
 
-static void *backtrace_in_thread(void *arg) {
+static void *stacktrail_in_thread(void *arg) {
   if (arg != NULL) {
     pass_gate((struct gate *)arg);
   }
@@ -68,7 +68,7 @@ static int f3(int f1line, int f2line) {
   data.failed = 0;
 
   f3line = __LINE__ + 1;
-  i = backtrace_full(state, 0, callback_one, error_callback_one, &data);
+  i = stacktrail_full(state, 0, callback_one, error_callback_one, &data);
 
   if (i != 0) {
     fprintf(stderr, "test_threads: unexpected return value %d\n", i);
@@ -84,8 +84,8 @@ static int f3(int f1line, int f2line) {
 
   check("test_threads", 0, all, f3line, "f3", "threads.test.c", &data.failed);
   check("test_threads", 1, all, f2line, "f2", "threads.test.c", &data.failed);
-  check("test_threads", 2, all, f1line, "backtrace_in_thread", "threads.test.c",
-        &data.failed);
+  check("test_threads", 2, all, f1line, "stacktrail_in_thread",
+        "threads.test.c", &data.failed);
 
   return data.failed;
 }
@@ -106,7 +106,7 @@ static int run_threads(void) {
   void *ret;
 
   for (i = 0; i < THREAD_COUNT; i++) {
-    errnum = pthread_create(&atid[i], NULL, backtrace_in_thread, &gate);
+    errnum = pthread_create(&atid[i], NULL, stacktrail_in_thread, &gate);
     if (errnum != 0) {
       fprintf(stderr, "pthread_create %d: %s\n", i, strerror(errnum));
       exit(EXIT_FAILURE);
@@ -131,12 +131,12 @@ static void test_threads(const char *program) {
   int this_fail = 0;
 
   for (int round = 0; round < ROUND_COUNT; ++round) {
-    state = backtrace_create_state(program, BACKTRACE_SUPPORTS_THREADS,
-                                   error_callback_create, NULL);
+    state = stacktrail_create_state(program, STACKTRAIL_SUPPORTS_THREADS,
+                                    error_callback_create, NULL);
     this_fail += run_threads();
   }
 
-  check_that("threaded backtrace_full noinline", this_fail == 0);
+  check_that("threaded stacktrail_full noinline", this_fail == 0);
 }
 
 // Test that a state stays in use if one of the threads that initialized it at
@@ -145,19 +145,19 @@ static void test_threads(const char *program) {
 static void test_failed_thread(void) __attribute__((unused));
 
 static void test_failed_thread(void) {
-  struct backtrace_state *thread_state = state;
+  struct stacktrail_state *thread_state = state;
   int failed;
 
   // What the failing thread leaves behind.
   thread_state->fileline_initialization_failed = 1;
-  failed = (int)(uintptr_t)backtrace_in_thread(NULL);
+  failed = (int)(uintptr_t)stacktrail_in_thread(NULL);
   thread_state->fileline_initialization_failed = 0;
 
-  check_that("backtrace_full after a failure in another thread", !failed);
+  check_that("stacktrail_full after a failure in another thread", !failed);
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
-  // What is tested: backtrace_full() called by many threads at once
+  // What is tested: stacktrail_full() called by many threads at once
   //   with one new state that was created with the flag THREADED, in several
   //   rounds; and with a state that one thread could not initialize, but
   //   another one could.
@@ -166,11 +166,11 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // Why it matters: the first calls all read the debug information; a
   //   race there would give wrong frames or a crash, and only
   //   sometimes.
-  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
-                                 error_callback_create, NULL);
+  state = stacktrail_create_state(argv[0], STACKTRAIL_SUPPORTS_THREADS,
+                                  error_callback_create, NULL);
 
-#if BACKTRACE_SUPPORTED
-#  if BACKTRACE_SUPPORTS_THREADS
+#if STACKTRAIL_SUPPORTED
+#  if STACKTRAIL_SUPPORTS_THREADS
   test_threads(argv[0]);
   test_failed_thread();
 #  endif

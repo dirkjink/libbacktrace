@@ -3,9 +3,9 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Test for libbacktrace LZMA decoder.
+// Test for libstacktrail LZMA decoder.
 
-#include <libbacktrace/private/config.h>
+#include <libstacktrail/private/config.h>
 
 #include <assert.h>
 #include <stdio.h>
@@ -17,12 +17,12 @@
 #  include <lzma.h>
 #endif
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/elf_decompress.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/compressed_sample.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/elf_decompress.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/compressed_sample.h>
+#include <libstacktrail/testing/testlib.h>
 
 // Some tests for the local lzma inflation code.
 
@@ -206,7 +206,7 @@ static const struct compressed_sample invalid_tests[] = {
 // a read beyond it. Return 0 for a wrong result that is not reported: the
 // format has a checksum.
 
-static int test_damaged(struct backtrace_state *state,
+static int test_damaged(struct stacktrail_state *state,
                         const struct compressed_sample *test, size_t size,
                         size_t index, unsigned char mask) {
   const size_t length = sample_length(test);
@@ -220,15 +220,15 @@ static int test_damaged(struct backtrace_state *state,
   if (index < size) {
     copy[index] ^= mask;
   }
-  if (backtrace_uncompress_lzma(state, copy, size, ignore_error, NULL,
-                                &uncompressed, &uncompressed_len) &&
+  if (stacktrail_uncompress_lzma(state, copy, size, ignore_error, NULL,
+                                 &uncompressed, &uncompressed_len) &&
       uncompressed != NULL) {
     // The decoder reads only CRC32, check 1 in the header; with another check,
     // changed bytes may give other data.
     right = uncompressed_len == length &&
             (memcmp(uncompressed, test->uncompressed, length) == 0 ||
              (test->compressed[7] != 1 && size == test->compressed_len));
-    backtrace_free(state, uncompressed, uncompressed_len, ignore_error, NULL);
+    stacktrail_free(state, uncompressed, uncompressed_len, ignore_error, NULL);
   }
   free(copy);
   return right;
@@ -236,7 +236,7 @@ static int test_damaged(struct backtrace_state *state,
 
 // Test that the decoder rejects each of INVALID_TESTS.
 
-static void test_invalid_samples(struct backtrace_state *state) {
+static void test_invalid_samples(struct stacktrail_state *state) {
   for (size_t i = 0; i < sizeof invalid_tests / sizeof invalid_tests[0]; ++i) {
     const struct compressed_sample *test = &invalid_tests[i];
     // The exact size, so that the address sanitizer notices a read beyond it.
@@ -248,11 +248,12 @@ static void test_invalid_samples(struct backtrace_state *state) {
 
     assert(copy != NULL);
     memcpy(copy, test->compressed, test->compressed_len);
-    rejected = !backtrace_uncompress_lzma(state, copy, test->compressed_len,
-                                          ignore_error, NULL, &uncompressed,
-                                          &uncompressed_len);
+    rejected = !stacktrail_uncompress_lzma(state, copy, test->compressed_len,
+                                           ignore_error, NULL, &uncompressed,
+                                           &uncompressed_len);
     if (!rejected) {
-      backtrace_free(state, uncompressed, uncompressed_len, ignore_error, NULL);
+      stacktrail_free(state, uncompressed, uncompressed_len, ignore_error,
+                      NULL);
     }
     (void)snprintf(name, sizeof name, "lzma %s is rejected", test->name);
     check_that(name, rejected);
@@ -262,7 +263,7 @@ static void test_invalid_samples(struct backtrace_state *state) {
 
 // Test the hand coded samples.
 
-static void test_samples(struct backtrace_state *state) {
+static void test_samples(struct stacktrail_state *state) {
   for (size_t i = 0; i < sizeof tests / sizeof tests[0]; ++i) {
     const struct compressed_sample *test = &tests[i];
     unsigned char *uncompressed = NULL;
@@ -270,21 +271,21 @@ static void test_samples(struct backtrace_state *state) {
     char name[64];
     int passed;
 
-    passed = backtrace_uncompress_lzma(
+    passed = stacktrail_uncompress_lzma(
                  state, (const unsigned char *)test->compressed,
                  test->compressed_len, error_callback_create, NULL,
                  &uncompressed, &uncompressed_len) &&
              sample_matches(test, uncompressed, uncompressed_len);
     (void)snprintf(name, sizeof name, "lzma %s", test->name);
     check_that(name, passed);
-    backtrace_free(state, uncompressed, uncompressed_len, error_callback_create,
-                   NULL);
+    stacktrail_free(state, uncompressed, uncompressed_len,
+                    error_callback_create, NULL);
   }
 }
 
 // Test a larger text, if available.
 
-static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
+static void test_large(struct stacktrail_state *state ATTRIBUTE_UNUSED) {
 #ifdef HAVE_LIBLZMA
   int passed = 0;
   unsigned char *orig_buf;
@@ -315,13 +316,13 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
     char *rbuf;
     size_t got;
 
-    len = strlen(LIBBACKTRACE_TEST_DATA_DIR) + strlen(names[i]) + 2;
+    len = strlen(LIBSTACKTRAIL_TEST_DATA_DIR) + strlen(names[i]) + 2;
     namebuf = malloc(len);
     if (namebuf == NULL) {
       perror("malloc");
       goto fail;
     }
-    snprintf(namebuf, len, "%s/%s", LIBBACKTRACE_TEST_DATA_DIR, names[i]);
+    snprintf(namebuf, len, "%s/%s", LIBSTACKTRAIL_TEST_DATA_DIR, names[i]);
     e = fopen(namebuf, "r");
     free(namebuf);
     if (e == NULL) {
@@ -386,11 +387,11 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
 
   compressed_bufsize = stream.total_out;
 
-  if (!backtrace_uncompress_lzma(state, (unsigned char *)compressed_buf,
-                                 compressed_bufsize, error_callback_create,
-                                 NULL, &uncompressed_buf,
-                                 &uncompressed_bufsize)) {
-    fprintf(stderr, "lzma large: backtrace_uncompress_lzma failed\n");
+  if (!stacktrail_uncompress_lzma(state, (unsigned char *)compressed_buf,
+                                  compressed_bufsize, error_callback_create,
+                                  NULL, &uncompressed_buf,
+                                  &uncompressed_bufsize)) {
+    fprintf(stderr, "lzma large: stacktrail_uncompress_lzma failed\n");
     goto fail;
   }
 
@@ -431,10 +432,10 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // Why it matters: a distribution such as Fedora ships its symbol
   //   tables compressed with LZMA; the library must not depend on
   //   liblzma to read them.
-  struct backtrace_state *state;
+  struct stacktrail_state *state;
 
-  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
-                                 error_callback_create, NULL);
+  state = stacktrail_create_state(argv[0], STACKTRAIL_SUPPORTS_THREADS,
+                                  error_callback_create, NULL);
 
   test_samples(state);
   test_damaged_samples(state, tests, sizeof tests / sizeof tests[0],

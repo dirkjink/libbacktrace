@@ -2,11 +2,11 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/platform_config.h>
-#include <libbacktrace/testing/dwarf_unit.h>
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/platform_config.h>
+#include <libstacktrail/testing/dwarf_unit.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -17,7 +17,7 @@
 
 // Without the flag for a single file, the library reads the files that dyld has
 // loaded, and not the given one.
-enum { FILE_FLAGS_MIN = BACKTRACE_FLAG_FILE_ONLY };
+enum { FILE_FLAGS_MIN = STACKTRAIL_FLAG_FILE_ONLY };
 
 // The running program, at the address where it is loaded.
 static void test_running_program(const char *argv0,
@@ -155,11 +155,11 @@ static size_t debug_info_offset(int is_64) {
                : 28 + 24 + 56 + ((size_t)DEBUG_MAX * 68);
 }
 
-#if LIBBACKTRACE_IS(CPU_X86_64)
+#if LIBSTACKTRAIL_IS(CPU_X86_64)
 enum { HOST_TYPE = 0x01000007 };
-#elif LIBBACKTRACE_IS(CPU_X86)
+#elif LIBSTACKTRAIL_IS(CPU_X86)
 enum { HOST_TYPE = 7 };
-#elif LIBBACKTRACE_IS(CPU_ARM64)
+#elif LIBSTACKTRAIL_IS(CPU_ARM64)
 enum { HOST_TYPE = 0x0100000c };
 #else
 enum { HOST_TYPE = 0 };
@@ -201,7 +201,7 @@ static struct object_file fat_file(const struct object_file *part, int is_64,
   return two_parts_file(&nothing, 99, part, is_64, is_swapped);
 }
 
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
 
 static void test_damage(const char *path) {
   for (int is_64 = 0; is_64 <= 1; ++is_64) {
@@ -215,7 +215,7 @@ static void test_damage(const char *path) {
   }
 }
 
-#endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
+#endif  // defined(LIBSTACKTRAIL_TEST_FAILING_ALLOC)
 
 // A second section .debug_info, in place of the last section, that is behind
 // the end of the file. The first one is released by then.
@@ -258,8 +258,8 @@ static void test_unusable_dwarf(const char *path) {
   }
 }
 
-#if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
-    LIBBACKTRACE_IS(CPU_ARM64)
+#if LIBSTACKTRAIL_IS(CPU_X86_64) || LIBSTACKTRAIL_IS(CPU_X86) || \
+    LIBSTACKTRAIL_IS(CPU_ARM64)
 
 // Of two parts for the same processor in a single file, the first one counts:
 // nothing says which one is meant.
@@ -299,7 +299,7 @@ static void test_dsym_with_two_parts(const struct object_file *program,
     result = object_file_pcinfo(program, path, ADDRESS + 4);
     check_plain_line("dSYM file whose second part matches", &result);
   }
-#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#  ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
   object_file_fail_allocations(program, path, ADDRESS + 0x24, 0);
   // Without the DWARF, which test_dsym() damages: that would take long.
   other = *program;
@@ -378,14 +378,14 @@ static void test_lines(const char *path, int flags ATTRIBUTE_UNUSED) {
     check_inlined_line("inlined line", &result);
     result = object_file_syminfo(&file, path, ADDRESS);
     check_error("no symbol table", &result, "no symbol table in Mach-O");
-#if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
-    LIBBACKTRACE_IS(CPU_ARM64)
+#if LIBSTACKTRAIL_IS(CPU_X86_64) || LIBSTACKTRAIL_IS(CPU_X86) || \
+    LIBSTACKTRAIL_IS(CPU_ARM64)
     for (int is_swapped = 0; is_swapped <= 1; ++is_swapped) {
       fat = fat_file(&file, is_64, is_swapped);
       result = object_file_pcinfo(&fat, path, ADDRESS + 4);
       check_plain_line("file with two architectures", &result);
     }
-#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#  ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
     if (flags == FILE_FLAGS_MIN) {
       fat = fat_file(&file, is_64, 0);
       object_file_fail_allocations(&fat, path, ADDRESS + 0x24, 0);
@@ -393,8 +393,8 @@ static void test_lines(const char *path, int flags ATTRIBUTE_UNUSED) {
     }
 #  endif
 #endif
-#if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
-    LIBBACKTRACE_IS(CPU_ARM64)
+#if LIBSTACKTRAIL_IS(CPU_X86_64) || LIBSTACKTRAIL_IS(CPU_X86) || \
+    LIBSTACKTRAIL_IS(CPU_ARM64)
     // A file that contains itself.
     fat = fat_file(&file, is_64, 0);
     object_file_set(&fat, 8 + (is_64 ? 32 : 20) + 8, 0, is_64 ? 8 : 4);
@@ -440,13 +440,13 @@ static void test_dsym(const char *path) {
   object_file_write(&debug, debug_path);
   result = object_file_pcinfo(&program, path, ADDRESS + 4);
   check_plain_line("dSYM file", &result);
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
   object_file_fail_allocations(&program, path, ADDRESS + 0x24, 0);
   object_file_damage_other(&debug, debug_path, &program, path, ADDRESS + 0x24);
 #endif
 
-#if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
-    LIBBACKTRACE_IS(CPU_ARM64)
+#if LIBSTACKTRAIL_IS(CPU_X86_64) || LIBSTACKTRAIL_IS(CPU_X86) || \
+    LIBSTACKTRAIL_IS(CPU_ARM64)
   test_dsym_with_two_parts(&program, path, debug_path);
 #endif
 
@@ -454,7 +454,7 @@ static void test_dsym(const char *path) {
   object_file_write(&debug, debug_path);
   result = object_file_pcinfo(&program, path, ADDRESS + 4);
   check_error("dSYM file of another program", &result, "no debug info");
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
   check_that("nothing is kept of the dSYM file of another program",
              object_file_kept_blocks(&program, path, ADDRESS + 4) == 1);
   {
@@ -520,8 +520,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     test_symbols(path);
     test_lines(path, flags);
     test_empty_symbol_table(path);
-#if LIBBACKTRACE_IS(CPU_X86_64) || LIBBACKTRACE_IS(CPU_X86) || \
-    LIBBACKTRACE_IS(CPU_ARM64)
+#if LIBSTACKTRAIL_IS(CPU_X86_64) || LIBSTACKTRAIL_IS(CPU_X86) || \
+    LIBSTACKTRAIL_IS(CPU_ARM64)
     test_two_parts(path);
 #endif
   }
@@ -529,7 +529,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   test_unusable_dwarf(path);
   test_unreadable_second_section(path);
   test_dsym(path);
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
   test_damage(path);
 #endif
 #ifdef HAVE_MACH_O_DYLD_H

@@ -5,10 +5,10 @@
 
 // POSIX file I/O routines for the backtrace library.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/private/platform_config.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/private/platform_config.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -44,7 +44,7 @@
 // Report that the file FILENAME could not be opened.
 
 static void open_failed(const char *filename,
-                        backtrace_error_callback error_callback, void *data,
+                        stacktrail_error_callback error_callback, void *data,
                         int *does_not_exist) {
   // If DOES_NOT_EXIST is not NULL, then don't call ERROR_CALLBACK
   // if the file does not exist.  We treat lacking permission to
@@ -53,7 +53,7 @@ static void open_failed(const char *filename,
   // that the code page cannot represent has characters that no name has.
   if (does_not_exist != NULL &&
       (errno == ENOENT || errno == EACCES ||
-       (LIBBACKTRACE_IS(DOS_PATHS) && errno == EINVAL))) {
+       (LIBSTACKTRAIL_IS(DOS_PATHS) && errno == EINVAL))) {
     *does_not_exist = errno;
   } else {
     error_callback(data, filename, errno);
@@ -62,9 +62,9 @@ static void open_failed(const char *filename,
 
 // Open a file for reading.
 
-int backtrace_open(const char *filename,
-                   backtrace_error_callback error_callback, void *data,
-                   int *does_not_exist) {
+int stacktrail_open(const char *filename,
+                    stacktrail_error_callback error_callback, void *data,
+                    int *does_not_exist) {
   int descriptor;
 
   if (does_not_exist != NULL) {
@@ -120,10 +120,10 @@ static wchar_t *windows_long_path(wchar_t *path, size_t length) {
 // Open the file PATH and report an error with a name that the code page may
 // distort.
 
-static int windows_open(struct backtrace_state *state, const wchar_t *path,
-                        backtrace_error_callback error_callback, void *data,
+static int windows_open(struct stacktrail_state *state, const wchar_t *path,
+                        stacktrail_error_callback error_callback, void *data,
                         int *does_not_exist) {
-#  if LIBBACKTRACE_IS(OS_CYGWIN)
+#  if LIBSTACKTRAIL_IS(OS_CYGWIN)
   // Cygwin takes Windows paths, in UTF-8.
   const UINT code_page = CP_UTF8;
 #  else
@@ -135,8 +135,8 @@ static int windows_open(struct backtrace_state *state, const wchar_t *path,
   int descriptor;
 
   name = size <= 0 ? NULL
-                   : (char *)backtrace_alloc(state, (size_t)size,
-                                             error_callback, data);
+                   : (char *)stacktrail_alloc(state, (size_t)size,
+                                              error_callback, data);
   if (name == NULL) {
     if (size <= 0) {
       error_callback(data, "could not convert the path of a module", 0);
@@ -144,23 +144,23 @@ static int windows_open(struct backtrace_state *state, const wchar_t *path,
     return -1;
   }
   (void)WideCharToMultiByte(code_page, 0, path, -1, name, size, NULL, NULL);
-#  if LIBBACKTRACE_IS(OS_CYGWIN)
-  descriptor = backtrace_open(name, error_callback, data, does_not_exist);
+#  if LIBSTACKTRAIL_IS(OS_CYGWIN)
+  descriptor = stacktrail_open(name, error_callback, data, does_not_exist);
 #  else
   descriptor = _wopen(path, O_RDONLY | O_BINARY);
   if (descriptor < 0) {
     open_failed(name, error_callback, data, does_not_exist);
   }
 #  endif
-  backtrace_free(state, name, (size_t)size, error_callback, data);
+  stacktrail_free(state, name, (size_t)size, error_callback, data);
   return descriptor;
 }
 
 // Open the file of MODULE.
 
-int backtrace_open_module(struct backtrace_state *state, void *module,
-                          backtrace_error_callback error_callback, void *data,
-                          int *does_not_exist) {
+int stacktrail_open_module(struct stacktrail_state *state, void *module,
+                           stacktrail_error_callback error_callback, void *data,
+                           int *does_not_exist) {
   wchar_t fixed[LONG_PATH_ROOM + MAX_PATH];
   wchar_t *path;
   size_t size;
@@ -177,7 +177,7 @@ int backtrace_open_module(struct backtrace_state *state, void *module,
       GetModuleFileNameW((HMODULE)module, path + LONG_PATH_ROOM, (DWORD)size);
   if (length >= size) {
     size = LONG_PATH_MAX;
-    path = ((wchar_t *)backtrace_alloc(
+    path = ((wchar_t *)stacktrail_alloc(
         state, (LONG_PATH_ROOM + size) * sizeof *path, error_callback, data));
     if (path == NULL) {
       return -1;
@@ -202,8 +202,8 @@ int backtrace_open_module(struct backtrace_state *state, void *module,
   }
 
   if (path != fixed) {
-    backtrace_free(state, path, (LONG_PATH_ROOM + size) * sizeof *path,
-                   error_callback, data);
+    stacktrail_free(state, path, (LONG_PATH_ROOM + size) * sizeof *path,
+                    error_callback, data);
   }
   return descriptor;
 }
@@ -212,8 +212,8 @@ int backtrace_open_module(struct backtrace_state *state, void *module,
 
 // Close DESCRIPTOR.
 
-int backtrace_close(int descriptor, backtrace_error_callback error_callback,
-                    void *data) {
+int stacktrail_close(int descriptor, stacktrail_error_callback error_callback,
+                     void *data) {
   if (close(descriptor) < 0) {
     error_callback(data, "close", errno);
     return 0;

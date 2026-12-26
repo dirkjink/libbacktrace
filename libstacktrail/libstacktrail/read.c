@@ -5,9 +5,9 @@
 
 // File views without mmap.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <errno.h>
 #include <stdint.h>
@@ -18,10 +18,10 @@
 
 // Create a view of SIZE bytes from DESCRIPTOR at OFFSET.
 
-int backtrace_get_view(struct backtrace_state *state, int descriptor,
-                       off_t offset, uint64_t size,
-                       backtrace_error_callback error_callback, void *data,
-                       struct backtrace_view *view) {
+int stacktrail_get_view(struct stacktrail_state *state, int descriptor,
+                        off_t offset, uint64_t size,
+                        stacktrail_error_callback error_callback, void *data,
+                        struct stacktrail_view *view) {
   uint64_t got;
   ssize_t r;
 
@@ -43,7 +43,7 @@ int backtrace_get_view(struct backtrace_state *state, int descriptor,
     return 1;
   }
 
-  view->base = backtrace_alloc(state, size, error_callback, data);
+  view->base = stacktrail_alloc(state, size, error_callback, data);
   if (view->base == NULL) {
     return 0;
   }
@@ -58,7 +58,7 @@ int backtrace_get_view(struct backtrace_state *state, int descriptor,
         continue;
       }
       error_callback(data, "read", errno);
-      backtrace_free(state, view->base, size, error_callback, data);
+      stacktrail_free(state, view->base, size, error_callback, data);
       return 0;
     }
     if (r == 0) {
@@ -69,27 +69,27 @@ int backtrace_get_view(struct backtrace_state *state, int descriptor,
 
   if (got < size) {
     error_callback(data, "file too short", 0);
-    backtrace_free(state, view->base, size, error_callback, data);
+    stacktrail_free(state, view->base, size, error_callback, data);
     return 0;
   }
 
   return 1;
 }
 
-// Release a view read by backtrace_get_view.
+// Release a view read by stacktrail_get_view.
 
-void backtrace_release_view(struct backtrace_state *state,
-                            struct backtrace_view *view,
-                            backtrace_error_callback error_callback,
-                            void *data) {
+void stacktrail_release_view(struct stacktrail_state *state,
+                             struct stacktrail_view *view,
+                             stacktrail_error_callback error_callback,
+                             void *data) {
   if (view->len != 0) {
-    backtrace_free(state, view->base, view->len, error_callback, data);
+    stacktrail_free(state, view->base, view->len, error_callback, data);
   }
   view->data = NULL;
   view->base = NULL;
 }
 
-// The views are memory of STATE, which backtrace_free_all frees.
+// The views are memory of STATE, which stacktrail_free_all frees.
 
-void backtrace_release_all_views(
-    struct backtrace_state *state ATTRIBUTE_UNUSED) {}
+void stacktrail_release_all_views(
+    struct stacktrail_state *state ATTRIBUTE_UNUSED) {}

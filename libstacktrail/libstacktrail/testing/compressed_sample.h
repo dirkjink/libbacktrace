@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include <libbacktrace/backtrace.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <stddef.h>
 
@@ -29,14 +29,14 @@ extern int sample_matches(const struct compressed_sample *sample,
 
 // Uncompresses the first SIZE bytes of SAMPLE with the bits MASK of byte INDEX
 // changed.  Returns 0 for a wrong result, 1 for the right one or an error.
-typedef int (*damaged_sample_function)(struct backtrace_state *state,
+typedef int (*damaged_sample_function)(struct stacktrail_state *state,
                                        const struct compressed_sample *sample,
                                        size_t size, size_t index,
                                        unsigned char mask);
 
 // Tests each of the COUNT samples cut off at every length, and with each byte
 // changed.
-extern void test_damaged_samples(struct backtrace_state *state,
+extern void test_damaged_samples(struct stacktrail_state *state,
                                  const struct compressed_sample *samples,
                                  size_t count,
                                  damaged_sample_function test_damaged);

@@ -5,10 +5,10 @@
 
 // Get debug data from a Mach-O file for backtraces.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/private/platform_config.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/private/platform_config.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -255,9 +255,9 @@ struct macho_symbol {
 // Information to pass to macho_syminfo.
 
 struct macho_syminfo_data {
-  struct backtrace_list_entry link;  // Link to the next module
-  struct macho_symbol *symbols;      // Symbols sorted by address
-  size_t count;                      // Number of symbols
+  struct stacktrail_list_entry link;  // Link to the next module
+  struct macho_symbol *symbols;       // Symbols sorted by address
+  size_t count;                       // Number of symbols
 };
 
 // Names of sections, indexed by enum dwarf_section in internal.h.
@@ -269,31 +269,31 @@ static const char *const dwarf_section_names[DEBUG_MAX] = {
 
 // Forward declaration.
 
-static int macho_add(struct backtrace_state *state, const char *filename,
+static int macho_add(struct stacktrail_state *state, const char *filename,
                      int descriptor, off_t offset,
                      const unsigned char *match_uuid,
                      const uint32_t *match_subtype,
-                     struct backtrace_base_address base_address,
-                     int skip_symtab, backtrace_error_callback error_callback,
+                     struct stacktrail_base_address base_address,
+                     int skip_symtab, stacktrail_error_callback error_callback,
                      void *data, fileline *fileline_fn, int *found_sym);
 static size_t macho_command_size(uint32_t cmd);
 
 // A dummy callback function used when we can't find a symbol
 // table.
 
-static void macho_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
+static void macho_nosyms(struct stacktrail_state *state ATTRIBUTE_UNUSED,
                          uintptr_t addr ATTRIBUTE_UNUSED,
-                         backtrace_syminfo_callback callback ATTRIBUTE_UNUSED,
-                         backtrace_error_callback error_callback, void *data) {
+                         stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
+                         stacktrail_error_callback error_callback, void *data) {
   error_callback(data, "no symbol table in Mach-O executable", -1);
 }
 
 // A callback function used when we can't find any debug info.
 
-static int macho_nodebug(struct backtrace_state *state, uintptr_t pc,
-                         backtrace_full_callback callback,
-                         backtrace_error_callback error_callback, void *data) {
-  return backtrace_symbol_fileline(
+static int macho_nodebug(struct stacktrail_state *state, uintptr_t pc,
+                         stacktrail_full_callback callback,
+                         stacktrail_error_callback error_callback, void *data) {
+  return stacktrail_symbol_fileline(
       state, pc, macho_nosyms,
       "no debug info in Mach-O executable (make sure to compile "
       "with -g; may need to run dsymutil)",
@@ -303,21 +303,21 @@ static int macho_nodebug(struct backtrace_state *state, uintptr_t pc,
 // The views of the DWARF sections of a file.
 
 struct macho_dwarf_views {
-  struct backtrace_view view[DEBUG_MAX];
+  struct stacktrail_view view[DEBUG_MAX];
   int valid[DEBUG_MAX];
 };
 
 // Release VIEWS.  This is for a file whose DWARF sections nothing refers to.
 
-static void macho_release_dwarf_views(struct backtrace_state *state,
+static void macho_release_dwarf_views(struct stacktrail_state *state,
                                       struct macho_dwarf_views *views,
-                                      backtrace_error_callback error_callback,
+                                      stacktrail_error_callback error_callback,
                                       void *data) {
   int i;
 
   for (i = 0; i < (int)DEBUG_MAX; ++i) {
     if (views->valid[i]) {
-      backtrace_release_view(state, &views->view[i], error_callback, data);
+      stacktrail_release_view(state, &views->view[i], error_callback, data);
       views->valid[i] = 0;
     }
   }
@@ -326,10 +326,10 @@ static void macho_release_dwarf_views(struct backtrace_state *state,
 // Add a single DWARF section to DWARF_SECTIONS and VIEWS, if we need the
 // section.  Returns 1 on success, 0 on failure.
 
-static int macho_add_dwarf_section(struct backtrace_state *state,
+static int macho_add_dwarf_section(struct stacktrail_state *state,
                                    int descriptor, const char *sectname,
                                    off_t offset, uint64_t size,
-                                   backtrace_error_callback error_callback,
+                                   stacktrail_error_callback error_callback,
                                    void *data,
                                    struct dwarf_sections *dwarf_sections,
                                    struct macho_dwarf_views *views) {
@@ -339,7 +339,7 @@ static int macho_add_dwarf_section(struct backtrace_state *state,
     if (strncmp(sectname, dwarf_section_names[i], MACH_O_NAMELEN) == 0) {
       // The last section of a name counts.
       if (views->valid[i]) {
-        backtrace_release_view(state, &views->view[i], error_callback, data);
+        stacktrail_release_view(state, &views->view[i], error_callback, data);
         views->valid[i] = 0;
         // The new one may be unreadable.
         dwarf_sections->data[i] = NULL;
@@ -348,8 +348,8 @@ static int macho_add_dwarf_section(struct backtrace_state *state,
 
       // One view for each section, unlike the single view for ELF.
 
-      if (!backtrace_get_view(state, descriptor, offset, size, error_callback,
-                              data, &views->view[i])) {
+      if (!stacktrail_get_view(state, descriptor, offset, size, error_callback,
+                               data, &views->view[i])) {
         return 0;
       }
       views->valid[i] = 1;
@@ -365,9 +365,9 @@ static int macho_add_dwarf_section(struct backtrace_state *state,
 // 0 on failure.
 
 static int macho_add_dwarf_segment(
-    struct backtrace_state *state, int descriptor, off_t offset,
+    struct stacktrail_state *state, int descriptor, off_t offset,
     unsigned int cmd, const char *psecs, size_t sizesecs, unsigned int nsects,
-    backtrace_error_callback error_callback, void *data,
+    stacktrail_error_callback error_callback, void *data,
     struct dwarf_sections *dwarf_sections, struct macho_dwarf_views *views) {
   size_t sec_header_size;
   size_t secoffset;
@@ -481,16 +481,16 @@ static int macho_defined_symbol(uint8_t type) {
 
 // Add symbol table information for a Mach-O file.
 
-static int macho_add_symtab(struct backtrace_state *state, int descriptor,
-                            struct backtrace_base_address base_address,
+static int macho_add_symtab(struct stacktrail_state *state, int descriptor,
+                            struct stacktrail_base_address base_address,
                             int is_64, off_t symoff, unsigned int nsyms,
                             off_t stroff, unsigned int strsize,
-                            backtrace_error_callback error_callback,
+                            stacktrail_error_callback error_callback,
                             void *data) {
   size_t symsize;
-  struct backtrace_view sym_view;
+  struct stacktrail_view sym_view;
   int sym_view_valid;
-  struct backtrace_view str_view;
+  struct stacktrail_view str_view;
   int str_view_valid;
   size_t ndefs;
   size_t symtaboff;
@@ -511,14 +511,14 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
     symsize = sizeof(struct macho_nlist);
   }
 
-  if (!backtrace_get_view(state, descriptor, symoff, (uint64_t)nsyms * symsize,
-                          error_callback, data, &sym_view)) {
+  if (!stacktrail_get_view(state, descriptor, symoff, (uint64_t)nsyms * symsize,
+                           error_callback, data, &sym_view)) {
     goto fail;
   }
   sym_view_valid = 1;
 
-  if (!backtrace_get_view(state, descriptor, stroff, strsize, error_callback,
-                          data, &str_view)) {
+  if (!stacktrail_get_view(state, descriptor, stroff, strsize, error_callback,
+                           data, &str_view)) {
     goto fail;
   }
   str_view_valid = 1;
@@ -549,7 +549,7 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
 
   // Add 1 to ndefs to make room for a sentinel.
   macho_symbol_size = (ndefs + 1) * sizeof(struct macho_symbol);
-  macho_symbols = ((struct macho_symbol *)backtrace_alloc(
+  macho_symbols = ((struct macho_symbol *)stacktrail_alloc(
       state, macho_symbol_size, error_callback, data));
   if (macho_symbols == NULL) {
     goto fail;
@@ -594,12 +594,12 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
       ++name;
     }
     macho_symbols[j].name = name;
-    macho_symbols[j].address = backtrace_add_base(value, base_address);
+    macho_symbols[j].address = stacktrail_add_base(value, base_address);
     ++j;
   }
 
-  sdata = ((struct macho_syminfo_data *)backtrace_alloc(state, sizeof *sdata,
-                                                        error_callback, data));
+  sdata = ((struct macho_syminfo_data *)stacktrail_alloc(state, sizeof *sdata,
+                                                         error_callback, data));
   if (sdata == NULL) {
     goto fail;
   }
@@ -607,32 +607,32 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
   // We need to keep the string table since it holds the names, but we
   // can release the symbol table.
 
-  backtrace_release_view(state, &sym_view, error_callback, data);
+  stacktrail_release_view(state, &sym_view, error_callback, data);
 
   // Add a trailing sentinel symbol.
   macho_symbols[j].name = "";
   macho_symbols[j].address = UINTPTR_MAX;
 
-  backtrace_qsort(macho_symbols, ndefs + 1, sizeof(struct macho_symbol),
-                  macho_symbol_compare);
+  stacktrail_qsort(macho_symbols, ndefs + 1, sizeof(struct macho_symbol),
+                   macho_symbol_compare);
 
   sdata->symbols = macho_symbols;
   sdata->count = ndefs;
 
-  backtrace_list_append(state, &state->syminfo_data, &sdata->link);
+  stacktrail_list_append(state, &state->syminfo_data, &sdata->link);
 
   return 1;
 
 fail:
   if (macho_symbols != NULL) {
-    backtrace_free(state, macho_symbols, macho_symbol_size, error_callback,
-                   data);
+    stacktrail_free(state, macho_symbols, macho_symbol_size, error_callback,
+                    data);
   }
   if (sym_view_valid) {
-    backtrace_release_view(state, &sym_view, error_callback, data);
+    stacktrail_release_view(state, &sym_view, error_callback, data);
   }
   if (str_view_valid) {
-    backtrace_release_view(state, &str_view, error_callback, data);
+    stacktrail_release_view(state, &str_view, error_callback, data);
   }
   return 0;
 }
@@ -640,15 +640,15 @@ fail:
 // Return the symbol name and value for an ADDR.
 
 static void macho_syminfo(
-    struct backtrace_state *state, uintptr_t addr,
-    backtrace_syminfo_callback callback,
-    backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
-  struct backtrace_list_entry *entry;
+    struct stacktrail_state *state, uintptr_t addr,
+    stacktrail_syminfo_callback callback,
+    stacktrail_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
+  struct stacktrail_list_entry *entry;
   struct macho_symbol *sym;
 
   sym = NULL;
-  for (entry = backtrace_list_load(state, &state->syminfo_data); entry != NULL;
-       entry = backtrace_list_load(state, &entry->next)) {
+  for (entry = stacktrail_list_load(state, &state->syminfo_data); entry != NULL;
+       entry = stacktrail_list_load(state, &entry->next)) {
     const struct macho_syminfo_data *sdata =
         (const struct macho_syminfo_data *)entry;
 
@@ -661,32 +661,33 @@ static void macho_syminfo(
   }
 
   if (sym == NULL) {
-    backtrace_report_symbol(state, callback, data, addr, NULL, 0, 0);
+    stacktrail_report_symbol(state, callback, data, addr, NULL, 0, 0);
   } else {
-    backtrace_report_symbol(state, callback, data, addr, sym->name,
-                            sym->address, 0);
+    stacktrail_report_symbol(state, callback, data, addr, sym->name,
+                             sym->address, 0);
   }
 }
 
 // Return whether the Mach-O file at OFFSET has the UUID MATCH_UUID.  An error
 // is reported and counts as no.
 
-static int macho_has_uuid(struct backtrace_state *state, int descriptor,
+static int macho_has_uuid(struct stacktrail_state *state, int descriptor,
                           off_t offset, const unsigned char *match_uuid,
-                          backtrace_error_callback error_callback, void *data) {
-  struct backtrace_view view;
+                          stacktrail_error_callback error_callback,
+                          void *data) {
+  struct stacktrail_view view;
   struct macho_header_32 header;
   size_t header_size;
   size_t cmdoffset;
   unsigned int i;
   int found;
 
-  if (!backtrace_get_view(state, descriptor, offset, sizeof header,
-                          error_callback, data, &view)) {
+  if (!stacktrail_get_view(state, descriptor, offset, sizeof header,
+                           error_callback, data, &view)) {
     return 0;
   }
   memcpy(&header, view.data, sizeof header);
-  backtrace_release_view(state, &view, error_callback, data);
+  stacktrail_release_view(state, &view, error_callback, data);
 
   if (header.magic == MACH_O_MH_MAGIC_32) {
     header_size = sizeof(struct macho_header_32);
@@ -696,9 +697,9 @@ static int macho_has_uuid(struct backtrace_state *state, int descriptor,
     return 0;
   }
 
-  if (!backtrace_get_view(state, descriptor,
-                          (off_t)((uint64_t)offset + header_size),
-                          header.sizeofcmds, error_callback, data, &view)) {
+  if (!stacktrail_get_view(state, descriptor,
+                           (off_t)((uint64_t)offset + header_size),
+                           header.sizeofcmds, error_callback, data, &view)) {
     return 0;
   }
 
@@ -727,7 +728,7 @@ static int macho_has_uuid(struct backtrace_state *state, int descriptor,
     cmdoffset += load_command.cmdsize;
   }
 
-  backtrace_release_view(state, &view, error_callback, data);
+  stacktrail_release_view(state, &view, error_callback, data);
   return found;
 }
 
@@ -738,35 +739,35 @@ static int macho_has_uuid(struct backtrace_state *state, int descriptor,
 // with MATCH_UUID or *MATCH_SUBTYPE counts, and the first one if there is
 // none, or if both are NULL.
 
-static int macho_add_fat(struct backtrace_state *state, const char *filename,
+static int macho_add_fat(struct stacktrail_state *state, const char *filename,
                          int descriptor, int swapped, off_t offset,
                          const unsigned char *match_uuid,
                          const uint32_t *match_subtype,
-                         struct backtrace_base_address base_address,
+                         struct stacktrail_base_address base_address,
                          int skip_symtab, uint32_t nfat_arch, int is_64,
-                         backtrace_error_callback error_callback, void *data,
+                         stacktrail_error_callback error_callback, void *data,
                          fileline *fileline_fn, int *found_sym) {
   int arch_view_valid;
   unsigned int cputype;
   size_t arch_size;
-  struct backtrace_view arch_view;
+  struct stacktrail_view arch_view;
   unsigned int i;
   off_t part_offset;
 
   arch_view_valid = 0;
   part_offset = 0;
 
-#if LIBBACKTRACE_IS(CPU_X86_64)
+#if LIBSTACKTRAIL_IS(CPU_X86_64)
   cputype = MACH_O_CPU_TYPE_X86_64;
-#elif LIBBACKTRACE_IS(CPU_X86)
+#elif LIBSTACKTRAIL_IS(CPU_X86)
   cputype = MACH_O_CPU_TYPE_X86;
-#elif LIBBACKTRACE_IS(CPU_ARM64)
+#elif LIBSTACKTRAIL_IS(CPU_ARM64)
   cputype = MACH_O_CPU_TYPE_ARM64;
-#elif LIBBACKTRACE_IS(CPU_ARM)
+#elif LIBSTACKTRAIL_IS(CPU_ARM)
   cputype = MACH_O_CPU_TYPE_ARM;
-#elif LIBBACKTRACE_IS(CPU_PPC)
+#elif LIBSTACKTRAIL_IS(CPU_PPC)
   cputype = MACH_O_CPU_TYPE_PPC;
-#elif LIBBACKTRACE_IS(CPU_PPC64)
+#elif LIBSTACKTRAIL_IS(CPU_PPC64)
   cputype = MACH_O_CPU_TYPE_PPC64;
 #else
   error_callback(data, "unknown Mach-O architecture", 0);
@@ -779,9 +780,9 @@ static int macho_add_fat(struct backtrace_state *state, const char *filename,
     arch_size = sizeof(struct macho_fat_arch);
   }
 
-  if (!backtrace_get_view(state, descriptor, offset,
-                          (uint64_t)nfat_arch * arch_size, error_callback, data,
-                          &arch_view)) {
+  if (!stacktrail_get_view(state, descriptor, offset,
+                           (uint64_t)nfat_arch * arch_size, error_callback,
+                           data, &arch_view)) {
     goto fail;
   }
   arch_view_valid = 1;
@@ -841,7 +842,7 @@ static int macho_add_fat(struct backtrace_state *state, const char *filename,
   }
 
   if (part_offset != 0) {
-    backtrace_release_view(state, &arch_view, error_callback, data);
+    stacktrail_release_view(state, &arch_view, error_callback, data);
     return macho_add(state, filename, descriptor, part_offset, match_uuid,
                      match_subtype, base_address, skip_symtab, error_callback,
                      data, fileline_fn, found_sym);
@@ -851,9 +852,9 @@ static int macho_add_fat(struct backtrace_state *state, const char *filename,
 
 fail:
   if (arch_view_valid) {
-    backtrace_release_view(state, &arch_view, error_callback, data);
+    stacktrail_release_view(state, &arch_view, error_callback, data);
   }
-  backtrace_close(descriptor, error_callback, data);
+  stacktrail_close(descriptor, error_callback, data);
   return 0;
 }
 
@@ -861,10 +862,10 @@ fail:
 // has a UUID, but no debug info.  Returns 1 on success, also if there
 // is no such file, 0 on failure.
 
-static int macho_add_dsym(struct backtrace_state *state, const char *filename,
-                          struct backtrace_base_address base_address,
+static int macho_add_dsym(struct stacktrail_state *state, const char *filename,
+                          struct stacktrail_base_address base_address,
                           const unsigned char *uuid,
-                          backtrace_error_callback error_callback, void *data,
+                          stacktrail_error_callback error_callback, void *data,
                           fileline *fileline_fn) {
   const char *p;
   const char *dirname;
@@ -893,7 +894,7 @@ static int macho_add_dsym(struct backtrace_state *state, const char *filename,
     basenamelen = strlen(basename);
   } else {
     dirnamelen = (size_t)(p - filename);
-    diralc = backtrace_alloc(state, dirnamelen + 1, error_callback, data);
+    diralc = stacktrail_alloc(state, dirnamelen + 1, error_callback, data);
     if (diralc == NULL) {
       goto fail;
     }
@@ -908,7 +909,7 @@ static int macho_add_dsym(struct backtrace_state *state, const char *filename,
   dsymsuffixdirlen = strlen(dsymsuffixdir);
 
   dsymlen = (dirnamelen + 1 + basenamelen + dsymsuffixdirlen + basenamelen + 1);
-  dsym = backtrace_alloc(state, dsymlen, error_callback, data);
+  dsym = stacktrail_alloc(state, dsymlen, error_callback, data);
   if (dsym == NULL) {
     goto fail;
   }
@@ -926,15 +927,15 @@ static int macho_add_dsym(struct backtrace_state *state, const char *filename,
   *ps = '\0';
 
   if (diralc != NULL) {
-    backtrace_free(state, diralc, dirnamelen + 1, error_callback, data);
+    stacktrail_free(state, diralc, dirnamelen + 1, error_callback, data);
     diralc = NULL;
   }
 
-  d = backtrace_open(dsym, error_callback, data, &does_not_exist);
+  d = stacktrail_open(dsym, error_callback, data, &does_not_exist);
   if (d < 0) {
     // The file does not exist, so we can't read the debug info.
     // Just return success.
-    backtrace_free(state, dsym, dsymlen, error_callback, data);
+    stacktrail_free(state, dsym, dsymlen, error_callback, data);
     return 1;
   }
 
@@ -943,16 +944,16 @@ static int macho_add_dsym(struct backtrace_state *state, const char *filename,
     goto fail;
   }
 
-  backtrace_free(state, dsym, dsymlen, error_callback, data);
+  stacktrail_free(state, dsym, dsymlen, error_callback, data);
 
   return 1;
 
 fail:
   if (dsym != NULL) {
-    backtrace_free(state, dsym, dsymlen, error_callback, data);
+    stacktrail_free(state, dsym, dsymlen, error_callback, data);
   }
   if (diralc != NULL) {
-    backtrace_free(state, diralc, dirnamelen + 1, error_callback, data);
+    stacktrail_free(state, diralc, dirnamelen + 1, error_callback, data);
   }
   return 0;
 }
@@ -985,21 +986,21 @@ static size_t macho_command_size(uint32_t cmd) {
 // MATCH_SUBTYPE: if not NULL, the cpusubtype to look for in a fat file.
 // BASE_ADDRESS: the load address of the executable.
 // SKIP_SYMTAB: if non-zero, ignore the symbol table; used for dSYM files.
-// FILELINE_FN: set to the fileline function, by backtrace_dwarf_add.
+// FILELINE_FN: set to the fileline function, by stacktrail_dwarf_add.
 // FOUND_SYM: set to non-zero if we found the symbol table.
 
-static int macho_add(struct backtrace_state *state, const char *filename,
+static int macho_add(struct stacktrail_state *state, const char *filename,
                      int descriptor, off_t offset,
                      const unsigned char *match_uuid,
                      const uint32_t *match_subtype,
-                     struct backtrace_base_address base_address,
-                     int skip_symtab, backtrace_error_callback error_callback,
+                     struct stacktrail_base_address base_address,
+                     int skip_symtab, stacktrail_error_callback error_callback,
                      void *data, fileline *fileline_fn, int *found_sym) {
-  struct backtrace_view header_view;
+  struct stacktrail_view header_view;
   struct macho_header_32 header;
   off_t hdroffset;
   int is_64;
-  struct backtrace_view cmds_view;
+  struct stacktrail_view cmds_view;
   int cmds_view_valid;
   struct dwarf_sections dwarf_sections;
   struct macho_dwarf_views dwarf_views;
@@ -1018,15 +1019,15 @@ static int macho_add(struct backtrace_state *state, const char *filename,
   // just always read the 32-bit version.  A fat header is shorter but
   // it will always be followed by data, so it's OK to read extra.
 
-  if (!backtrace_get_view(state, descriptor, offset,
-                          sizeof(struct macho_header_32), error_callback, data,
-                          &header_view)) {
+  if (!stacktrail_get_view(state, descriptor, offset,
+                           sizeof(struct macho_header_32), error_callback, data,
+                           &header_view)) {
     goto fail;
   }
 
   memcpy(&header, header_view.data, sizeof header);
 
-  backtrace_release_view(state, &header_view, error_callback, data);
+  stacktrail_release_view(state, &header_view, error_callback, data);
 
   switch (header.magic) {
     case MACH_O_MH_MAGIC_32:
@@ -1088,8 +1089,8 @@ static int macho_add(struct backtrace_state *state, const char *filename,
       goto fail;
   }
 
-  if (!backtrace_get_view(state, descriptor, hdroffset, header.sizeofcmds,
-                          error_callback, data, &cmds_view)) {
+  if (!stacktrail_get_view(state, descriptor, hdroffset, header.sizeofcmds,
+                           error_callback, data, &cmds_view)) {
     goto fail;
   }
   cmds_view_valid = 1;
@@ -1184,10 +1185,10 @@ static int macho_add(struct backtrace_state *state, const char *filename,
 
   // We've read all we need from the executable.  An error is reported, but
   // it doesn't concern the data, and the descriptor is closed anyway.
-  backtrace_close(descriptor, error_callback, data);
+  stacktrail_close(descriptor, error_callback, data);
   descriptor = -1;
 
-  backtrace_release_view(state, &cmds_view, error_callback, data);
+  stacktrail_release_view(state, &cmds_view, error_callback, data);
   cmds_view_valid = 0;
 
   if (match_uuid != NULL) {
@@ -1203,13 +1204,13 @@ static int macho_add(struct backtrace_state *state, const char *filename,
     int is_big_endian;
 
     is_big_endian = 0;
-#if LIBBACKTRACE_IS(ORDER_BIG)
+#if LIBSTACKTRAIL_IS(ORDER_BIG)
     is_big_endian = 1;
 #endif
 
-    if (!backtrace_dwarf_add(state, base_address, &dwarf_sections,
-                             is_big_endian, NULL, error_callback, data,
-                             fileline_fn, NULL)) {
+    if (!stacktrail_dwarf_add(state, base_address, &dwarf_sections,
+                              is_big_endian, NULL, error_callback, data,
+                              fileline_fn, NULL)) {
       goto fail;
     }
   }
@@ -1225,10 +1226,10 @@ static int macho_add(struct backtrace_state *state, const char *filename,
 fail:
   macho_release_dwarf_views(state, &dwarf_views, error_callback, data);
   if (cmds_view_valid) {
-    backtrace_release_view(state, &cmds_view, error_callback, data);
+    stacktrail_release_view(state, &cmds_view, error_callback, data);
   }
   if (descriptor != -1) {
-    backtrace_close(descriptor, error_callback, data);
+    stacktrail_close(descriptor, error_callback, data);
   }
   return 0;
 }
@@ -1239,9 +1240,9 @@ fail:
 // is open as DESCRIPTOR, is usually one of them.  This closes DESCRIPTOR.  The
 // caller has set *FILELINE_FN and *FOUND_SYM.
 
-static void macho_add_images(struct backtrace_state *state,
+static void macho_add_images(struct stacktrail_state *state,
                              const char *filename, int descriptor,
-                             backtrace_error_callback error_callback,
+                             stacktrail_error_callback error_callback,
                              void *data, fileline *fileline_fn,
                              int *found_sym) {
   uint32_t c;
@@ -1254,7 +1255,7 @@ static void macho_add_images(struct backtrace_state *state,
   // unloaded in between.  docs/usage.md asks the program not to do that.
   c = _dyld_image_count();
   for (i = 0; i < c; ++i) {
-    struct backtrace_base_address base_address;
+    struct stacktrail_base_address base_address;
     const struct mach_header *header;
     uint32_t cpusubtype;
     const uint32_t *match_subtype;
@@ -1274,7 +1275,7 @@ static void macho_add_images(struct backtrace_state *state,
     } else {
       int does_not_exist;
 
-      d = backtrace_open(name, error_callback, data, &does_not_exist);
+      d = stacktrail_open(name, error_callback, data, &does_not_exist);
       if (d < 0) {
         continue;
       }
@@ -1303,7 +1304,7 @@ static void macho_add_images(struct backtrace_state *state,
   }
 
   if (!closed_descriptor) {
-    backtrace_close(descriptor, error_callback, data);
+    stacktrail_close(descriptor, error_callback, data);
   }
 }
 
@@ -1312,10 +1313,10 @@ static void macho_add_images(struct backtrace_state *state,
 // Initialize the backtrace data we need from a Mach-O executable.
 // This closes descriptor.
 
-int backtrace_initialize(struct backtrace_state *state, const char *filename,
-                         int descriptor,
-                         backtrace_error_callback error_callback, void *data,
-                         fileline *fileline_fn) {
+int stacktrail_initialize(struct stacktrail_state *state, const char *filename,
+                          int descriptor,
+                          stacktrail_error_callback error_callback, void *data,
+                          fileline *fileline_fn) {
   fileline macho_fileline_fn = macho_nodebug;
   int found_sym = 0;
   int use_dyld = 0;
@@ -1329,7 +1330,7 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
 #endif
 
   if (!use_dyld) {
-    struct backtrace_base_address zero_base_address;
+    struct stacktrail_base_address zero_base_address;
 
     memset(&zero_base_address, 0, sizeof zero_base_address);
     // The symbols are in the list even if a later step fails.
@@ -1342,8 +1343,8 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
   }
 
   *fileline_fn =
-      backtrace_publish(state, found_sym, macho_syminfo, macho_nosyms,
-                        macho_fileline_fn, macho_nodebug);
+      stacktrail_publish(state, found_sym, macho_syminfo, macho_nosyms,
+                         macho_fileline_fn, macho_nodebug);
 
   return 1;
 }

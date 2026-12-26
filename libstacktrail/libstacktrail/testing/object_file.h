@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -72,13 +72,13 @@ extern void object_file_remove(const char *path);
 extern void make_directory(const char *path);
 
 // The flags of the states that the lookups below create: 1 for threads, 2
-// for struct backtrace_moredata, 4 for the given file only. Only one thread
+// for struct stacktrail_moredata, 4 for the given file only. Only one thread
 // uses a state.
 extern void object_file_set_flags(int flags);
 // Without threads, only the flags 0.
-enum { TEST_FLAGS_MAX = BACKTRACE_SUPPORTS_THREADS ? 3 : 0 };
+enum { TEST_FLAGS_MAX = STACKTRAIL_SUPPORTS_THREADS ? 3 : 0 };
 // The same for tests of a file; the bit 4 is not for the running program.
-enum { FILE_FLAGS_MAX = BACKTRACE_SUPPORTS_THREADS ? 7 : 0 };
+enum { FILE_FLAGS_MAX = STACKTRAIL_SUPPORTS_THREADS ? 7 : 0 };
 
 // Look ADDRESS up in the file PATH with a new state. With the path of the
 // running program, this reads the loaded modules on Windows and macOS.

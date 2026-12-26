@@ -3,15 +3,15 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Test for libbacktrace library with no debug info.
+// Test for libstacktrail library with no debug info.
 
-// Test libbacktrace when there is no debug info.
+// Test libstacktrail when there is no debug info.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,7 +66,7 @@ static int f3(int mdtest, int f1line ATTRIBUTE_UNUSED,
   struct bdata bdata;
   struct mddata mddata;
   void *data;
-  backtrace_full_callback callback;
+  stacktrail_full_callback callback;
   int i;
   int failed;
   size_t index;
@@ -85,7 +85,7 @@ static int f3(int mdtest, int f1line ATTRIBUTE_UNUSED,
     callback = md_callback_one;
   }
 
-  i = backtrace_full(state, 0, callback, error_callback_one, data);
+  i = stacktrail_full(state, 0, callback, error_callback_one, data);
 
   failed = mdtest ? mddata.bdata.failed : bdata.failed;
 
@@ -107,31 +107,31 @@ static int f3(int mdtest, int f1line ATTRIBUTE_UNUSED,
   stripped_check("test_full", 2, all, "test_full", &failed);
 
   check_that(
-      mdtest ? "backtrace_full noinline mdtest" : "backtrace_full noinline",
+      mdtest ? "stacktrail_full noinline mdtest" : "stacktrail_full noinline",
       !failed);
 
   return failures;
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
-  // What is tested: backtrace_full() on a program without debug
+  // What is tested: stacktrail_full() on a program without debug
   //   information, with and without the flag MOREDATA.
   // Success criteria: the frames have the names of the functions from
   //   the symbol table, and neither file nor line.
   // Why it matters: released programs are often stripped of debug
   //   information; the names alone are still useful.
-  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
-                                 error_callback_create, NULL);
+  state = stacktrail_create_state(argv[0], STACKTRAIL_SUPPORTS_THREADS,
+                                  error_callback_create, NULL);
 
-#if BACKTRACE_SUPPORTED
+#if STACKTRAIL_SUPPORTED
   test_full(0);
 #endif
 
-  state = backtrace_create_state(
-      argv[0], BACKTRACE_SUPPORTS_THREADS | BACKTRACE_FLAG_MOREDATA,
+  state = stacktrail_create_state(
+      argv[0], STACKTRAIL_SUPPORTS_THREADS | STACKTRAIL_FLAG_MOREDATA,
       error_callback_create, NULL);
 
-#if BACKTRACE_SUPPORTED
+#if STACKTRAIL_SUPPORTED
   test_full(1);
 #endif
 

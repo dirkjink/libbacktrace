@@ -2,12 +2,12 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/private/platform_config.h>
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/private/platform_config.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <fcntl.h>
 #include <stdint.h>
@@ -17,20 +17,20 @@
 
 enum { FILE_SIZE = 100 };
 
-#if !LIBBACKTRACE_IS(DOS_PATHS)
+#if !LIBSTACKTRAIL_IS(DOS_PATHS)
 
-static void check_no_view(const char *test, struct backtrace_state *file_state,
+static void check_no_view(const char *test, struct stacktrail_state *file_state,
                           int descriptor, const char *error) {
   struct lookup result;
-  struct backtrace_view view;
+  struct stacktrail_view view;
 
   memset(&result, 0, sizeof result);
-  check_that(test, backtrace_get_view(file_state, descriptor, 0, FILE_SIZE,
-                                      lookup_on_error, &result, &view) == 0);
+  check_that(test, stacktrail_get_view(file_state, descriptor, 0, FILE_SIZE,
+                                       lookup_on_error, &result, &view) == 0);
   check_error(test, &result, error);
 }
 
-#endif  // !LIBBACKTRACE_IS(DOS_PATHS)
+#endif  // !LIBSTACKTRAIL_IS(DOS_PATHS)
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: views of a file, with mmap() and, in the variant "alloc",
@@ -44,8 +44,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   failure without a result of 0 would make them read any memory.
   struct object_file file = {.size = 0};
   struct lookup result;
-  struct backtrace_state *file_state;
-  struct backtrace_view view;
+  struct stacktrail_state *file_state;
+  struct stacktrail_view view;
   char path[1024];
   int descriptor;
 
@@ -55,30 +55,30 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   }
   object_file_path(path, sizeof path, argv[0]);
   object_file_write(&file, path);
-  file_state = backtrace_create_state(NULL, 0, lookup_on_error, &result);
-  descriptor = backtrace_open(path, lookup_on_error, &result, NULL);
+  file_state = stacktrail_create_state(NULL, 0, lookup_on_error, &result);
+  descriptor = stacktrail_open(path, lookup_on_error, &result, NULL);
   if (file_state == NULL || descriptor < 0 ||
-      !backtrace_get_view(file_state, descriptor, 0, FILE_SIZE, lookup_on_error,
-                          &result, &view)) {
+      !stacktrail_get_view(file_state, descriptor, 0, FILE_SIZE,
+                           lookup_on_error, &result, &view)) {
     check_that("view of a file", 0);
     return EXIT_FAILURE;
   }
   check_that("view of a file", memcmp(view.data, file.data, FILE_SIZE) == 0);
-  backtrace_release_view(file_state, &view, lookup_on_error, &result);
+  stacktrail_release_view(file_state, &view, lookup_on_error, &result);
   // At the start of a page and inside of it.
   for (off_t offset = 0; offset <= 1; ++offset) {
     check_that("empty view",
-               backtrace_get_view(file_state, descriptor, offset, 0,
-                                  lookup_on_error, &result, &view) &&
+               stacktrail_get_view(file_state, descriptor, offset, 0,
+                                   lookup_on_error, &result, &view) &&
                    view.data != NULL && view.len == 0);
-    backtrace_release_view(file_state, &view, lookup_on_error, &result);
+    stacktrail_release_view(file_state, &view, lookup_on_error, &result);
     check_that("empty view without an error", result.errors == 0);
   }
   check_that("close the file",
-             backtrace_close(descriptor, lookup_on_error, &result) == 1 &&
+             stacktrail_close(descriptor, lookup_on_error, &result) == 1 &&
                  result.errors == 0);
 
-#if SIZE_MAX == UINT32_MAX && !LIBBACKTRACE_IS(DOS_PATHS)
+#if SIZE_MAX == UINT32_MAX && !LIBSTACKTRAIL_IS(DOS_PATHS)
   // A part of 4 GiB - 1 in a larger file fits size_t, but its pages do not.
   if (sizeof(off_t) == sizeof(uint64_t)) {
     struct lookup large;
@@ -89,8 +89,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
                    ftruncate(descriptor, (off_t)(UINT64_C(5) << 30)) == 0);
     memset(&large, 0, sizeof large);
     check_that("view of all addresses",
-               backtrace_get_view(file_state, descriptor, 0x40, UINT32_MAX,
-                                  lookup_on_error, &large, &view) == 0);
+               stacktrail_get_view(file_state, descriptor, 0x40, UINT32_MAX,
+                                   lookup_on_error, &large, &view) == 0);
     check_error("view of all addresses", &large, "");
     (void)close(descriptor);
   }
@@ -98,10 +98,10 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 
   // The C library of Windows ends the program for a descriptor that is not
   // open.
-#if !LIBBACKTRACE_IS(DOS_PATHS)
+#if !LIBSTACKTRAIL_IS(DOS_PATHS)
   check_no_view("descriptor that is not open", file_state, descriptor, "");
   check_that("close it again",
-             backtrace_close(descriptor, lookup_on_error, &result) == 0);
+             stacktrail_close(descriptor, lookup_on_error, &result) == 0);
   check_error("close it again", &result, "close");
   descriptor = open(path, O_WRONLY);
   check_that("open for writing", descriptor >= 0);

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/testing/fuzz_file.h>
+#include <libstacktrail/testing/fuzz_file.h>
 
 #include <stddef.h>
 #include <stdint.h>

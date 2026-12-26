@@ -3,29 +3,29 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// The backtrace_simple function.
+// The stacktrail_simple function.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <limits.h>
 #include <stdint.h>
 #include <unwind.h>
 
-// The backtrace_simple routine.
+// The stacktrail_simple routine.
 
 // Data passed through _Unwind_Backtrace.
 
-struct backtrace_simple_data {
+struct stacktrail_simple_data {
   // Number of frames to skip.
   int skip;
   // Library state.
-  struct backtrace_state *state;
+  struct stacktrail_state *state;
   // Callback routine.
-  backtrace_simple_callback callback;
+  stacktrail_simple_callback callback;
   // Error callback routine.
-  backtrace_error_callback error_callback;
+  stacktrail_error_callback error_callback;
   // Data to pass to callback routine.
   void *data;
   // Value to return from backtrace.
@@ -39,7 +39,7 @@ struct backtrace_simple_data {
 
 static _Unwind_Reason_Code simple_unwind(struct _Unwind_Context *context,
                                          void *vdata) {
-  struct backtrace_simple_data *bdata = (struct backtrace_simple_data *)vdata;
+  struct stacktrail_simple_data *bdata = (struct stacktrail_simple_data *)vdata;
   uintptr_t pc;
   int ip_before_insn = 0;
 
@@ -70,13 +70,14 @@ static _Unwind_Reason_Code simple_unwind(struct _Unwind_Context *context,
 
 // Get a simple stack backtrace.
 
-int __attribute__((noinline)) backtrace_simple(
-    struct backtrace_state *state, int skip, backtrace_simple_callback callback,
-    backtrace_error_callback error_callback, void *data) {
-  struct backtrace_simple_data bdata;
+int __attribute__((noinline)) stacktrail_simple(
+    struct stacktrail_state *state, int skip,
+    stacktrail_simple_callback callback,
+    stacktrail_error_callback error_callback, void *data) {
+  struct stacktrail_simple_data bdata;
 
   if (error_callback == NULL) {
-    error_callback = backtrace_ignore_error;
+    error_callback = stacktrail_ignore_error;
   }
 
   // Skip the frame of this function too.

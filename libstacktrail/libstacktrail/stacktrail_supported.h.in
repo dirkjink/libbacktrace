@@ -12,31 +12,31 @@
 /// \brief 1 if the backtrace library should work, 0 if it will not.
 ///
 /// Libraries may include this header to make other arrangements.
-#define BACKTRACE_SUPPORTED @BACKTRACE_SUPPORTED@
+#define STACKTRAIL_SUPPORTED @STACKTRAIL_SUPPORTED@
 
 /// \brief 1 if the backtrace library will call malloc as it works, 0 if it
 /// will call mmap instead.
 ///
 /// This may be used to determine whether it is safe to call the backtrace
 /// functions from a signal handler. In general this only applies to calls like
-/// backtrace_full() and backtrace_pcinfo(). It does not apply to
-/// backtrace_simple(), which never calls malloc. It does not apply to
-/// backtrace_print(), which always calls fprintf and therefore malloc.
-#define BACKTRACE_USES_MALLOC @BACKTRACE_USES_MALLOC@
+/// stacktrail_full() and stacktrail_pcinfo(). It does not apply to
+/// stacktrail_simple(), which never calls malloc. It does not apply to
+/// stacktrail_print(), which always calls fprintf and therefore malloc.
+#define STACKTRAIL_USES_MALLOC @STACKTRAIL_USES_MALLOC@
 
 /// \brief 1 if the backtrace library is configured with threading support, 0
 /// if not.
 ///
-/// If this is 0, the THREADED flag of backtrace_create_state() must not be set.
-#define BACKTRACE_SUPPORTS_THREADS @BACKTRACE_SUPPORTS_THREADS@
+/// If this is 0, the THREADED flag of stacktrail_create_state() must not be set.
+#define STACKTRAIL_SUPPORTS_THREADS @STACKTRAIL_SUPPORTS_THREADS@
 
-/// \brief 1 if backtrace_syminfo() will work for variables. It will always
+/// \brief 1 if stacktrail_syminfo() will work for variables. It will always
 /// work for functions.
-#define BACKTRACE_SUPPORTS_DATA @BACKTRACE_SUPPORTS_DATA@
+#define STACKTRAIL_SUPPORTS_DATA @STACKTRAIL_SUPPORTS_DATA@
 
-/// \brief 1 if backtrace_create_state() supports setting the MOREDATA flag.
-#define BACKTRACE_SUPPORTS_MOREDATA 1
+/// \brief 1 if stacktrail_create_state() supports setting the MOREDATA flag.
+#define STACKTRAIL_SUPPORTS_MOREDATA 1
 
-/// \brief 1 if backtrace_create_state() supports setting the FILE_ONLY flag, 0
+/// \brief 1 if stacktrail_create_state() supports setting the FILE_ONLY flag, 0
 /// if not. It is 0 only with the FDPIC ABI.
-#define BACKTRACE_SUPPORTS_FILE_ONLY @BACKTRACE_SUPPORTS_FILE_ONLY@
+#define STACKTRAIL_SUPPORTS_FILE_ONLY @STACKTRAIL_SUPPORTS_FILE_ONLY@

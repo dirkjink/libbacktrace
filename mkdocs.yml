@@ -7,11 +7,11 @@
 # (2027-05-05): use only settings both understand. Zensical ignores MkDocs
 # hooks and plugins it does not reimplement, without an error. Links that
 # leave docs/ are therefore written as GitHub URLs in the documents.
-site_name: libbacktrace
+site_name: stacktrail
 site_description: "A C library that produces symbolic backtraces"
-site_url: https://dirkjink.github.io/libbacktrace/
-repo_url: https://github.com/dirkjink/libbacktrace
-repo_name: dirkjink/libbacktrace
+site_url: https://dirkjink.github.io/stacktrail/
+repo_url: https://github.com/dirkjink/stacktrail
+repo_name: dirkjink/stacktrail
 edit_uri: edit/master/docs/
 
 theme:
@@ -77,6 +77,7 @@ nav:
   - Decisions:
       - "0001: adopt cmake-canonical": decisions/0001-adopt-cmake-canonical.md
       - "0002: platforms and consumers": decisions/0002-platforms-and-consumers.md
+      - "0003: rename to stacktrail": decisions/0003-rename-to-stacktrail.md
   # Copies of the documents that the branch upstream-fixes maintains.
   - Upstream:
       - Branch upstream-fixes: upstream/upstream-fixes.md
@@ -88,5 +89,5 @@ nav:
       - Test evidence: tests/test-evidence.md
       # Copied into the site after the build: gcovr's HTML report and
       # Doxygen's HTML output, one reference per library package.
-      - Coverage report: https://dirkjink.github.io/libbacktrace/coverage/
-      - "API reference: libbacktrace": https://dirkjink.github.io/libbacktrace/api/libbacktrace/
+      - Coverage report: https://dirkjink.github.io/stacktrail/coverage/
+      - "API reference: libstacktrail": https://dirkjink.github.io/stacktrail/api/libstacktrail/

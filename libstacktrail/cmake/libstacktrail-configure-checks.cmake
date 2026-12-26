@@ -5,8 +5,8 @@
 
 # Finds out what the target offers: the headers and functions, and with them
 # which of the alternative sources to compile. Sets the variables of
-# libbacktrace/private/config.h.in and libbacktrace/backtrace_supported.h.in,
-# and libbacktrace_*_sources. Needs libbacktrace_platform, the object file
+# libstacktrail/private/config.h.in and libstacktrail/stacktrail_supported.h.in,
+# and libstacktrail_*_sources. Needs libstacktrail_platform, the object file
 # format, which the package root chooses.
 #
 # The unwinder, the way to read files and the allocator are chosen here and
@@ -22,31 +22,31 @@ include(CheckSymbolExists)
 include(CMakePushCheckState)
 
 cmake_push_check_state(RESET)
-set(CMAKE_REQUIRED_DEFINITIONS ${libbacktrace_feature_macros})
+set(CMAKE_REQUIRED_DEFINITIONS ${libstacktrail_feature_macros})
 list(TRANSFORM CMAKE_REQUIRED_DEFINITIONS PREPEND "-D")
 
 # --- Size of an address -----------------------------------------------------------
-math(EXPR libbacktrace_bits "${CMAKE_SIZEOF_VOID_P} * 8")
-set(libbacktrace_elf_size unused)
-if(libbacktrace_platform STREQUAL "elf")
-  set(libbacktrace_elf_size ${libbacktrace_bits})
+math(EXPR libstacktrail_bits "${CMAKE_SIZEOF_VOID_P} * 8")
+set(libstacktrail_elf_size unused)
+if(libstacktrail_platform STREQUAL "elf")
+  set(libstacktrail_elf_size ${libstacktrail_bits})
 endif()
 
 # --- Stack unwinding --------------------------------------------------------------
 check_c_source_compiles("
   #include <unwind.h>
   static _Unwind_Reason_Code f(struct _Unwind_Context *c, void *p) { (void)c; (void)p; return _URC_NO_REASON; }
-  int main(void) { return (int)_Unwind_Backtrace(f, 0); }" LIBBACKTRACE_HAVE_UNWIND)
+  int main(void) { return (int)_Unwind_Backtrace(f, 0); }" LIBSTACKTRAIL_HAVE_UNWIND)
 check_c_source_compiles("
   #include <unwind.h>
   struct _Unwind_Context *context;
   int main(void) { int before = 0; return (int)_Unwind_GetIPInfo(context, &before); }" HAVE_GETIPINFO)
-if(LIBBACKTRACE_HAVE_UNWIND)
-  set(libbacktrace_unwind_sources libbacktrace/backtrace.c libbacktrace/simple.c)
+if(LIBSTACKTRAIL_HAVE_UNWIND)
+  set(libstacktrail_unwind_sources libstacktrail/stacktrail.c libstacktrail/simple.c)
 else()
-  set(libbacktrace_unwind_sources libbacktrace/nounwind.c)
+  set(libstacktrail_unwind_sources libstacktrail/nounwind.c)
 endif()
-check_c_compiler_flag(-funwind-tables LIBBACKTRACE_HAVE_UNWIND_TABLES)
+check_c_compiler_flag(-funwind-tables LIBSTACKTRAIL_HAVE_UNWIND_TABLES)
 
 # --- Atomic builtins --------------------------------------------------------------
 check_c_source_compiles("
@@ -57,28 +57,28 @@ check_c_source_compiles("
     __sync_lock_release(&i);
     __atomic_store_n(&i, 1, __ATOMIC_RELEASE);
     return __atomic_load_n(&i, __ATOMIC_ACQUIRE);
-  }" LIBBACKTRACE_HAVE_ATOMIC_BUILTINS)
-if(NOT LIBBACKTRACE_HAVE_ATOMIC_BUILTINS)
-  message(FATAL_ERROR "libbacktrace needs a compiler with the builtins __sync_* and __atomic_*")
+  }" LIBSTACKTRAIL_HAVE_ATOMIC_BUILTINS)
+if(NOT LIBSTACKTRAIL_HAVE_ATOMIC_BUILTINS)
+  message(FATAL_ERROR "libstacktrail needs a compiler with the builtins __sync_* and __atomic_*")
 endif()
 
 # --- Reading files and allocating memory ------------------------------------------
-check_symbol_exists(mmap "sys/mman.h" LIBBACKTRACE_HAVE_MMAP)
+check_symbol_exists(mmap "sys/mman.h" LIBSTACKTRAIL_HAVE_MMAP)
 check_c_source_compiles("
   #include <sys/mman.h>
   #if !defined(MAP_ANONYMOUS) && !defined(MAP_ANON)
   #error no MAP_ANONYMOUS
   #endif
-  int main(void) { return 0; }" LIBBACKTRACE_HAVE_MAP_ANONYMOUS)
-if(LIBBACKTRACE_HAVE_MMAP)
-  set(libbacktrace_view_sources libbacktrace/mmapio.c)
+  int main(void) { return 0; }" LIBSTACKTRAIL_HAVE_MAP_ANONYMOUS)
+if(LIBSTACKTRAIL_HAVE_MMAP)
+  set(libstacktrail_view_sources libstacktrail/mmapio.c)
 else()
-  set(libbacktrace_view_sources libbacktrace/read.c)
+  set(libstacktrail_view_sources libstacktrail/read.c)
 endif()
-if(LIBBACKTRACE_HAVE_MMAP AND LIBBACKTRACE_HAVE_MAP_ANONYMOUS)
-  set(libbacktrace_alloc_sources libbacktrace/mmap.c)
+if(LIBSTACKTRAIL_HAVE_MMAP AND LIBSTACKTRAIL_HAVE_MAP_ANONYMOUS)
+  set(libstacktrail_alloc_sources libstacktrail/mmap.c)
 else()
-  set(libbacktrace_alloc_sources libbacktrace/alloc.c)
+  set(libstacktrail_alloc_sources libstacktrail/alloc.c)
 endif()
 
 # --- Headers, functions and variables ---------------------------------------------
@@ -111,32 +111,32 @@ check_c_source_compiles("
   #ifdef __FDPIC__
   #  error FDPIC
   #endif
-  int main(void) { return 0; }" LIBBACKTRACE_HAVE_NO_FDPIC)
+  int main(void) { return 0; }" LIBSTACKTRAIL_HAVE_NO_FDPIC)
 cmake_pop_check_state()
 
-# --- What the public header backtrace_supported.h says ----------------------------
+# --- What the public header stacktrail_supported.h says ----------------------------
 # A reader for another format than the target's never finds the debug
 # information of the running program.
-if(LIBBACKTRACE_HAVE_UNWIND AND libbacktrace_platform_is_native)
-  set(BACKTRACE_SUPPORTED 1)
+if(LIBSTACKTRAIL_HAVE_UNWIND AND libstacktrail_platform_is_native)
+  set(STACKTRAIL_SUPPORTED 1)
 else()
-  set(BACKTRACE_SUPPORTED 0)
+  set(STACKTRAIL_SUPPORTED 0)
 endif()
-if(libbacktrace_alloc_sources STREQUAL "libbacktrace/alloc.c")
-  set(BACKTRACE_USES_MALLOC 1)
+if(libstacktrail_alloc_sources STREQUAL "libstacktrail/alloc.c")
+  set(STACKTRAIL_USES_MALLOC 1)
 else()
-  set(BACKTRACE_USES_MALLOC 0)
+  set(STACKTRAIL_USES_MALLOC 0)
 endif()
-set(BACKTRACE_SUPPORTS_THREADS 1)
-if(libbacktrace_platform STREQUAL "pecoff")
-  set(BACKTRACE_SUPPORTS_DATA 0)
+set(STACKTRAIL_SUPPORTS_THREADS 1)
+if(libstacktrail_platform STREQUAL "pecoff")
+  set(STACKTRAIL_SUPPORTS_DATA 0)
 else()
-  set(BACKTRACE_SUPPORTS_DATA 1)
+  set(STACKTRAIL_SUPPORTS_DATA 1)
 endif()
-if(LIBBACKTRACE_HAVE_NO_FDPIC)
-  set(BACKTRACE_SUPPORTS_FILE_ONLY 1)
+if(LIBSTACKTRAIL_HAVE_NO_FDPIC)
+  set(STACKTRAIL_SUPPORTS_FILE_ONLY 1)
 else()
-  set(BACKTRACE_SUPPORTS_FILE_ONLY 0)
+  set(STACKTRAIL_SUPPORTS_FILE_ONLY 0)
 endif()
-message(STATUS "libbacktrace: platform ${libbacktrace_platform}, sources ${libbacktrace_unwind_sources} "
-               "${libbacktrace_view_sources} ${libbacktrace_alloc_sources}")
+message(STATUS "libstacktrail: platform ${libstacktrail_platform}, sources ${libstacktrail_unwind_sources} "
+               "${libstacktrail_view_sources} ${libstacktrail_alloc_sources}")

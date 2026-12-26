@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <process.h>
 #include <stdint.h>
@@ -33,19 +33,19 @@ static int on_module_frame(void *data, uintptr_t pc, const char *filename,
 }
 
 static void check_module_function(const char *test,
-                                  struct backtrace_state *module_state,
+                                  struct stacktrail_state *module_state,
                                   uintptr_t address) {
   struct lookup result;
   struct frames frames;
 
   memset(&result, 0, sizeof result);
-  (void)backtrace_syminfo(module_state, address, lookup_on_symbol,
-                          lookup_on_error, &result);
+  (void)stacktrail_syminfo(module_state, address, lookup_on_symbol,
+                           lookup_on_error, &result);
   check_symbol(test, &result, "loaded_module_function", address);
   // LOOKUP comes first, so that the error callback can use the same data.
   memset(&frames, 0, sizeof frames);
-  (void)backtrace_pcinfo(module_state, address, on_module_frame,
-                         lookup_on_error, &frames);
+  (void)stacktrail_pcinfo(module_state, address, on_module_frame,
+                          lookup_on_error, &frames);
   check_that(test, frames.right == 1 && frames.lookup.calls == 1 &&
                        frames.lookup.errors == 0);
 }
@@ -62,14 +62,14 @@ static void load_on_error(void *data, const char *message ATTRIBUTE_UNUSED,
   struct loading *loading = data;
 
   if (loading->errors++ == 0) {
-    loading->module = LoadLibraryA(LIBBACKTRACE_TEST_DLL);
+    loading->module = LoadLibraryA(LIBSTACKTRAIL_TEST_DLL);
   }
 }
 
 // A DLL is loaded while the first lookup of a state reads the others, as
 // another thread could do it.
 static void test_loading_during_first_lookup(const char *argv0) {
-  struct backtrace_state *module_state;
+  struct stacktrail_state *module_state;
   struct loading loading;
   HMODULE module;
   char path[1024];
@@ -79,17 +79,17 @@ static void test_loading_during_first_lookup(const char *argv0) {
   object_file_path(path, sizeof path, argv0);
   (void)snprintf(moved_path, sizeof moved_path, "%s.moved", path);
   (void)DeleteFileA(moved_path);
-  if (!CopyFileA(LIBBACKTRACE_TEST_DLL, path, FALSE)) {
+  if (!CopyFileA(LIBSTACKTRAIL_TEST_DLL, path, FALSE)) {
     fprintf(stderr, "CopyFile: error %lu\n", GetLastError());
     exit(EXIT_FAILURE);
   }
   module = LoadLibraryA(path);
   check_that("load a DLL and rename its file",
              module != NULL && MoveFileA(path, moved_path));
-  module_state = backtrace_create_state(argv0, BACKTRACE_FLAG_THREADED,
-                                        load_on_error, &loading);
-  (void)backtrace_syminfo(module_state, (uintptr_t)module, lookup_on_symbol,
-                          load_on_error, &loading);
+  module_state = stacktrail_create_state(argv0, STACKTRAIL_FLAG_THREADED,
+                                         load_on_error, &loading);
+  (void)stacktrail_syminfo(module_state, (uintptr_t)module, lookup_on_symbol,
+                           load_on_error, &loading);
   check_that("DLL loaded by the error callback",
              loading.errors > 0 && loading.module != NULL);
   if (loading.module != NULL) {
@@ -105,12 +105,12 @@ static void test_loading_during_first_lookup(const char *argv0) {
 // Load a copy of the test DLL with the name PATH, look its function up and
 // remove the copy. Returns whether Windows could load it.
 static int check_copy(const char *test, const wchar_t *path) {
-  struct backtrace_state *module_state;
+  struct stacktrail_state *module_state;
   struct lookup result;
   HMODULE module;
   wchar_t original[MAX_PATH];
 
-  (void)MultiByteToWideChar(CP_ACP, 0, LIBBACKTRACE_TEST_DLL, -1, original,
+  (void)MultiByteToWideChar(CP_ACP, 0, LIBSTACKTRAIL_TEST_DLL, -1, original,
                             MAX_PATH);
   if (!CopyFileW(original, path, FALSE)) {
     fprintf(stderr, "CopyFile: error %lu\n", GetLastError());
@@ -122,7 +122,7 @@ static int check_copy(const char *test, const wchar_t *path) {
         (uintptr_t)GetProcAddress(module, "loaded_module_function");
 
     memset(&result, 0, sizeof result);
-    module_state = backtrace_create_state(NULL, 0, lookup_on_error, &result);
+    module_state = stacktrail_create_state(NULL, 0, lookup_on_error, &result);
     check_module_function(test, module_state, address);
     (void)FreeLibrary(module);
   }
@@ -179,15 +179,15 @@ static void test_program_path(void) {
 // With NAME, the first argument, which cannot have the characters of the path,
 // and without a name.
 static int look_main_up(const char *name, int (*program)(int, char **)) {
-  struct backtrace_state *program_state;
+  struct stacktrail_state *program_state;
   struct lookup result;
 
   for (int with_name = 0; with_name <= 1; ++with_name) {
     memset(&result, 0, sizeof result);
-    program_state = backtrace_create_state(with_name ? name : NULL, 0,
-                                           lookup_on_error, &result);
-    (void)backtrace_syminfo(program_state, (uintptr_t)program, lookup_on_symbol,
-                            lookup_on_error, &result);
+    program_state = stacktrail_create_state(with_name ? name : NULL, 0,
+                                            lookup_on_error, &result);
+    (void)stacktrail_syminfo(program_state, (uintptr_t)program,
+                             lookup_on_symbol, lookup_on_error, &result);
     check_symbol("main of a program with such a name", &result, "main",
                  (uintptr_t)program);
   }
@@ -208,8 +208,8 @@ int main(int argc, char **argv) {
   //   name is worse than none.
   const uintptr_t system_function = (uintptr_t)GetProcAddress(
       GetModuleHandleA("kernel32.dll"), "GetTickCount");
-  struct backtrace_state *early;
-  struct backtrace_state *late;
+  struct stacktrail_state *early;
+  struct stacktrail_state *late;
   struct lookup result;
   HMODULE module;
   uintptr_t address;
@@ -218,22 +218,22 @@ int main(int argc, char **argv) {
     return look_main_up(argv[0], main);
   }
   memset(&result, 0, sizeof result);
-  early = backtrace_create_state(argv[0], BACKTRACE_FLAG_THREADED,
-                                 lookup_on_error, &result);
-  (void)backtrace_syminfo(early, system_function, lookup_on_symbol,
-                          lookup_on_error, &result);
+  early = stacktrail_create_state(argv[0], STACKTRAIL_FLAG_THREADED,
+                                  lookup_on_error, &result);
+  (void)stacktrail_syminfo(early, system_function, lookup_on_symbol,
+                           lookup_on_error, &result);
   check_that("function of the system",
              result.calls == 1 && (!result.has_name ||
                                    strcmp(result.name, "GetTickCount") == 0));
 
-  module = LoadLibraryA(LIBBACKTRACE_TEST_DLL);
+  module = LoadLibraryA(LIBSTACKTRAIL_TEST_DLL);
   if (module == NULL) {
     fprintf(stderr, "LoadLibrary: error %lu\n", GetLastError());
     return EXIT_FAILURE;
   }
   address = (uintptr_t)GetProcAddress(module, "loaded_module_function");
   check_module_function("DLL loaded after the first lookup", early, address);
-  late = backtrace_create_state(argv[0], 0, lookup_on_error, &result);
+  late = stacktrail_create_state(argv[0], 0, lookup_on_error, &result);
   check_module_function("DLL loaded before the first lookup", late, address);
   (void)FreeLibrary(module);
   test_loading_during_first_lookup(argv[0]);

@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/testing/dwarf_unit.h>
+#include <libstacktrail/testing/dwarf_unit.h>
 
-#include <libbacktrace/private/platform_config.h>
+#include <libstacktrail/private/platform_config.h>
 
 #include <stdint.h>
 
@@ -680,7 +680,7 @@ struct unit_options plain_unit(int version, uint64_t start) {
 
 void set_big_endian(struct dwarf_unit_sections *sections, int is_big) {
   for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
-    sections->data[i].swap = LIBBACKTRACE_IS(ORDER_BIG) != (is_big != 0);
+    sections->data[i].swap = LIBSTACKTRAIL_IS(ORDER_BIG) != (is_big != 0);
   }
 }
 

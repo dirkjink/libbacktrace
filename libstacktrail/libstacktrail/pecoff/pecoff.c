@@ -6,10 +6,10 @@
 // Get debug data from a PE/COFF file for backtraces. Adapted from elf.c by
 // Tristan Gingold, AdaCore.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/private/platform_config.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/private/platform_config.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -34,7 +34,7 @@
 #    include <psapi.h>
 #  endif
 
-#  if LIBBACKTRACE_IS(CPU_ARM)
+#  if LIBSTACKTRAIL_IS(CPU_ARM)
 #    define NTAPI
 #  else
 #    define NTAPI __stdcall
@@ -185,25 +185,25 @@ struct coff_symbol {
 
 struct coff_syminfo_data {
   // The link to the symbols of the next module.
-  struct backtrace_list_entry link;
+  struct stacktrail_list_entry link;
   // The COFF symbols, sorted by address.
   struct coff_symbol *symbols;
   // The number of symbols.
   size_t count;
 };
 
-static void coff_syminfo(struct backtrace_state *state, uintptr_t addr,
-                         backtrace_syminfo_callback callback,
-                         backtrace_error_callback error_callback, void *data);
-static int coff_update(struct backtrace_state *state);
+static void coff_syminfo(struct stacktrail_state *state, uintptr_t addr,
+                         stacktrail_syminfo_callback callback,
+                         stacktrail_error_callback error_callback, void *data);
+static int coff_update(struct stacktrail_state *state);
 
 // The symbol callback function used as long as no module has symbols.  It looks
 // for DLLs that were loaded later, and reports an error if they have none
 // either.
 
-static void coff_nosyms(struct backtrace_state *state, uintptr_t addr,
-                        backtrace_syminfo_callback callback,
-                        backtrace_error_callback error_callback, void *data) {
+static void coff_nosyms(struct stacktrail_state *state, uintptr_t addr,
+                        stacktrail_syminfo_callback callback,
+                        stacktrail_error_callback error_callback, void *data) {
   // A DLL that was loaded later may be the first module with symbols.
   if (coff_update(state)) {
     coff_syminfo(state, addr, callback, error_callback, data);
@@ -214,10 +214,10 @@ static void coff_nosyms(struct backtrace_state *state, uintptr_t addr,
 
 // A callback function used when we can't find any debug info.
 
-static int coff_nodebug(struct backtrace_state *state, uintptr_t pc,
-                        backtrace_full_callback callback,
-                        backtrace_error_callback error_callback, void *data) {
-  return backtrace_symbol_fileline(
+static int coff_nodebug(struct stacktrail_state *state, uintptr_t pc,
+                        stacktrail_full_callback callback,
+                        stacktrail_error_callback error_callback, void *data) {
+  return stacktrail_symbol_fileline(
       state, pc, coff_nosyms,
       "no debug info in PE/COFF executable (make sure to compile with -g)",
       callback, error_callback, data);
@@ -340,11 +340,11 @@ static int coff_is_function_symbol(const b_coff_internal_symbol *isym) {
 // Initialize the symbol table info for coff_syminfo.
 
 static int coff_initialize_syminfo(
-    struct backtrace_state *state, struct backtrace_base_address base_address,
+    struct stacktrail_state *state, struct stacktrail_base_address base_address,
     int is_64, const b_coff_section_header *sects, size_t sects_num,
     const b_coff_external_symbol *syms, size_t syms_size,
     const unsigned char *strtab, size_t strtab_size,
-    backtrace_error_callback error_callback, void *data,
+    stacktrail_error_callback error_callback, void *data,
     struct coff_syminfo_data *sdata) {
   size_t syms_count;
   char *coff_symstr;
@@ -383,19 +383,19 @@ static int coff_initialize_syminfo(
   }
 
   coff_symbol_size = (coff_symbol_count + 1) * sizeof(struct coff_symbol);
-  coff_symbols = ((struct coff_symbol *)backtrace_alloc(state, coff_symbol_size,
-                                                        error_callback, data));
+  coff_symbols = ((struct coff_symbol *)stacktrail_alloc(
+      state, coff_symbol_size, error_callback, data));
   if (coff_symbols == NULL) {
     return 0;
   }
 
   // Allocate memory for symbols strings.
   if (coff_symstr_len > 0) {
-    coff_symstr =
-        ((char *)backtrace_alloc(state, coff_symstr_len, error_callback, data));
+    coff_symstr = ((char *)stacktrail_alloc(state, coff_symstr_len,
+                                            error_callback, data));
     if (coff_symstr == NULL) {
-      backtrace_free(state, coff_symbols, coff_symbol_size, error_callback,
-                     data);
+      stacktrail_free(state, coff_symbols, coff_symbol_size, error_callback,
+                      data);
       return 0;
     }
   } else {
@@ -444,7 +444,7 @@ static int coff_initialize_syminfo(
       secnum = (int16_t)coff_read2(asym->section_number);
 
       coff_sym->name = name;
-      coff_sym->address = backtrace_add_base(
+      coff_sym->address = stacktrail_add_base(
           (coff_read4(asym->value) + sects[secnum - 1].virtual_address),
           base_address);
       coff_sym++;
@@ -467,10 +467,10 @@ static int coff_initialize_syminfo(
     }
   }
   coff_sym->name = NULL;
-  coff_sym->address = backtrace_add_base(image_end, base_address);
+  coff_sym->address = stacktrail_add_base(image_end, base_address);
 
-  backtrace_qsort(coff_symbols, coff_symbol_count, sizeof(struct coff_symbol),
-                  coff_symbol_compare);
+  stacktrail_qsort(coff_symbols, coff_symbol_count, sizeof(struct coff_symbol),
+                   coff_symbol_compare);
 
   sdata->symbols = coff_symbols;
   sdata->count = coff_symbol_count;
@@ -500,16 +500,16 @@ static int coff_symbol_search(const void *vkey, const void *ventry) {
 // Return the symbol name and value for an ADDR.
 
 static void coff_syminfo(
-    struct backtrace_state *state, uintptr_t addr,
-    backtrace_syminfo_callback callback,
-    backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
-  struct backtrace_list_entry *entry;
+    struct stacktrail_state *state, uintptr_t addr,
+    stacktrail_syminfo_callback callback,
+    stacktrail_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
+  struct stacktrail_list_entry *entry;
   struct coff_symbol *sym = NULL;
 
   (void)coff_update(state);
 
-  for (entry = backtrace_list_load(state, &state->syminfo_data); entry != NULL;
-       entry = backtrace_list_load(state, &entry->next)) {
+  for (entry = stacktrail_list_load(state, &state->syminfo_data); entry != NULL;
+       entry = stacktrail_list_load(state, &entry->next)) {
     const struct coff_syminfo_data *sdata =
         (const struct coff_syminfo_data *)entry;
 
@@ -522,10 +522,10 @@ static void coff_syminfo(
   }
 
   if (sym == NULL) {
-    backtrace_report_symbol(state, callback, data, addr, NULL, 0, 0);
+    stacktrail_report_symbol(state, callback, data, addr, NULL, 0, 0);
   } else {
-    backtrace_report_symbol(state, callback, data, addr, sym->name,
-                            sym->address, 0);
+    stacktrail_report_symbol(state, callback, data, addr, sym->name,
+                             sym->address, 0);
   }
 }
 
@@ -533,26 +533,26 @@ static void coff_syminfo(
 // 0 on failure (in both cases descriptor is closed).  MODULE_HANDLE is the
 // address where the file is loaded, or 0 for the preferred one.
 
-static int coff_add(struct backtrace_state *state, int descriptor,
-                    backtrace_error_callback error_callback, void *data,
+static int coff_add(struct stacktrail_state *state, int descriptor,
+                    stacktrail_error_callback error_callback, void *data,
                     fileline *fileline_fn, int *found_sym, int *found_dwarf,
                     uintptr_t module_handle) {
-  struct backtrace_view fhdr_view;
+  struct stacktrail_view fhdr_view;
   off_t fhdr_off;
   int magic_ok;
   b_coff_file_header fhdr;
   off_t opt_sects_off;
   size_t opt_sects_size;
   unsigned int sects_num;
-  struct backtrace_view sects_view;
+  struct stacktrail_view sects_view;
   int sects_view_valid;
   const b_coff_optional_header *opt_hdr;
   const b_coff_section_header *sects;
-  struct backtrace_view str_view;
+  struct stacktrail_view str_view;
   int str_view_valid;
   size_t str_size;
   off_t str_off;
-  struct backtrace_view syms_view;
+  struct stacktrail_view syms_view;
   off_t syms_off;
   uint64_t syms_size;
   int syms_view_valid;
@@ -561,12 +561,12 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   struct debug_section_info sections[DEBUG_MAX];
   off_t min_offset;
   off_t max_offset;
-  struct backtrace_view debug_view;
+  struct stacktrail_view debug_view;
   int debug_view_valid;
   int is_64;
-  struct backtrace_base_address image_base;
-  struct backtrace_base_address module_base;
-  struct backtrace_base_address base_address;
+  struct stacktrail_base_address image_base;
+  struct stacktrail_base_address module_base;
+  struct stacktrail_base_address base_address;
   struct dwarf_sections dwarf_sections;
 
   *found_sym = 0;
@@ -579,8 +579,8 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   debug_view_valid = 0;
 
   // Map the MS-DOS stub (if any) and extract file header offset.
-  if (!backtrace_get_view(state, descriptor, 0, 0x40, error_callback, data,
-                          &fhdr_view)) {
+  if (!stacktrail_get_view(state, descriptor, 0, 0x40, error_callback, data,
+                           &fhdr_view)) {
     goto fail;
   }
 
@@ -594,12 +594,12 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     }
   }
 
-  backtrace_release_view(state, &fhdr_view, error_callback, data);
+  stacktrail_release_view(state, &fhdr_view, error_callback, data);
 
   // Map the coff file header.
-  if (!backtrace_get_view(state, descriptor, fhdr_off,
-                          sizeof(b_coff_file_header) + 4, error_callback, data,
-                          &fhdr_view)) {
+  if (!stacktrail_get_view(state, descriptor, fhdr_off,
+                           sizeof(b_coff_file_header) + 4, error_callback, data,
+                           &fhdr_view)) {
     goto fail;
   }
 
@@ -615,7 +615,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     // machine is known here: such files are not supported.
     magic_ok = 0;
   }
-  backtrace_release_view(state, &fhdr_view, error_callback, data);
+  stacktrail_release_view(state, &fhdr_view, error_callback, data);
 
   if (!magic_ok) {
     error_callback(data, "executable file is not COFF", 0);
@@ -631,8 +631,8 @@ static int coff_add(struct backtrace_state *state, int descriptor,
 
   // Read the optional header and the section headers.
 
-  if (!backtrace_get_view(state, descriptor, opt_sects_off, opt_sects_size,
-                          error_callback, data, &sects_view)) {
+  if (!stacktrail_get_view(state, descriptor, opt_sects_off, opt_sects_size,
+                           error_callback, data, &sects_view)) {
     goto fail;
   }
   sects_view_valid = 1;
@@ -669,8 +669,8 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     syms_off = fhdr.pointer_to_symbol_table;
     syms_size = (uint64_t)syms_num * SYM_SZ;
 
-    if (!backtrace_get_view(state, descriptor, syms_off, syms_size + 4,
-                            error_callback, data, &syms_view)) {
+    if (!stacktrail_get_view(state, descriptor, syms_off, syms_size + 4,
+                             error_callback, data, &syms_view)) {
       goto fail;
     }
     syms_view_valid = 1;
@@ -682,8 +682,8 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     if (str_size > 4) {
       // Map string table (including the length word).
 
-      if (!backtrace_get_view(state, descriptor, str_off, str_size,
-                              error_callback, data, &str_view)) {
+      if (!stacktrail_get_view(state, descriptor, str_off, str_size,
+                               error_callback, data, &str_view)) {
         goto fail;
       }
       str_view_valid = 1;
@@ -729,8 +729,8 @@ static int coff_add(struct backtrace_state *state, int descriptor,
                                ? s->virtual_size
                                : s->size_of_raw_data;
         if (sections[j].size != 0 &&
-            !backtrace_is_file_range(s->pointer_to_raw_data,
-                                     sections[j].size)) {
+            !stacktrail_is_file_range(s->pointer_to_raw_data,
+                                      sections[j].size)) {
           error_callback(data, "COFF debug section out of range", 0);
           goto fail;
         }
@@ -749,8 +749,8 @@ static int coff_add(struct backtrace_state *state, int descriptor,
       module_base.m = module_handle;
     }
 
-    sdata = ((struct coff_syminfo_data *)backtrace_alloc(state, sizeof *sdata,
-                                                         error_callback, data));
+    sdata = ((struct coff_syminfo_data *)stacktrail_alloc(
+        state, sizeof *sdata, error_callback, data));
     if (sdata == NULL) {
       goto fail;
     }
@@ -759,28 +759,28 @@ static int coff_add(struct backtrace_state *state, int descriptor,
                                  syms_view.data, (size_t)syms_size,
                                  str_view.data, str_size, error_callback, data,
                                  sdata)) {
-      backtrace_free(state, sdata, sizeof *sdata, error_callback, data);
+      stacktrail_free(state, sdata, sizeof *sdata, error_callback, data);
       goto fail;
     }
 
     *found_sym = 1;
 
-    backtrace_list_append(state, &state->syminfo_data, &sdata->link);
+    stacktrail_list_append(state, &state->syminfo_data, &sdata->link);
 
     // The names in the list point into the string table, so it has to stay,
     // even if a later step fails.
     str_view_valid = 0;
   }
 
-  backtrace_release_view(state, &sects_view, error_callback, data);
+  stacktrail_release_view(state, &sects_view, error_callback, data);
   sects_view_valid = 0;
   if (syms_view_valid) {
-    backtrace_release_view(state, &syms_view, error_callback, data);
+    stacktrail_release_view(state, &syms_view, error_callback, data);
     syms_view_valid = 0;
   }
   // Without symbols, only the names of the sections were in the string table.
   if (str_view_valid) {
-    backtrace_release_view(state, &str_view, error_callback, data);
+    stacktrail_release_view(state, &str_view, error_callback, data);
     str_view_valid = 0;
   }
 
@@ -805,21 +805,21 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     }
   }
   if (min_offset == 0 || max_offset == 0) {
-    backtrace_close(descriptor, error_callback, data);
+    stacktrail_close(descriptor, error_callback, data);
     *fileline_fn = coff_nodebug;
     return 1;
   }
 
-  if (!backtrace_get_view(state, descriptor, min_offset,
-                          (uint64_t)(max_offset - min_offset), error_callback,
-                          data, &debug_view)) {
+  if (!stacktrail_get_view(state, descriptor, min_offset,
+                           (uint64_t)(max_offset - min_offset), error_callback,
+                           data, &debug_view)) {
     goto fail;
   }
   debug_view_valid = 1;
 
   // We've read all we need from the executable.  An error is reported, but
   // it doesn't concern the data, and the descriptor is closed anyway.
-  backtrace_close(descriptor, error_callback, data);
+  stacktrail_close(descriptor, error_callback, data);
   descriptor = -1;
 
   for (i = 0; i < (int)DEBUG_MAX; ++i) {
@@ -838,7 +838,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
     base_address.m = module_handle - image_base.m;
   }
 
-  if (!backtrace_dwarf_add(
+  if (!stacktrail_dwarf_add(
           state, base_address, &dwarf_sections,
           0,     // is_bigendian: PE/COFF targets are little-endian
           NULL,  // altlink
@@ -853,19 +853,19 @@ static int coff_add(struct backtrace_state *state, int descriptor,
 
 fail:
   if (sects_view_valid) {
-    backtrace_release_view(state, &sects_view, error_callback, data);
+    stacktrail_release_view(state, &sects_view, error_callback, data);
   }
   if (str_view_valid) {
-    backtrace_release_view(state, &str_view, error_callback, data);
+    stacktrail_release_view(state, &str_view, error_callback, data);
   }
   if (syms_view_valid) {
-    backtrace_release_view(state, &syms_view, error_callback, data);
+    stacktrail_release_view(state, &syms_view, error_callback, data);
   }
   if (debug_view_valid) {
-    backtrace_release_view(state, &debug_view, error_callback, data);
+    stacktrail_release_view(state, &debug_view, error_callback, data);
   }
   if (descriptor != -1) {
-    backtrace_close(descriptor, error_callback, data);
+    stacktrail_close(descriptor, error_callback, data);
   }
   return 0;
 }
@@ -890,7 +890,7 @@ struct coff_known_module {
 // Each state has its own.
 
 struct coff_follower {
-  // The followers of this copy of libbacktrace that are registered.
+  // The followers of this copy of libstacktrail that are registered.
   struct coff_follower *next;
   LDR_UNREGISTER_FUNCTION unregister_func;
   PVOID cookie;
@@ -923,7 +923,7 @@ static int coff_is_known(const struct coff_follower *follower, HMODULE handle,
                          const wchar_t *path) {
   struct coff_known_module *known;
 
-  for (known = backtrace_atomic_load_pointer(&follower->known); known != NULL;
+  for (known = stacktrail_atomic_load_pointer(&follower->known); known != NULL;
        known = known->next) {
     if (known->handle == handle && wcscmp(known->path, path) == 0) {
       return 1;
@@ -932,23 +932,24 @@ static int coff_is_known(const struct coff_follower *follower, HMODULE handle,
   return 0;
 }
 
-static void coff_remember(struct backtrace_state *state,
+static void coff_remember(struct stacktrail_state *state,
                           struct coff_follower *follower, HMODULE handle,
                           const wchar_t *path,
-                          backtrace_error_callback error_callback, void *data) {
+                          stacktrail_error_callback error_callback,
+                          void *data) {
   struct coff_known_module *known;
 
-  known = ((struct coff_known_module *)backtrace_alloc(state, sizeof *known,
-                                                       error_callback, data));
+  known = ((struct coff_known_module *)stacktrail_alloc(state, sizeof *known,
+                                                        error_callback, data));
   if (known == NULL) {
     return;
   }
   known->handle = handle;
   memcpy(known->path, path, sizeof known->path);
   do {
-    known->next = backtrace_atomic_load_pointer(&follower->known);
-  } while (!backtrace_sync_bool_compare_and_swap(&follower->known, known->next,
-                                                 known));
+    known->next = stacktrail_atomic_load_pointer(&follower->known);
+  } while (!stacktrail_sync_bool_compare_and_swap(&follower->known, known->next,
+                                                  known));
 }
 
 // Read the module HANDLE unless FOLLOWER knows it.  FOLLOWER is NULL if the
@@ -956,11 +957,11 @@ static void coff_remember(struct backtrace_state *state,
 // it.  Set *FOUND_SYM if there are symbols, and *FILELINE_FN if there is debug
 // info.
 
-static void coff_add_module(struct backtrace_state *state,
+static void coff_add_module(struct stacktrail_state *state,
                             struct coff_follower *follower, HMODULE handle,
                             int is_read,
-                            backtrace_error_callback error_callback, void *data,
-                            fileline *fileline_fn, int *found_sym) {
+                            stacktrail_error_callback error_callback,
+                            void *data, fileline *fileline_fn, int *found_sym) {
   wchar_t path[MAX_PATH];
   wchar_t path_now[MAX_PATH];
 
@@ -973,7 +974,7 @@ static void coff_add_module(struct backtrace_state *state,
     int descriptor;
 
     descriptor =
-        backtrace_open_module(state, handle, error_callback, data, NULL);
+        stacktrail_open_module(state, handle, error_callback, data, NULL);
     if (descriptor >= 0) {
       fileline module_fileline_fn;
       int module_found_sym;
@@ -1002,10 +1003,10 @@ static void coff_add_module(struct backtrace_state *state,
 // Read all loaded modules like coff_add_module.  The caller has read
 // MAIN_HANDLE.
 
-static void coff_add_modules(struct backtrace_state *state,
+static void coff_add_modules(struct stacktrail_state *state,
                              struct coff_follower *follower,
                              uintptr_t main_handle,
-                             backtrace_error_callback error_callback,
+                             stacktrail_error_callback error_callback,
                              void *data, fileline *fileline_fn,
                              int *found_sym) {
   HMODULE *modules;
@@ -1019,7 +1020,7 @@ static void coff_add_modules(struct backtrace_state *state,
   size = 256 * sizeof *modules;
   failures = 0;
   while (1) {
-    modules = (HMODULE *)backtrace_alloc(state, size, error_callback, data);
+    modules = (HMODULE *)stacktrail_alloc(state, size, error_callback, data);
     if (modules == NULL) {
       return;
     }
@@ -1027,14 +1028,14 @@ static void coff_add_modules(struct backtrace_state *state,
     if (!EnumProcessModules(GetCurrentProcess(), modules, size, &needed)) {
       // The list may have changed while it was read.
       if (++failures == 10) {
-        backtrace_free(state, modules, size, error_callback, data);
+        stacktrail_free(state, modules, size, error_callback, data);
         return;
       }
       needed = size;
     } else if (needed <= size) {
       break;
     }
-    backtrace_free(state, modules, size, error_callback, data);
+    stacktrail_free(state, modules, size, error_callback, data);
     size = needed;
   }
 
@@ -1045,14 +1046,14 @@ static void coff_add_modules(struct backtrace_state *state,
                     fileline_fn, found_sym);
   }
 
-  backtrace_free(state, modules, size, error_callback, data);
+  stacktrail_free(state, modules, size, error_callback, data);
 }
 
 // Read the DLLs that were loaded since the last lookup.  Return whether there
 // were symbols in them.  Errors are ignored: a lookup does not fail because of
 // a DLL that has nothing to do with it.
 
-static int coff_update(struct backtrace_state *state) {
+static int coff_update(struct stacktrail_state *state) {
   struct coff_follower *follower;
   unsigned int first;
   unsigned int end;
@@ -1065,12 +1066,12 @@ static int coff_update(struct backtrace_state *state) {
   if (!state->threaded) {
     return 0;
   }
-  follower = backtrace_atomic_load_pointer(&state->follower);
+  follower = stacktrail_atomic_load_pointer(&state->follower);
   if (follower == NULL) {
     return 0;
   }
-  first = backtrace_atomic_load_int(&follower->number_read);
-  end = backtrace_atomic_load_int(&follower->number_loaded);
+  first = stacktrail_atomic_load_int(&follower->number_read);
+  end = stacktrail_atomic_load_int(&follower->number_loaded);
   if (first == end) {
     return 0;
   }
@@ -1078,35 +1079,36 @@ static int coff_update(struct backtrace_state *state) {
   // The numbers may wrap around.
   if (end - first <= COFF_LOADED_MAX) {
     for (i = first; i != end; ++i) {
-      coff_add_module(
-          state, follower,
-          backtrace_atomic_load_pointer(&follower->loaded[i % COFF_LOADED_MAX]),
-          0, backtrace_ignore_error, NULL, &fileline_fn, &found_sym);
+      coff_add_module(state, follower,
+                      stacktrail_atomic_load_pointer(
+                          &follower->loaded[i % COFF_LOADED_MAX]),
+                      0, stacktrail_ignore_error, NULL, &fileline_fn,
+                      &found_sym);
     }
   }
   // Some handles were overwritten, maybe while they were read.
-  if (backtrace_atomic_load_int(&follower->number_loaded) - first >
+  if (stacktrail_atomic_load_int(&follower->number_loaded) - first >
       COFF_LOADED_MAX) {
-    coff_add_modules(state, follower, 0, backtrace_ignore_error, NULL,
+    coff_add_modules(state, follower, 0, stacktrail_ignore_error, NULL,
                      &fileline_fn, &found_sym);
   }
   if (found_sym) {
-    backtrace_atomic_store_pointer(&state->syminfo_fn, coff_syminfo);
+    stacktrail_atomic_store_pointer(&state->syminfo_fn, coff_syminfo);
   }
 
   // Another thread may have read more.
   do {
-    read = backtrace_atomic_load_int(&follower->number_read);
-  } while ((int)(end - read) > 0 && !backtrace_sync_bool_compare_and_swap(
+    read = stacktrail_atomic_load_int(&follower->number_read);
+  } while ((int)(end - read) > 0 && !stacktrail_sync_bool_compare_and_swap(
                                         &follower->number_read, read, end));
   return found_sym;
 }
 
 // The fileline function of a state with a follower.
 
-static int coff_follow_fileline(struct backtrace_state *state, uintptr_t pc,
-                                backtrace_full_callback callback,
-                                backtrace_error_callback error_callback,
+static int coff_follow_fileline(struct stacktrail_state *state, uintptr_t pc,
+                                stacktrail_full_callback callback,
+                                stacktrail_error_callback error_callback,
                                 void *data) {
   (void)coff_update(state);
   // This looks for line numbers itself.
@@ -1129,18 +1131,18 @@ static VOID CALLBACK dll_notification(ULONG reason,
   }
 
   // The lock keeps other threads out, so nobody else changes the number.
-  backtrace_atomic_store_pointer(
+  stacktrail_atomic_store_pointer(
       &follower->loaded[follower->number_loaded % COFF_LOADED_MAX],
       (HMODULE)dll->dll_base);
-  (void)backtrace_sync_fetch_and_add(&follower->number_loaded, 1);
+  (void)stacktrail_sync_fetch_and_add(&follower->number_loaded, 1);
 }
 
 // Give STATE a follower and ask Windows to call dll_notification for it.
 // Without this, only the DLLs that are loaded later are missing, so this is
 // not an error, except that a lack of memory is reported.
 
-static void coff_follow(struct backtrace_state *state,
-                        backtrace_error_callback error_callback, void *data) {
+static void coff_follow(struct stacktrail_state *state,
+                        stacktrail_error_callback error_callback, void *data) {
   HMODULE nt_dll_handle;
   LDR_REGISTER_FUNCTION register_func;
   LDR_UNREGISTER_FUNCTION unregister_func;
@@ -1160,8 +1162,8 @@ static void coff_follow(struct backtrace_state *state,
     return;
   }
 
-  follower = ((struct coff_follower *)backtrace_alloc(state, sizeof *follower,
-                                                      error_callback, data));
+  follower = ((struct coff_follower *)stacktrail_alloc(state, sizeof *follower,
+                                                       error_callback, data));
   if (follower == NULL) {
     return;
   }
@@ -1169,8 +1171,9 @@ static void coff_follow(struct backtrace_state *state,
   follower->unregister_func = unregister_func;
 
   // Another thread may initialize STATE at the same time.
-  if (!backtrace_sync_bool_compare_and_swap(&state->follower, NULL, follower)) {
-    backtrace_free(state, follower, sizeof *follower, error_callback, data);
+  if (!stacktrail_sync_bool_compare_and_swap(&state->follower, NULL,
+                                             follower)) {
+    stacktrail_free(state, follower, sizeof *follower, error_callback, data);
     return;
   }
 
@@ -1180,12 +1183,12 @@ static void coff_follow(struct backtrace_state *state,
   }
 
   do {
-    follower->next = backtrace_atomic_load_pointer(&coff_followers);
-  } while (!backtrace_sync_bool_compare_and_swap(&coff_followers,
-                                                 follower->next, follower));
+    follower->next = stacktrail_atomic_load_pointer(&coff_followers);
+  } while (!stacktrail_sync_bool_compare_and_swap(&coff_followers,
+                                                  follower->next, follower));
 }
 
-// Runs when the module with this copy of libbacktrace is unloaded, which can
+// Runs when the module with this copy of libstacktrail is unloaded, which can
 // be a plugin.  Windows would go on calling dll_notification, whose code is
 // gone then, and the program would crash.  What is left of the states is lost
 // like the states themselves.
@@ -1221,7 +1224,7 @@ __attribute__((destructor)) static void unregister_dll_notifications(void) {
 
 // Only the program itself is read.
 
-static int coff_update(struct backtrace_state *state ATTRIBUTE_UNUSED) {
+static int coff_update(struct stacktrail_state *state ATTRIBUTE_UNUSED) {
   return 0;
 }
 
@@ -1229,7 +1232,7 @@ static int coff_update(struct backtrace_state *state ATTRIBUTE_UNUSED) {
 
 #ifdef HAVE_WINDOWS_H
 // Return the handle of the loaded module whose file is FILENAME, which is a
-// DLL if libbacktrace is used for the symbols of a DLL.  Return the handle
+// DLL if libstacktrail is used for the symbols of a DLL.  Return the handle
 // of the executable if there is no such module.
 
 static HMODULE coff_module_handle(const char *filename) {
@@ -1256,10 +1259,10 @@ static HMODULE coff_module_handle(const char *filename) {
 // and debug info and, on Windows, those of the loaded DLLs, unless the state is
 // for a single file.
 
-int backtrace_initialize(struct backtrace_state *state,
-                         const char *filename ATTRIBUTE_UNUSED, int descriptor,
-                         backtrace_error_callback error_callback, void *data,
-                         fileline *fileline_fn) {
+int stacktrail_initialize(struct stacktrail_state *state,
+                          const char *filename ATTRIBUTE_UNUSED, int descriptor,
+                          stacktrail_error_callback error_callback, void *data,
+                          fileline *fileline_fn) {
   int ret;
   int found_sym;
   int found_dwarf;
@@ -1291,18 +1294,18 @@ int backtrace_initialize(struct backtrace_state *state,
     // a DLL at any time.
     if (state->threaded && module_handle == (uintptr_t)GetModuleHandle(NULL)) {
       coff_follow(state, error_callback, data);
-      follower = backtrace_atomic_load_pointer(&state->follower);
+      follower = stacktrail_atomic_load_pointer(&state->follower);
     }
     coff_add_modules(state, follower, module_handle, error_callback, data,
                      &coff_fileline_fn, &found_sym);
   }
 #endif  // defined(HAVE_PSAPI_H)
 
-  *fileline_fn = backtrace_publish(state, found_sym, coff_syminfo, coff_nosyms,
-                                   coff_fileline_fn, coff_nodebug);
+  *fileline_fn = stacktrail_publish(state, found_sym, coff_syminfo, coff_nosyms,
+                                    coff_fileline_fn, coff_nodebug);
 #ifdef HAVE_PSAPI_H
   if (state->threaded &&
-      backtrace_atomic_load_pointer(&state->follower) != NULL) {
+      stacktrail_atomic_load_pointer(&state->follower) != NULL) {
     *fileline_fn = coff_follow_fileline;
   }
 #endif

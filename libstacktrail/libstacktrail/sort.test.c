@@ -3,11 +3,11 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Test for libbacktrace internal sort function.
+// Test for libstacktrail internal sort function.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <stddef.h>
 #include <stdio.h>
@@ -107,7 +107,7 @@ static void make_slow_keys(void) {
     order[i] = i;
     slow_keys[i] = LARGE;
   }
-  backtrace_qsort(order, LARGE, sizeof order[0], compare_undecided);
+  stacktrail_qsort(order, LARGE, sizeof order[0], compare_undecided);
 }
 
 // Sort elements of WORDS ints: a key, the index in KEYS, and further ones that
@@ -134,7 +134,7 @@ static int sorts_large(const int *keys, size_t words) {
     }
   }
   comparisons = 0;
-  backtrace_qsort(elements, LARGE, words * sizeof(int), compare);
+  stacktrail_qsort(elements, LARGE, words * sizeof(int), compare);
   if (comparisons > MAX_COMPARISONS) {
     fprintf(stderr, "%zu comparisons\n", comparisons);
     return 0;
@@ -183,7 +183,7 @@ static int test_large(void) {
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
-  // What is tested: backtrace_qsort() on small arrays that are sorted,
+  // What is tested: stacktrail_qsort() on small arrays that are sorted,
   //   reversed, mixed or have equal elements; and on large ones with elements
   //   of several sizes, also in an order that is slow for a quicksort, for
   //   which it changes to a heapsort.
@@ -199,7 +199,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   failures = 0;
   for (i = 0; i < sizeof tests / sizeof tests[0]; i++) {
     memcpy(a, tests[i].input, tests[i].count * sizeof(int));
-    backtrace_qsort(a, tests[i].count, sizeof(int), compare);
+    stacktrail_qsort(a, tests[i].count, sizeof(int), compare);
     if (memcmp(a, tests[i].output, tests[i].count * sizeof(int)) != 0) {
       size_t j;
 

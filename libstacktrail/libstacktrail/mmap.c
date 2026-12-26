@@ -5,9 +5,9 @@
 
 // Memory allocation with mmap.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <errno.h>
 #include <stdint.h>
@@ -34,27 +34,27 @@ extern int getpagesize(void);
 
 // A list of free memory blocks.
 
-struct backtrace_freelist_struct {
+struct stacktrail_freelist_struct {
   // Next on list.
-  struct backtrace_freelist_struct *next;
+  struct stacktrail_freelist_struct *next;
   // Size of this block, including this structure.
   size_t size;
 };
 
-// Free memory allocated by backtrace_alloc.
+// Free memory allocated by stacktrail_alloc.
 
-static void backtrace_free_locked(struct backtrace_state *state, void *addr,
-                                  size_t size) {
+static void stacktrail_free_locked(struct stacktrail_state *state, void *addr,
+                                   size_t size) {
   // Just leak small blocks.  We don't have to be perfect.  Don't put
   // more than 16 entries on the free list, to avoid wasting time
   // searching when allocating a block.  If we have more than 16
   // entries, leak the smallest entry.
 
-  if (size >= sizeof(struct backtrace_freelist_struct)) {
+  if (size >= sizeof(struct stacktrail_freelist_struct)) {
     size_t c;
-    struct backtrace_freelist_struct **ppsmall;
-    struct backtrace_freelist_struct **pp;
-    struct backtrace_freelist_struct *p;
+    struct stacktrail_freelist_struct **ppsmall;
+    struct stacktrail_freelist_struct **pp;
+    struct stacktrail_freelist_struct *p;
 
     c = 0;
     ppsmall = NULL;
@@ -71,7 +71,7 @@ static void backtrace_free_locked(struct backtrace_state *state, void *addr,
       *ppsmall = (*ppsmall)->next;
     }
 
-    p = (struct backtrace_freelist_struct *)addr;
+    p = (struct stacktrail_freelist_struct *)addr;
     p->next = state->freelist;
     p->size = size;
     state->freelist = p;
@@ -81,30 +81,30 @@ static void backtrace_free_locked(struct backtrace_state *state, void *addr,
 // The start of the pages that a state with FILE_ONLY got from the system.  The
 // memory for the callers begins BLOCK_HEAD_SIZE behind it, at a multiple of 8.
 
-struct backtrace_block {
-  struct backtrace_block *next;
+struct stacktrail_block {
+  struct stacktrail_block *next;
   size_t size;
 };
 
-enum { BLOCK_HEAD_SIZE = (sizeof(struct backtrace_block) + 7) / 8 * 8 };
+enum { BLOCK_HEAD_SIZE = (sizeof(struct stacktrail_block) + 7) / 8 * 8 };
 
-static void record_block(struct backtrace_state *state,
-                         struct backtrace_block *block, size_t size) {
+static void record_block(struct stacktrail_state *state,
+                         struct stacktrail_block *block, size_t size) {
   block->size = size;
   do {
-    block->next = backtrace_atomic_load_pointer(&state->blocks);
-  } while (!backtrace_sync_bool_compare_and_swap(&state->blocks, block->next,
-                                                 block));
+    block->next = stacktrail_atomic_load_pointer(&state->blocks);
+  } while (!stacktrail_sync_bool_compare_and_swap(&state->blocks, block->next,
+                                                  block));
 }
 
 // Allocate memory like malloc.  If ERROR_CALLBACK is NULL, don't
 // report an error.
 
-void *backtrace_alloc(struct backtrace_state *state, size_t size,
-                      backtrace_error_callback error_callback, void *data) {
+void *stacktrail_alloc(struct stacktrail_state *state, size_t size,
+                       stacktrail_error_callback error_callback, void *data) {
   void *ret;
   int locked;
-  struct backtrace_freelist_struct **pp;
+  struct stacktrail_freelist_struct **pp;
   size_t pagesize;
   size_t asksize = 0;
   size_t head;
@@ -114,19 +114,19 @@ void *backtrace_alloc(struct backtrace_state *state, size_t size,
 
   // If we can acquire the lock, then see if there is space on the
   // free list.  If we can't acquire the lock, drop straight into
-  // using mmap.  backtrace_sync_lock_test_and_set returns the old state of
+  // using mmap.  stacktrail_sync_lock_test_and_set returns the old state of
   // the lock, so we have acquired it if it returns 0.
 
   if (!state->threaded) {
     locked = 1;
   } else {
-    locked = backtrace_sync_lock_test_and_set(&state->lock_alloc, 1) == 0;
+    locked = stacktrail_sync_lock_test_and_set(&state->lock_alloc, 1) == 0;
   }
 
   if (locked) {
     for (pp = &state->freelist; *pp != NULL; pp = &(*pp)->next) {
       if ((*pp)->size >= size) {
-        struct backtrace_freelist_struct *p;
+        struct stacktrail_freelist_struct *p;
 
         p = *pp;
         *pp = p->next;
@@ -135,7 +135,7 @@ void *backtrace_alloc(struct backtrace_state *state, size_t size,
         // is more than 8 bytes.
         size = (size + 7) & ~(size_t)7;
         if (size < p->size) {
-          backtrace_free_locked(state, (char *)p + size, p->size - size);
+          stacktrail_free_locked(state, (char *)p + size, p->size - size);
         }
 
         ret = (void *)p;
@@ -145,7 +145,7 @@ void *backtrace_alloc(struct backtrace_state *state, size_t size,
     }
 
     if (state->threaded) {
-      backtrace_sync_lock_release(&state->lock_alloc);
+      stacktrail_sync_lock_release(&state->lock_alloc);
     }
   }
 
@@ -168,14 +168,14 @@ void *backtrace_alloc(struct backtrace_state *state, size_t size,
       }
     } else {
       if (state->file_only) {
-        record_block(state, (struct backtrace_block *)page, asksize);
+        record_block(state, (struct stacktrail_block *)page, asksize);
         page = (char *)page + head;
         asksize -= head;
       }
       size = (size + 7) & ~(size_t)7;
       if (size < asksize) {
-        backtrace_free(state, (char *)page + size, asksize - size,
-                       error_callback, data);
+        stacktrail_free(state, (char *)page + size, asksize - size,
+                        error_callback, data);
       }
 
       ret = page;
@@ -185,11 +185,11 @@ void *backtrace_alloc(struct backtrace_state *state, size_t size,
   return ret;
 }
 
-// Free memory allocated by backtrace_alloc.
+// Free memory allocated by stacktrail_alloc.
 
-void backtrace_free(struct backtrace_state *state, void *mem, size_t size,
-                    backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
-                    void *data ATTRIBUTE_UNUSED) {
+void stacktrail_free(struct stacktrail_state *state, void *mem, size_t size,
+                     stacktrail_error_callback error_callback ATTRIBUTE_UNUSED,
+                     void *data ATTRIBUTE_UNUSED) {
   int locked;
 
   // Like free, accept a NULL pointer.  After a failed allocation
@@ -220,30 +220,30 @@ void backtrace_free(struct backtrace_state *state, void *mem, size_t size,
 
   // If we can acquire the lock, add the new space to the free list.
   // If we can't acquire the lock, just leak the memory.
-  // backtrace_sync_lock_test_and_set returns the old state of the lock, so we
+  // stacktrail_sync_lock_test_and_set returns the old state of the lock, so we
   // have acquired it if it returns 0.
 
   if (!state->threaded) {
     locked = 1;
   } else {
-    locked = backtrace_sync_lock_test_and_set(&state->lock_alloc, 1) == 0;
+    locked = stacktrail_sync_lock_test_and_set(&state->lock_alloc, 1) == 0;
   }
 
   if (locked) {
-    backtrace_free_locked(state, mem, size);
+    stacktrail_free_locked(state, mem, size);
 
     if (state->threaded) {
-      backtrace_sync_lock_release(&state->lock_alloc);
+      stacktrail_sync_lock_release(&state->lock_alloc);
     }
   }
 }
 
 // Grow VEC by SIZE bytes.
 
-void *backtrace_vector_grow(struct backtrace_state *state,
-                            struct backtrace_vector *vec, size_t size,
-                            backtrace_error_callback error_callback,
-                            void *data) {
+void *stacktrail_vector_grow(struct stacktrail_state *state,
+                             struct stacktrail_vector *vec, size_t size,
+                             stacktrail_error_callback error_callback,
+                             void *data) {
   void *ret;
 
   if (size > vec->alc) {
@@ -264,14 +264,14 @@ void *backtrace_vector_grow(struct backtrace_state *state,
       alc *= 2;
       alc = (alc + pagesize - 1) & ~(pagesize - 1);
     }
-    base = backtrace_alloc(state, alc, error_callback, data);
+    base = stacktrail_alloc(state, alc, error_callback, data);
     if (base == NULL) {
       return NULL;
     }
     if (vec->base != NULL) {
       memcpy(base, vec->base, vec->size);
-      backtrace_free(state, vec->base, vec->size + vec->alc, error_callback,
-                     data);
+      stacktrail_free(state, vec->base, vec->size + vec->alc, error_callback,
+                      data);
     }
     vec->base = base;
     vec->alc = alc - vec->size;
@@ -285,11 +285,11 @@ void *backtrace_vector_grow(struct backtrace_state *state,
 
 // Finish the current allocation on VEC.
 
-void *backtrace_vector_finish(struct backtrace_state *state ATTRIBUTE_UNUSED,
-                              struct backtrace_vector *vec,
-                              backtrace_error_callback error_callback
-                                  ATTRIBUTE_UNUSED,
-                              void *data ATTRIBUTE_UNUSED) {
+void *stacktrail_vector_finish(struct stacktrail_state *state ATTRIBUTE_UNUSED,
+                               struct stacktrail_vector *vec,
+                               stacktrail_error_callback error_callback
+                                   ATTRIBUTE_UNUSED,
+                               void *data ATTRIBUTE_UNUSED) {
   void *ret;
 
   ret = vec->base;
@@ -300,10 +300,10 @@ void *backtrace_vector_finish(struct backtrace_state *state ATTRIBUTE_UNUSED,
 
 // Release any extra space allocated for VEC.
 
-int backtrace_vector_release(struct backtrace_state *state,
-                             struct backtrace_vector *vec,
-                             backtrace_error_callback error_callback,
-                             void *data) {
+int stacktrail_vector_release(struct stacktrail_state *state,
+                              struct stacktrail_vector *vec,
+                              stacktrail_error_callback error_callback,
+                              void *data) {
   size_t size;
   size_t alc;
   size_t aligned;
@@ -315,7 +315,8 @@ int backtrace_vector_release(struct backtrace_state *state,
   aligned = (size + 7) & ~(size_t)7;
   alc -= aligned - size;
 
-  backtrace_free(state, (char *)vec->base + aligned, alc, error_callback, data);
+  stacktrail_free(state, (char *)vec->base + aligned, alc, error_callback,
+                  data);
   vec->alc = 0;
   if (vec->size == 0) {
     vec->base = NULL;
@@ -325,9 +326,9 @@ int backtrace_vector_release(struct backtrace_state *state,
 
 // Free all memory of STATE.  STATE is in one of the blocks.
 
-void backtrace_free_all(struct backtrace_state *state) {
-  struct backtrace_block *block;
-  struct backtrace_block *next;
+void stacktrail_free_all(struct stacktrail_state *state) {
+  struct stacktrail_block *block;
+  struct stacktrail_block *next;
 
   for (block = state->blocks; block != NULL; block = next) {
     next = block->next;

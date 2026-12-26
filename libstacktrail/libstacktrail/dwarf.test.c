@@ -2,13 +2,13 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Test for libbacktrace library.
+// Test for libstacktrail library.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <assert.h>
 #include <stdint.h>
@@ -28,19 +28,19 @@ static int test_vector_release(void) {
   int res;
   int failed;
 
-  struct backtrace_vector vec;
+  struct stacktrail_vector vec;
 
   memset(&vec, 0, sizeof vec);
 
-  backtrace_vector_grow(state, &vec, 100, error_callback, NULL);
+  stacktrail_vector_grow(state, &vec, 100, error_callback, NULL);
   vec.alc += vec.size;
   vec.size = 0;
 
   count = 0;
-  res = backtrace_vector_release(state, &vec, error_callback, NULL);
+  res = stacktrail_vector_release(state, &vec, error_callback, NULL);
   failed = res != 1 || count != 0 || vec.base != NULL;
 
-  check_that("unittest backtrace_vector_release size == 0", !failed);
+  check_that("unittest stacktrail_vector_release size == 0", !failed);
 
   return failures;
 }
@@ -53,14 +53,14 @@ static int test_free_null(void) {
   int failed;
 
   count = 0;
-  backtrace_free(state, NULL, 784, error_callback, NULL);
-  p = backtrace_alloc(state, 16, error_callback, NULL);
+  stacktrail_free(state, NULL, 784, error_callback, NULL);
+  p = stacktrail_alloc(state, 16, error_callback, NULL);
   failed = count != 0 || p == NULL;
   if (p != NULL) {
-    backtrace_free(state, p, 16, error_callback, NULL);
+    stacktrail_free(state, p, 16, error_callback, NULL);
   }
 
-  check_that("unittest backtrace_free NULL", !failed);
+  check_that("unittest stacktrail_free NULL", !failed);
 
   return failures;
 }
@@ -153,8 +153,8 @@ static int test_file_names(int version, const char *comp_dir,
   struct section info;
   struct section line;
   struct dwarf_sections sections;
-  struct backtrace_base_address base_address;
-  struct backtrace_state *dwarf_state;
+  struct stacktrail_base_address base_address;
+  struct stacktrail_state *dwarf_state;
   fileline fileline_fn;
   char got_r[64];
   char got_m[64];
@@ -218,10 +218,10 @@ static int test_file_names(int version, const char *comp_dir,
   count = 0;
   got_r[0] = '\0';
   got_m[0] = '\0';
-  dwarf_state = backtrace_create_state(NULL, BACKTRACE_SUPPORTS_THREADS,
-                                       error_callback_create, NULL);
-  failed = !backtrace_dwarf_add(dwarf_state, base_address, &sections, 0, NULL,
-                                error_callback, NULL, &fileline_fn, NULL);
+  dwarf_state = stacktrail_create_state(NULL, STACKTRAIL_SUPPORTS_THREADS,
+                                        error_callback_create, NULL);
+  failed = !stacktrail_dwarf_add(dwarf_state, base_address, &sections, 0, NULL,
+                                 error_callback, NULL, &fileline_fn, NULL);
   if (!failed) {
     fileline_fn(dwarf_state, 0x1004, filename_callback, error_callback, got_r);
     fileline_fn(dwarf_state, 0x1014, filename_callback, error_callback, got_m);
@@ -246,16 +246,17 @@ static int test_file_names(int version, const char *comp_dir,
 
 // A syminfo function that knows one symbol.
 
-static void fake_syminfo(
-    struct backtrace_state *fake_state, uintptr_t pc,
-    backtrace_syminfo_callback callback,
-    backtrace_error_callback fake_error_callback ATTRIBUTE_UNUSED, void *data) {
-  struct backtrace_moredata md;
+static void fake_syminfo(struct stacktrail_state *fake_state, uintptr_t pc,
+                         stacktrail_syminfo_callback callback,
+                         stacktrail_error_callback fake_error_callback
+                             ATTRIBUTE_UNUSED,
+                         void *data) {
+  struct stacktrail_moredata md;
 
   if (fake_state->moredata) {
     memset(&md, 0, sizeof md);
-    md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-    md.backtrace_data = data;
+    md.stacktrail_version = STACKTRAIL_MOREDATA_VERSION;
+    md.stacktrail_data = data;
     data = &md;
   }
   if (pc == FAKE_SYMBOL_PC) {
@@ -267,10 +268,10 @@ static void fake_syminfo(
 
 // A syminfo function for a program without a symbol table.
 
-static void fake_nosyms(struct backtrace_state *fake_state ATTRIBUTE_UNUSED,
+static void fake_nosyms(struct stacktrail_state *fake_state ATTRIBUTE_UNUSED,
                         uintptr_t pc ATTRIBUTE_UNUSED,
-                        backtrace_syminfo_callback callback ATTRIBUTE_UNUSED,
-                        backtrace_error_callback fake_error_callback,
+                        stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
+                        stacktrail_error_callback fake_error_callback,
                         void *data) {
   fake_error_callback(data, "no symbol table", -1);
 }
@@ -289,9 +290,9 @@ static int symname_callback(void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
 static int symname_callback_moredata(void *vdata, uintptr_t pc,
                                      const char *filename, int lineno,
                                      const char *function) {
-  struct backtrace_moredata *md = (struct backtrace_moredata *)vdata;
+  struct stacktrail_moredata *md = (struct stacktrail_moredata *)vdata;
 
-  return symname_callback(md->backtrace_data, pc, filename, lineno, function);
+  return symname_callback(md->stacktrail_data, pc, filename, lineno, function);
 }
 
 // Look up PC in a state that has debug info, but none for PC.  The function
@@ -301,8 +302,8 @@ static int test_symbol_fallback(const char *name, int moredata,
                                 syminfo syminfo_fn, uintptr_t pc,
                                 const char *want) {
   struct dwarf_sections sections;
-  struct backtrace_base_address base_address;
-  struct backtrace_state *dwarf_state;
+  struct stacktrail_base_address base_address;
+  struct stacktrail_state *dwarf_state;
   fileline fileline_fn;
   char got[64];
   char test[64];
@@ -312,13 +313,13 @@ static int test_symbol_fallback(const char *name, int moredata,
   memset(&base_address, 0, sizeof base_address);
   count = 0;
   got[0] = '\0';
-  dwarf_state = backtrace_create_state(
+  dwarf_state = stacktrail_create_state(
       NULL,
-      (BACKTRACE_SUPPORTS_THREADS | (moredata ? BACKTRACE_FLAG_MOREDATA : 0)),
+      (STACKTRAIL_SUPPORTS_THREADS | (moredata ? STACKTRAIL_FLAG_MOREDATA : 0)),
       error_callback_create, NULL);
   dwarf_state->syminfo_fn = syminfo_fn;
-  failed = !backtrace_dwarf_add(dwarf_state, base_address, &sections, 0, NULL,
-                                error_callback, NULL, &fileline_fn, NULL);
+  failed = !stacktrail_dwarf_add(dwarf_state, base_address, &sections, 0, NULL,
+                                 error_callback, NULL, &fileline_fn, NULL);
   if (!failed) {
     fileline_fn(dwarf_state, pc,
                 moredata ? symname_callback_moredata : symname_callback,
@@ -349,8 +350,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   backtrace of a real program does not cover them.
   int i;
 
-  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
-                                 error_callback_create, NULL);
+  state = stacktrail_create_state(argv[0], STACKTRAIL_SUPPORTS_THREADS,
+                                  error_callback_create, NULL);
 
   test_vector_release();
   test_free_null();

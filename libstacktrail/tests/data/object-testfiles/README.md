@@ -1,8 +1,8 @@
 # Expected output for object-testfiles
 
-What libbacktrace has to report for files that other tools built. The tests
-`libbacktrace.object_testfiles.test.*`
-([source](../../../libbacktrace/object_testfiles.test.c)) read them.
+What libstacktrail has to report for files that other tools built. The tests
+`libstacktrail.object_testfiles.test.*`
+([source](../../../libstacktrail/object_testfiles.test.c)) read them.
 
 ## Where the input comes from
 
@@ -26,8 +26,8 @@ pcinfo 0x67a
   frame -:0 main
 ```
 
-A line without indentation is a lookup with `backtrace_syminfo()` or
-`backtrace_pcinfo()`. The indented lines are its result, in this order:
+A line without indentation is a lookup with `stacktrail_syminfo()` or
+`stacktrail_pcinfo()`. The indented lines are its result, in this order:
 
 - `symbol <name> <start> <size>`; the size is 0 where the format has none
 - `frame <file>:<line> <function>`, inlined functions first
@@ -63,4 +63,4 @@ those of single files; these are in several:
 Change the commit here, in `docs/TOOLSET.md` and in
 `.github/workflows/build.yml`. Where a test then fails, compare the new result with
 the tools above before changing the expected output. The input files that the tests read are
-listed in `libbacktrace/cmake/libbacktrace-unit-tests.cmake`.
+listed in `libstacktrail/cmake/libstacktrail-unit-tests.cmake`.

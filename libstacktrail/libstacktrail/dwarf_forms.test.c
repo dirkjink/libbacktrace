@@ -2,14 +2,14 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/dwarf_unit.h>
-#include <libbacktrace/testing/instrumented_alloc.h>
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/dwarf_unit.h>
+#include <libstacktrail/testing/instrumented_alloc.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <assert.h>
 #include <stdint.h>
@@ -21,18 +21,18 @@ enum { START = 0x1000, INLINED = START + 0x24 };
 
 // A state with the units of SECTIONS, which stay in use. The other file of
 // the debug information, ALTERNATE, may be null.
-static struct backtrace_state *read_units(
+static struct stacktrail_state *read_units(
     const struct dwarf_unit_sections *sections,
     const struct dwarf_unit_sections *alternate, int is_big, int flags,
     struct lookup *result) {
   const struct dwarf_unit_sections *const all[] = {alternate, sections};
-  struct backtrace_base_address base_address;
+  struct stacktrail_base_address base_address;
   struct dwarf_data *alternate_data = NULL;
-  struct backtrace_state *dwarf_state;
+  struct stacktrail_state *dwarf_state;
   fileline fileline_fn = NULL;
 
   memset(&base_address, 0, sizeof base_address);
-  dwarf_state = backtrace_create_state(NULL, flags, lookup_on_error, result);
+  dwarf_state = stacktrail_create_state(NULL, flags, lookup_on_error, result);
   if (dwarf_state == NULL) {
     return NULL;
   }
@@ -46,10 +46,10 @@ static struct backtrace_state *read_units(
       data.data[j] = all[i]->data[j].data;
       data.size[j] = all[i]->data[j].size;
     }
-    if (!backtrace_dwarf_add(dwarf_state, base_address, &data, is_big,
-                             i == 1 ? alternate_data : NULL, lookup_on_error,
-                             result, &fileline_fn,
-                             i == 0 ? &alternate_data : NULL)) {
+    if (!stacktrail_dwarf_add(dwarf_state, base_address, &data, is_big,
+                              i == 1 ? alternate_data : NULL, lookup_on_error,
+                              result, &fileline_fn,
+                              i == 0 ? &alternate_data : NULL)) {
       return NULL;
     }
   }
@@ -61,13 +61,13 @@ static struct lookup look_up(const struct dwarf_unit_sections *sections,
                              const struct dwarf_unit_sections *alternate,
                              int is_big, uintptr_t address) {
   struct lookup result;
-  struct backtrace_state *dwarf_state;
+  struct stacktrail_state *dwarf_state;
 
   memset(&result, 0, sizeof result);
   dwarf_state = read_units(sections, alternate, is_big, 0, &result);
   if (dwarf_state != NULL) {
-    (void)backtrace_pcinfo(dwarf_state, address, lookup_on_frame,
-                           lookup_on_error, &result);
+    (void)stacktrail_pcinfo(dwarf_state, address, lookup_on_frame,
+                            lookup_on_error, &result);
   }
   return result;
 }
@@ -391,7 +391,7 @@ static void test_discarded_function(void) {
   check_plain_line("lines of a discarded function", &result);
 }
 
-// The line of the declaration in the first frame with BACKTRACE_FLAG_MOREDATA.
+// The line of the declaration in the first frame with STACKTRAIL_FLAG_MOREDATA.
 static int first_decl_line;
 
 static void test_missing_lines(void) {
@@ -418,9 +418,9 @@ static void test_missing_lines(void) {
 }
 
 static void symbol_of_unit(
-    struct backtrace_state *dwarf_state ATTRIBUTE_UNUSED, uintptr_t address,
-    backtrace_syminfo_callback callback,
-    backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
+    struct stacktrail_state *dwarf_state ATTRIBUTE_UNUSED, uintptr_t address,
+    stacktrail_syminfo_callback callback,
+    stacktrail_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
   callback(data, address, "symbol", START, 0x100);
 }
 
@@ -430,7 +430,7 @@ static void test_symbol_names(void) {
 
   for (int i = 0; i < 4; ++i) {
     struct unit_options options = plain_unit(4, START);
-    struct backtrace_state *dwarf_state;
+    struct stacktrail_state *dwarf_state;
     struct lookup result;
 
     memset(&sections, 0, sizeof sections);
@@ -442,8 +442,8 @@ static void test_symbol_names(void) {
     dwarf_state = read_units(&sections, NULL, 0, 0, &result);
     assert(dwarf_state != NULL);
     dwarf_state->syminfo_fn = symbol_of_unit;
-    (void)backtrace_pcinfo(dwarf_state, START + 4, lookup_on_frame,
-                           lookup_on_error, &result);
+    (void)stacktrail_pcinfo(dwarf_state, START + 4, lookup_on_frame,
+                            lookup_on_error, &result);
     if (i == 0) {
       check_frame("symbol, no line table", &result, 0, 1, "", 0, "symbol");
     } else if (i == 1) {
@@ -520,11 +520,11 @@ static void test_defined_file(void) {
 
 static int on_moredata_frame(void *data, uintptr_t pc, const char *filename,
                              int line, const char *function) {
-  const struct backtrace_moredata *more = data;
-  if (((const struct lookup *)more->backtrace_data)->calls == 0) {
-    first_decl_line = more->backtrace_decl_lineno;
+  const struct stacktrail_moredata *more = data;
+  if (((const struct lookup *)more->stacktrail_data)->calls == 0) {
+    first_decl_line = more->stacktrail_decl_lineno;
   }
-  return lookup_on_frame(more->backtrace_data, pc, filename, line, function);
+  return lookup_on_frame(more->stacktrail_data, pc, filename, line, function);
 }
 
 static int stop_with_7(void *data ATTRIBUTE_UNUSED,
@@ -547,13 +547,15 @@ static void test_flags(void) {
   options.start += 0x1000;
   (void)add_unit(&more_sections, &options);
   for (int flags = 0;
-       flags <= (BACKTRACE_FLAG_THREADED | BACKTRACE_FLAG_MOREDATA); ++flags) {
-    const backtrace_full_callback callback =
-        (flags & BACKTRACE_FLAG_MOREDATA) != 0 ? on_moredata_frame
-                                               : lookup_on_frame;
-    struct backtrace_state *dwarf_state;
+       flags <= (STACKTRAIL_FLAG_THREADED | STACKTRAIL_FLAG_MOREDATA);
+       ++flags) {
+    const stacktrail_full_callback callback =
+        (flags & STACKTRAIL_FLAG_MOREDATA) != 0 ? on_moredata_frame
+                                                : lookup_on_frame;
+    struct stacktrail_state *dwarf_state;
 
-    if ((flags & BACKTRACE_FLAG_THREADED) != 0 && !BACKTRACE_SUPPORTS_THREADS) {
+    if ((flags & STACKTRAIL_FLAG_THREADED) != 0 &&
+        !STACKTRAIL_SUPPORTS_THREADS) {
       continue;
     }
     // Two files, as a program and a shared library; the lines of the second
@@ -563,17 +565,17 @@ static void test_flags(void) {
     assert(dwarf_state != NULL);
     for (int i = 0; i < 2; ++i) {
       result.calls = 0;
-      (void)backtrace_pcinfo(dwarf_state, INLINED, callback, lookup_on_error,
-                             &result);
+      (void)stacktrail_pcinfo(dwarf_state, INLINED, callback, lookup_on_error,
+                              &result);
       check_inlined_line("flags, first file", &result);
       result.calls = 0;
-      (void)backtrace_pcinfo(dwarf_state, INLINED + 0x1000, callback,
-                             lookup_on_error, &result);
+      (void)stacktrail_pcinfo(dwarf_state, INLINED + 0x1000, callback,
+                              lookup_on_error, &result);
       check_inlined_line("flags, second file", &result);
     }
     check_that("the value of the callback comes back",
-               backtrace_pcinfo(dwarf_state, INLINED, stop_with_7,
-                                lookup_on_error, &result) == 7);
+               stacktrail_pcinfo(dwarf_state, INLINED, stop_with_7,
+                                 lookup_on_error, &result) == 7);
   }
 }
 
@@ -582,7 +584,7 @@ static void test_decl_line(void) {
 
   for (int with_linkage_name = 0; with_linkage_name <= 1; ++with_linkage_name) {
     struct unit_options options = plain_unit(4, START);
-    struct backtrace_state *dwarf_state;
+    struct stacktrail_state *dwarf_state;
     struct lookup result;
 
     memset(&sections, 0, sizeof sections);
@@ -590,11 +592,11 @@ static void test_decl_line(void) {
     options.with_linkage_name = with_linkage_name;
     (void)add_unit(&sections, &options);
     dwarf_state =
-        read_units(&sections, NULL, 0, BACKTRACE_FLAG_MOREDATA, &result);
+        read_units(&sections, NULL, 0, STACKTRAIL_FLAG_MOREDATA, &result);
     assert(dwarf_state != NULL);
     first_decl_line = 0;
-    (void)backtrace_pcinfo(dwarf_state, INLINED, on_moredata_frame,
-                           lookup_on_error, &result);
+    (void)stacktrail_pcinfo(dwarf_state, INLINED, on_moredata_frame,
+                            lookup_on_error, &result);
     check_frame("name of an inlined function", &result, 0, 2,
                 "/build/include/inline.h", 5,
                 with_linkage_name ? "inner_linkage" : "inner");
@@ -619,34 +621,34 @@ static void copy_sections(unsigned char *copies[DEBUG_MAX],
 
 static void look_up_copy(const struct dwarf_unit_sections *sections,
                          const struct dwarf_unit_sections *alternate) {
-  struct backtrace_base_address base_address;
+  struct stacktrail_base_address base_address;
   struct dwarf_sections data;
   unsigned char *copies[DEBUG_MAX];
   unsigned char *alternate_copies[DEBUG_MAX] = {NULL};
   struct dwarf_data *alternate_data = NULL;
   struct lookup result;
-  struct backtrace_state *dwarf_state;
+  struct stacktrail_state *dwarf_state;
   fileline fileline_fn = NULL;
   int is_read = 1;
 
   memset(&base_address, 0, sizeof base_address);
   memset(&result, 0, sizeof result);
-  dwarf_state = backtrace_create_state(NULL, 0, lookup_on_error, &result);
+  dwarf_state = stacktrail_create_state(NULL, 0, lookup_on_error, &result);
   assert(dwarf_state != NULL);
   if (alternate != NULL) {
     copy_sections(alternate_copies, &data, alternate);
-    is_read = backtrace_dwarf_add(dwarf_state, base_address, &data, 0, NULL,
-                                  lookup_on_error, &result, &fileline_fn,
-                                  &alternate_data);
+    is_read = stacktrail_dwarf_add(dwarf_state, base_address, &data, 0, NULL,
+                                   lookup_on_error, &result, &fileline_fn,
+                                   &alternate_data);
   }
   copy_sections(copies, &data, sections);
   if (is_read &&
-      backtrace_dwarf_add(dwarf_state, base_address, &data, 0, alternate_data,
-                          lookup_on_error, &result, &fileline_fn, NULL)) {
+      stacktrail_dwarf_add(dwarf_state, base_address, &data, 0, alternate_data,
+                           lookup_on_error, &result, &fileline_fn, NULL)) {
     dwarf_state->fileline_fn = fileline_fn;
     for (uintptr_t address = START; address < START + 0x40; address += 0x18) {
-      (void)backtrace_pcinfo(dwarf_state, address, lookup_on_frame,
-                             lookup_on_error, &result);
+      (void)stacktrail_pcinfo(dwarf_state, address, lookup_on_frame,
+                              lookup_on_error, &result);
     }
   }
   for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
@@ -717,7 +719,7 @@ static void test_damage(void) {
   check_that("damaged sections of two files", 1);
 }
 
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
 
 static void test_failing_allocations(void) {
   static struct dwarf_unit_sections sections;
@@ -760,7 +762,7 @@ static void test_failing_allocations(void) {
 // An error callback in place of a second thread: when an allocation of the
 // first lookup fails, the other one reads the same unit without a failure.
 struct second_thread {
-  struct backtrace_state *dwarf_state;
+  struct stacktrail_state *dwarf_state;
   struct lookup result;
   int has_run;
 };
@@ -771,8 +773,8 @@ static void on_error_look_up(void *data, const char *message ATTRIBUTE_UNUSED,
 
   if (!second->has_run) {
     second->has_run = 1;
-    (void)backtrace_pcinfo(second->dwarf_state, INLINED, lookup_on_frame,
-                           lookup_on_error, &second->result);
+    (void)stacktrail_pcinfo(second->dwarf_state, INLINED, lookup_on_frame,
+                            lookup_on_error, &second->result);
   }
 }
 
@@ -798,27 +800,27 @@ static void test_failure_of_one_thread(void) {
     memset(&second, 0, sizeof second);
     memset(&result, 0, sizeof result);
     second.dwarf_state =
-        read_units(&sections, NULL, 0, BACKTRACE_FLAG_THREADED, &result);
+        read_units(&sections, NULL, 0, STACKTRAIL_FLAG_THREADED, &result);
     if (second.dwarf_state == NULL) {
       check_that("read the units", 0);
       return;
     }
     set_fail_only_at_alloc(get_nr_allocs() + (uint64_t)runs + 1);
-    (void)backtrace_pcinfo(second.dwarf_state, INLINED, ignore_frame,
-                           on_error_look_up, &second);
+    (void)stacktrail_pcinfo(second.dwarf_state, INLINED, ignore_frame,
+                            on_error_look_up, &second);
     set_fail_at_alloc(0);
     if (second.has_run) {
       ++runs;
       check_inlined_line("the thread without a failure", &second.result);
     }
-    (void)backtrace_pcinfo(second.dwarf_state, INLINED, lookup_on_frame,
-                           lookup_on_error, &result);
+    (void)stacktrail_pcinfo(second.dwarf_state, INLINED, lookup_on_frame,
+                            lookup_on_error, &result);
     check_inlined_line("lookup after the failure of one thread", &result);
   } while (second.has_run);
   check_that("allocations have failed", runs > 0);
 }
 
-#endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
+#endif  // defined(LIBSTACKTRAIL_TEST_FAILING_ALLOC)
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   // What is tested: the DWARF reader on units that the test builds: versions
@@ -837,9 +839,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   //   away what another thread has read.
   // Why it matters: a compiler produces few of these forms, so the
   //   backtrace of a real program does not cover them.
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
   test_failing_allocations();
-#  if BACKTRACE_SUPPORTS_THREADS
+#  if STACKTRAIL_SUPPORTS_THREADS
   test_failure_of_one_thread();
 #  endif
 #endif

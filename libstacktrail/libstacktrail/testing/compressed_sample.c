@@ -3,9 +3,9 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/testing/compressed_sample.h>
+#include <libstacktrail/testing/compressed_sample.h>
 
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -38,7 +38,7 @@ int sample_matches(const struct compressed_sample *sample,
   return 0;
 }
 
-void test_damaged_samples(struct backtrace_state *state,
+void test_damaged_samples(struct stacktrail_state *state,
                           const struct compressed_sample *samples, size_t count,
                           damaged_sample_function test_damaged) {
   int passed = 1;

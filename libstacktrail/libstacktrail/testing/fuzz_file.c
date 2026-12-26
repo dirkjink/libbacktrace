@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/testing/fuzz_file.h>
+#include <libstacktrail/testing/fuzz_file.h>
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/testing/fuzz_alloc.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/testing/fuzz_alloc.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -14,7 +14,7 @@
 #include <unistd.h>
 
 // A file that has no name any more after the program has ended.
-static char file_name[] = "/tmp/libbacktrace-fuzz-XXXXXX";
+static char file_name[] = "/tmp/libstacktrail-fuzz-XXXXXX";
 static int file = -1;
 
 static void remove_file(void) { (void)unlink(file_name); }
@@ -65,16 +65,16 @@ void fuzz_file(const uint8_t *data, size_t size) {
   }
   write_file(data + ADDRESS_SIZE, size - ADDRESS_SIZE);
 
-  struct backtrace_state *state = backtrace_create_state(
-      file_name, BACKTRACE_FLAG_FILE_ONLY, fuzz_ignore_error, NULL);
+  struct stacktrail_state *state = stacktrail_create_state(
+      file_name, STACKTRAIL_FLAG_FILE_ONLY, fuzz_ignore_error, NULL);
   if (state == NULL) {
     abort();
   }
-  (void)backtrace_pcinfo(state, (uintptr_t)address, on_frame, fuzz_ignore_error,
-                         &length);
-  (void)backtrace_syminfo(state, (uintptr_t)address, on_symbol,
+  (void)stacktrail_pcinfo(state, (uintptr_t)address, on_frame,
                           fuzz_ignore_error, &length);
-  backtrace_free_state(state, fuzz_ignore_error, NULL);
+  (void)stacktrail_syminfo(state, (uintptr_t)address, on_symbol,
+                           fuzz_ignore_error, &length);
+  stacktrail_free_state(state, fuzz_ignore_error, NULL);
   if (fuzz_has_blocks()) {
     (void)fprintf(stderr, "a freed state has left memory\n");
     abort();

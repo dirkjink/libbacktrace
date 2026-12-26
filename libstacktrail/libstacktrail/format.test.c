@@ -2,14 +2,14 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Test for libbacktrace library.
+// Test for libstacktrail library.
 
 // This program tests the externally visible interfaces of the
-// libbacktrace library.
+// libstacktrail library.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <assert.h>
 #include <stdint.h>
@@ -36,13 +36,13 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   reported through the callback at most.
   // Why it matters: the readers of the other formats are compiled on
   //   every platform this way, and meet a file they cannot read.
-  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
-                                 error_callback_create, NULL);
+  state = stacktrail_create_state(argv[0], STACKTRAIL_SUPPORTS_THREADS,
+                                  error_callback_create, NULL);
   assert(state != NULL);
-  (void)backtrace_pcinfo(state, (uintptr_t)main, ignore_frame, ignore_error,
-                         NULL);
-  (void)backtrace_syminfo(state, (uintptr_t)main, ignore_symbol, ignore_error,
+  (void)stacktrail_pcinfo(state, (uintptr_t)main, ignore_frame, ignore_error,
                           NULL);
+  (void)stacktrail_syminfo(state, (uintptr_t)main, ignore_symbol, ignore_error,
+                           NULL);
 
   exit(failures ? EXIT_FAILURE : EXIT_SUCCESS);
 }

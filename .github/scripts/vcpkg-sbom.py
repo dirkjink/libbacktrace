@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Write the SBOM of the workspace: its packages and their vcpkg dependencies.
 
-The root package is the workspace (libbacktrace), versioned by the
+The root package is the workspace (libstacktrail), versioned by the
 project() call in the top-level CMakeLists.txt. It CONTAINS every package of
 the repository, those of nested workspaces (workspaces/<name>/) included,
 in build order as the layout discovery finds them (layout.py), each with the
@@ -50,8 +50,8 @@ from pathlib import Path
 
 from layout import discover
 
-NAME = "libbacktrace"
-REPO_URL = "https://github.com/dirkjink/libbacktrace"
+NAME = "libstacktrail"
+REPO_URL = "https://github.com/dirkjink/stacktrail"
 COPYRIGHT = "Copyright (c) 2026 dirkjink"
 BUILD_TOOL_PREFIX = "vcpkg-"
 # Host-only dependencies of ports, used while building, not linked.
@@ -164,7 +164,7 @@ def main() -> None:
         {
             "referenceCategory": "PACKAGE-MANAGER",
             "referenceType": "purl",
-            "referenceLocator": f"pkg:github/dirkjink/libbacktrace@v{version}",
+            "referenceLocator": f"pkg:github/dirkjink/stacktrail@v{version}",
         }
     ]
     packages = [root]

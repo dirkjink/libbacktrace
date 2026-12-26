@@ -3,11 +3,11 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Header for test functions for libbacktrace library.
+// Header for test functions for libstacktrail library.
 
 #pragma once
 
-#include <libbacktrace/backtrace.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -55,7 +55,7 @@ struct bdata {
   int failed;
 };
 
-// Passed to backtrace_simple callback function.
+// Passed to stacktrail_simple callback function.
 
 struct sdata {
   uintptr_t *addrs;
@@ -64,7 +64,7 @@ struct sdata {
   int failed;
 };
 
-// Passed to backtrace_syminfo callback function.  The name is a copy, which
+// Passed to stacktrail_syminfo callback function.  The name is a copy, which
 // stays in memory until the program ends.
 
 struct symdata {
@@ -73,7 +73,7 @@ struct symdata {
   int failed;
 };
 
-// The additional info of a frame from a state with BACKTRACE_FLAG_MOREDATA.
+// The additional info of a frame from a state with STACKTRAIL_FLAG_MOREDATA.
 
 struct mdinfo {
   int decl_lineno;
@@ -108,7 +108,7 @@ extern void callback_three(void *vdata, uintptr_t pc, const char *symname,
 extern void error_callback_three(void *vdata, const char *msg, int errnum);
 extern void error_callback_create(void *data, const char *msg, int errnum);
 
-// The backtrace callback function for a state with BACKTRACE_FLAG_MOREDATA.
+// The backtrace callback function for a state with STACKTRAIL_FLAG_MOREDATA.
 // VDATA leads to a struct mddata.
 extern int md_callback_one(void *vdata, uintptr_t pc, const char *filename,
                            int lineno, const char *function);
@@ -120,7 +120,7 @@ extern void ignore_error(void *data, const char *msg, int errnum);
 // 0.
 extern void check_that(const char *test, int passed);
 
-// Checks with check_that() that backtrace_syminfo() finds the variable NAME at
+// Checks with check_that() that stacktrail_syminfo() finds the variable NAME at
 // VARIABLE with SIZE.  CALLBACK must fill in the struct symdata.
 extern void check_variable(const char *name, const void *variable, size_t size,
-                           backtrace_syminfo_callback callback);
+                           stacktrail_syminfo_callback callback);

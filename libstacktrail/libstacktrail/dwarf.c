@@ -5,10 +5,10 @@
 
 // Get file/line information from DWARF for backtraces.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/filenames.h>
-#include <libbacktrace/private/internal.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/filenames.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -388,7 +388,7 @@ struct dwarf_buf {
   // Whether the data is big-endian.
   int is_bigendian;
   // Error callback routine.
-  backtrace_error_callback error_callback;
+  stacktrail_error_callback error_callback;
   // Data for error_callback.
   void *data;
   // Non-zero if we've reported an underflow error.
@@ -562,7 +562,7 @@ struct line {
 
 struct line_vector {
   // Memory.  This is an array of struct line.
-  struct backtrace_vector vec;
+  struct stacktrail_vector vec;
   // Number of valid mappings.
   size_t count;
 };
@@ -605,7 +605,7 @@ struct function_addrs {
 
 struct function_vector {
   // Memory.  This is an array of struct function_addrs.
-  struct backtrace_vector vec;
+  struct stacktrail_vector vec;
   // Number of address ranges present.
   size_t count;
 };
@@ -699,7 +699,7 @@ struct unit_addrs {
 
 struct unit_addrs_vector {
   // Memory.  This is an array of struct unit_addrs.
-  struct backtrace_vector vec;
+  struct stacktrail_vector vec;
   // Number of address ranges present.
   size_t count;
 };
@@ -707,7 +707,7 @@ struct unit_addrs_vector {
 // A growable vector of compilation unit pointer.
 
 struct unit_vector {
-  struct backtrace_vector vec;
+  struct stacktrail_vector vec;
   size_t count;
 };
 
@@ -715,11 +715,11 @@ struct unit_vector {
 
 struct dwarf_data {
   // The link to the data for the next file we know about.
-  struct backtrace_list_entry link;
+  struct stacktrail_list_entry link;
   // The data for .gnu_debugaltlink.
   struct dwarf_data *altlink;
   // The base address mapping for this file.
-  struct backtrace_base_address base_address;
+  struct stacktrail_base_address base_address;
   // A sorted list of address ranges.
   struct unit_addrs *addrs;
   // Number of address ranges in list.
@@ -758,7 +758,7 @@ static struct dwarf_buf make_dwarf_buf(const char *name,
                                        const unsigned char *start,
                                        const unsigned char *buf, size_t left,
                                        int is_bigendian,
-                                       backtrace_error_callback error_callback,
+                                       stacktrail_error_callback error_callback,
                                        void *data) {
   const struct dwarf_buf ret = {.name = name,
                                 .start = start,
@@ -1045,18 +1045,19 @@ static uint64_t read_initial_length(struct dwarf_buf *buf, int *is_dwarf64) {
 
 // Free an abbreviations structure.
 
-static void free_abbrevs(struct backtrace_state *state, struct abbrevs *abbrevs,
-                         backtrace_error_callback error_callback, void *data) {
+static void free_abbrevs(struct stacktrail_state *state,
+                         struct abbrevs *abbrevs,
+                         stacktrail_error_callback error_callback, void *data) {
   size_t i;
 
   for (i = 0; i < abbrevs->num_abbrevs; ++i) {
-    backtrace_free(state, abbrevs->abbrevs[i].attrs,
-                   abbrevs->abbrevs[i].num_attrs * sizeof(struct attr),
-                   error_callback, data);
+    stacktrail_free(state, abbrevs->abbrevs[i].attrs,
+                    abbrevs->abbrevs[i].num_attrs * sizeof(struct attr),
+                    error_callback, data);
   }
-  backtrace_free(state, abbrevs->abbrevs,
-                 abbrevs->num_abbrevs * sizeof(struct abbrev), error_callback,
-                 data);
+  stacktrail_free(state, abbrevs->abbrevs,
+                  abbrevs->num_abbrevs * sizeof(struct abbrev), error_callback,
+                  data);
   abbrevs->num_abbrevs = 0;
   abbrevs->abbrevs = NULL;
 }
@@ -1358,7 +1359,7 @@ static int table_entry_offset(uint64_t index, unsigned int entry_size,
 static int resolve_string(const struct dwarf_sections *dwarf_sections,
                           int is_dwarf64, int is_bigendian,
                           uint64_t str_offsets_base, const struct attr_val *val,
-                          backtrace_error_callback error_callback, void *data,
+                          stacktrail_error_callback error_callback, void *data,
                           const char **string) {
   switch (val->encoding) {
     case ATTR_VAL_STRING:
@@ -1402,7 +1403,7 @@ static int resolve_string(const struct dwarf_sections *dwarf_sections,
 static int resolve_addr_index(const struct dwarf_sections *dwarf_sections,
                               uint64_t addr_base, int addrsize,
                               int is_bigendian, uint64_t addr_index,
-                              backtrace_error_callback error_callback,
+                              stacktrail_error_callback error_callback,
                               void *data, uintptr_t *address) {
   uint64_t offset;
   struct dwarf_buf addr_buf;
@@ -1500,17 +1501,17 @@ static int function_addrs_search(const void *vkey, const void *ventry) {
 // to the vector VEC.  add_ranges calls it for each range.  Returns 1 on
 // success, 0 on failure.
 
-typedef int (*add_range_fn)(struct backtrace_state *state, void *rdata,
+typedef int (*add_range_fn)(struct stacktrail_state *state, void *rdata,
                             uintptr_t lowpc, uintptr_t highpc,
-                            backtrace_error_callback error_callback, void *data,
-                            void *vec);
+                            stacktrail_error_callback error_callback,
+                            void *data, void *vec);
 
 // Add a new compilation unit address range to a vector.  This is
 // called via add_ranges.  Returns 1 on success, 0 on failure.
 
-static int add_unit_addr(struct backtrace_state *state, void *rdata,
+static int add_unit_addr(struct stacktrail_state *state, void *rdata,
                          uintptr_t lowpc, uintptr_t highpc,
-                         backtrace_error_callback error_callback, void *data,
+                         stacktrail_error_callback error_callback, void *data,
                          void *pvec) {
   struct unit *u = (struct unit *)rdata;
   struct unit_addrs_vector *vec = (struct unit_addrs_vector *)pvec;
@@ -1527,7 +1528,7 @@ static int add_unit_addr(struct backtrace_state *state, void *rdata,
     }
   }
 
-  p = ((struct unit_addrs *)backtrace_vector_grow(
+  p = ((struct unit_addrs *)stacktrail_vector_grow(
       state, &vec->vec, sizeof(struct unit_addrs), error_callback, data));
   if (p == NULL) {
     return 0;
@@ -1593,14 +1594,14 @@ static int unit_addrs_search(const void *vkey, const void *ventry) {
 
 // Append an entry to VEC.  Returns 1 on success, 0 on failure.
 
-static int append_unit_addrs(struct backtrace_state *state,
+static int append_unit_addrs(struct stacktrail_state *state,
                              struct unit_addrs_vector *vec, uintptr_t low,
                              uintptr_t high, struct unit *u,
-                             backtrace_error_callback error_callback,
+                             stacktrail_error_callback error_callback,
                              void *data) {
   struct unit_addrs *p;
 
-  p = ((struct unit_addrs *)backtrace_vector_grow(
+  p = ((struct unit_addrs *)stacktrail_vector_grow(
       state, &vec->vec, sizeof(struct unit_addrs), error_callback, data));
   if (p == NULL) {
     return 0;
@@ -1681,8 +1682,8 @@ static int is_discarded_address(uint64_t address, int size) {
 // is dropped.
 
 static int resolve_unit_addrs_overlap(
-    struct backtrace_state *state, struct backtrace_base_address base_address,
-    backtrace_error_callback error_callback, void *data,
+    struct stacktrail_state *state, struct stacktrail_base_address base_address,
+    stacktrail_error_callback error_callback, void *data,
     struct unit_addrs_vector *addrs_vec) {
   struct unit_addrs *addrs;
   size_t count;
@@ -1696,7 +1697,7 @@ static int resolve_unit_addrs_overlap(
 
   addrs = (struct unit_addrs *)addrs_vec->vec.base;
   count = addrs_vec->count;
-  zero = backtrace_add_base((uintptr_t)0, base_address);
+  zero = stacktrail_add_base((uintptr_t)0, base_address);
 
   // Drop empty and inverted ranges.  There is an extra entry at the
   // end of the vector, which moves along.
@@ -1728,8 +1729,8 @@ static int resolve_unit_addrs_overlap(
     return 1;
   }
 
-  stack = ((size_t *)backtrace_alloc(state, count * sizeof(size_t),
-                                     error_callback, data));
+  stack = ((size_t *)stacktrail_alloc(state, count * sizeof(size_t),
+                                      error_callback, data));
   if (stack == NULL) {
     return 0;
   }
@@ -1788,19 +1789,19 @@ static int resolve_unit_addrs_overlap(
   }
   --new_vec.count;
 
-  backtrace_free(state, stack, count * sizeof(size_t), error_callback, data);
-  if (!backtrace_vector_release(state, &new_vec.vec, error_callback, data)) {
-    backtrace_vector_free(state, &new_vec.vec, error_callback, data);
+  stacktrail_free(state, stack, count * sizeof(size_t), error_callback, data);
+  if (!stacktrail_vector_release(state, &new_vec.vec, error_callback, data)) {
+    stacktrail_vector_free(state, &new_vec.vec, error_callback, data);
     return 0;
   }
-  backtrace_vector_free(state, &addrs_vec->vec, error_callback, data);
+  stacktrail_vector_free(state, &addrs_vec->vec, error_callback, data);
   *addrs_vec = new_vec;
 
   return 1;
 
 fail:
-  backtrace_free(state, stack, count * sizeof(size_t), error_callback, data);
-  backtrace_vector_free(state, &new_vec.vec, error_callback, data);
+  stacktrail_free(state, stack, count * sizeof(size_t), error_callback, data);
+  stacktrail_vector_free(state, &new_vec.vec, error_callback, data);
   return 0;
 }
 
@@ -1871,10 +1872,10 @@ static int abbrev_compare(const void *v1, const void *v2) {
 // Read the abbreviation table for a compilation unit.  Returns 1 on
 // success, 0 on failure.
 
-static int read_abbrevs(struct backtrace_state *state, uint64_t abbrev_offset,
+static int read_abbrevs(struct stacktrail_state *state, uint64_t abbrev_offset,
                         const unsigned char *dwarf_abbrev,
                         size_t dwarf_abbrev_size, int is_bigendian,
-                        backtrace_error_callback error_callback, void *data,
+                        stacktrail_error_callback error_callback, void *data,
                         struct abbrevs *abbrevs) {
   struct dwarf_buf abbrev_buf;
   struct dwarf_buf count_buf;
@@ -1926,7 +1927,7 @@ static int read_abbrevs(struct backtrace_state *state, uint64_t abbrev_offset,
     return 1;
   }
 
-  abbrevs->abbrevs = ((struct abbrev *)backtrace_alloc(
+  abbrevs->abbrevs = ((struct abbrev *)stacktrail_alloc(
       state, num_abbrevs * sizeof(struct abbrev), error_callback, data));
   if (abbrevs->abbrevs == NULL) {
     return 0;
@@ -1971,8 +1972,8 @@ static int read_abbrevs(struct backtrace_state *state, uint64_t abbrev_offset,
       read_uleb128(&abbrev_buf);
       read_uleb128(&abbrev_buf);
     } else {
-      attrs = ((struct attr *)backtrace_alloc(state, num_attrs * sizeof *attrs,
-                                              error_callback, data));
+      attrs = ((struct attr *)stacktrail_alloc(state, num_attrs * sizeof *attrs,
+                                               error_callback, data));
       if (attrs == NULL) {
         goto fail;
       }
@@ -2004,8 +2005,8 @@ static int read_abbrevs(struct backtrace_state *state, uint64_t abbrev_offset,
     ++num_abbrevs;
   }
 
-  backtrace_qsort(abbrevs->abbrevs, abbrevs->num_abbrevs, sizeof(struct abbrev),
-                  abbrev_compare);
+  stacktrail_qsort(abbrevs->abbrevs, abbrevs->num_abbrevs,
+                   sizeof(struct abbrev), abbrev_compare);
 
   return 1;
 
@@ -2035,7 +2036,7 @@ struct abbrevs_cache_entry {
 
 struct abbrevs_cache {
   // Memory for the entries.
-  struct backtrace_vector vec;
+  struct stacktrail_vector vec;
   // The number of entries.
   size_t count;
 };
@@ -2046,11 +2047,11 @@ struct abbrevs_cache {
 // with other units; the caller must not free them.  They stay valid
 // until free_abbrevs_cache.  Returns 1 on success, 0 on failure.
 
-static int read_abbrevs_cached(struct backtrace_state *state,
+static int read_abbrevs_cached(struct stacktrail_state *state,
                                uint64_t abbrev_offset,
                                const unsigned char *dwarf_abbrev,
                                size_t dwarf_abbrev_size, int is_bigendian,
-                               backtrace_error_callback error_callback,
+                               stacktrail_error_callback error_callback,
                                void *data, struct abbrevs_cache *cache,
                                struct abbrevs *abbrevs) {
   struct abbrevs_cache_entry *entries;
@@ -2082,9 +2083,9 @@ static int read_abbrevs_cached(struct backtrace_state *state,
     return 0;
   }
 
-  if (backtrace_vector_grow(state, &cache->vec,
-                            sizeof(struct abbrevs_cache_entry), error_callback,
-                            data) == NULL) {
+  if (stacktrail_vector_grow(state, &cache->vec,
+                             sizeof(struct abbrevs_cache_entry), error_callback,
+                             data) == NULL) {
     free_abbrevs(state, &parsed, error_callback, data);
     return 0;
   }
@@ -2103,9 +2104,9 @@ static int read_abbrevs_cached(struct backtrace_state *state,
 
 // Free the abbrevs at ABBREV_OFFSET, which are in CACHE and which no unit uses.
 
-static void forget_abbrevs(struct backtrace_state *state,
+static void forget_abbrevs(struct stacktrail_state *state,
                            struct abbrevs_cache *cache, uint64_t abbrev_offset,
-                           backtrace_error_callback error_callback,
+                           stacktrail_error_callback error_callback,
                            void *data) {
   struct abbrevs_cache_entry *entries;
   size_t i;
@@ -2124,9 +2125,9 @@ static void forget_abbrevs(struct backtrace_state *state,
 
 // Free the abbrevs held by CACHE.
 
-static void free_abbrevs_cache(struct backtrace_state *state,
+static void free_abbrevs_cache(struct stacktrail_state *state,
                                struct abbrevs_cache *cache,
-                               backtrace_error_callback error_callback,
+                               stacktrail_error_callback error_callback,
                                void *data) {
   struct abbrevs_cache_entry *entries;
   size_t i;
@@ -2135,7 +2136,7 @@ static void free_abbrevs_cache(struct backtrace_state *state,
   for (i = 0; i < cache->count; i++) {
     free_abbrevs(state, &entries[i].abbrevs, error_callback, data);
   }
-  backtrace_vector_free(state, &cache->vec, error_callback, data);
+  stacktrail_vector_free(state, &cache->vec, error_callback, data);
   cache->count = 0;
 }
 
@@ -2143,7 +2144,7 @@ static void free_abbrevs_cache(struct backtrace_state *state,
 
 static const struct abbrev *lookup_abbrev(
     const struct abbrevs *abbrevs, uint64_t code,
-    backtrace_error_callback error_callback, void *data) {
+    stacktrail_error_callback error_callback, void *data) {
   struct abbrev key;
   void *p;
 
@@ -2239,13 +2240,13 @@ static void update_pcrange(const struct attr *attr, const struct attr_val *val,
 // Call ADD_RANGE for a low/high PC pair.  Returns 1 on success, 0 on
 // error.
 
-static int add_low_high_range(struct backtrace_state *state,
+static int add_low_high_range(struct stacktrail_state *state,
                               const struct dwarf_sections *dwarf_sections,
-                              struct backtrace_base_address base_address,
+                              struct stacktrail_base_address base_address,
                               int is_bigendian, const struct unit *u,
                               const struct pcrange *pcrange,
                               add_range_fn add_range, void *rdata,
-                              backtrace_error_callback error_callback,
+                              stacktrail_error_callback error_callback,
                               void *data, void *vec) {
   uintptr_t lowpc;
   uintptr_t highpc;
@@ -2273,8 +2274,8 @@ static int add_low_high_range(struct backtrace_state *state,
 
   // Add in the base address of the module when recording PC values,
   // so that we can look up the PC directly.
-  lowpc = backtrace_add_base(lowpc, base_address);
-  highpc = backtrace_add_base(highpc, base_address);
+  lowpc = stacktrail_add_base(lowpc, base_address);
+  highpc = stacktrail_add_base(highpc, base_address);
 
   return add_range(state, rdata, lowpc, highpc, error_callback, data, vec);
 }
@@ -2282,13 +2283,13 @@ static int add_low_high_range(struct backtrace_state *state,
 // Call ADD_RANGE for each range read from .debug_ranges, as used in
 // DWARF versions 2 through 4.
 
-static int add_ranges_from_ranges(struct backtrace_state *state,
+static int add_ranges_from_ranges(struct stacktrail_state *state,
                                   const struct dwarf_sections *dwarf_sections,
-                                  struct backtrace_base_address base_address,
+                                  struct stacktrail_base_address base_address,
                                   int is_bigendian, const struct unit *u,
                                   const struct pcrange *pcrange,
                                   add_range_fn add_range, void *rdata,
-                                  backtrace_error_callback error_callback,
+                                  stacktrail_error_callback error_callback,
                                   void *data, void *vec) {
   uintptr_t base = u->low_pc;
   struct dwarf_buf ranges_buf;
@@ -2325,8 +2326,8 @@ static int add_ranges_from_ranges(struct backtrace_state *state,
       uintptr_t rl;
       uintptr_t rh;
 
-      rl = backtrace_add_base((uintptr_t)low + base, base_address);
-      rh = backtrace_add_base((uintptr_t)high + base, base_address);
+      rl = stacktrail_add_base((uintptr_t)low + base, base_address);
+      rh = stacktrail_add_base((uintptr_t)high + base, base_address);
       if (!add_range(state, rdata, rl, rh, error_callback, data, vec)) {
         return 0;
       }
@@ -2343,13 +2344,13 @@ static int add_ranges_from_ranges(struct backtrace_state *state,
 // Call ADD_RANGE for each range read from .debug_rnglists, as used in
 // DWARF version 5.
 
-static int add_ranges_from_rnglists(struct backtrace_state *state,
+static int add_ranges_from_rnglists(struct stacktrail_state *state,
                                     const struct dwarf_sections *dwarf_sections,
-                                    struct backtrace_base_address base_address,
+                                    struct stacktrail_base_address base_address,
                                     int is_bigendian, const struct unit *u,
                                     const struct pcrange *pcrange,
                                     add_range_fn add_range, void *rdata,
-                                    backtrace_error_callback error_callback,
+                                    stacktrail_error_callback error_callback,
                                     void *data, void *vec) {
   uintptr_t base = u->low_pc;
   uint64_t offset;
@@ -2421,8 +2422,8 @@ static int add_ranges_from_rnglists(struct backtrace_state *state,
                                 &high)) {
           return 0;
         }
-        if (!add_range(state, rdata, backtrace_add_base(low, base_address),
-                       backtrace_add_base(high, base_address), error_callback,
+        if (!add_range(state, rdata, stacktrail_add_base(low, base_address),
+                       stacktrail_add_base(high, base_address), error_callback,
                        data, vec)) {
           return 0;
         }
@@ -2440,7 +2441,7 @@ static int add_ranges_from_rnglists(struct backtrace_state *state,
           return 0;
         }
         length = read_uleb128(&rnglists_buf);
-        low = backtrace_add_base(low, base_address);
+        low = stacktrail_add_base(low, base_address);
         if (!add_range(state, rdata, low, low + length, error_callback, data,
                        vec)) {
           return 0;
@@ -2454,8 +2455,8 @@ static int add_ranges_from_rnglists(struct backtrace_state *state,
         low = read_uleb128(&rnglists_buf);
         high = read_uleb128(&rnglists_buf);
         if (!add_range(state, rdata,
-                       backtrace_add_base(low + base, base_address),
-                       backtrace_add_base(high + base, base_address),
+                       stacktrail_add_base(low + base, base_address),
+                       stacktrail_add_base(high + base, base_address),
                        error_callback, data, vec)) {
           return 0;
         }
@@ -2471,8 +2472,8 @@ static int add_ranges_from_rnglists(struct backtrace_state *state,
 
         low = (uintptr_t)read_address(&rnglists_buf, u->addrsize);
         high = (uintptr_t)read_address(&rnglists_buf, u->addrsize);
-        if (!add_range(state, rdata, backtrace_add_base(low, base_address),
-                       backtrace_add_base(high, base_address), error_callback,
+        if (!add_range(state, rdata, stacktrail_add_base(low, base_address),
+                       stacktrail_add_base(high, base_address), error_callback,
                        data, vec)) {
           return 0;
         }
@@ -2484,7 +2485,7 @@ static int add_ranges_from_rnglists(struct backtrace_state *state,
 
         low = (uintptr_t)read_address(&rnglists_buf, u->addrsize);
         length = (uintptr_t)read_uleb128(&rnglists_buf);
-        low = backtrace_add_base(low, base_address);
+        low = stacktrail_add_base(low, base_address);
         if (!add_range(state, rdata, low, low + length, error_callback, data,
                        vec)) {
           return 0;
@@ -2510,12 +2511,12 @@ static int add_ranges_from_rnglists(struct backtrace_state *state,
 // either a struct unit_addrs_vector * or a struct function_vector *.
 // Returns 1 on success, 0 on error.
 
-static int add_ranges(struct backtrace_state *state,
+static int add_ranges(struct stacktrail_state *state,
                       const struct dwarf_sections *dwarf_sections,
-                      struct backtrace_base_address base_address,
+                      struct stacktrail_base_address base_address,
                       int is_bigendian, const struct unit *u,
                       const struct pcrange *pcrange, add_range_fn add_range,
-                      void *rdata, backtrace_error_callback error_callback,
+                      void *rdata, stacktrail_error_callback error_callback,
                       void *data, void *vec) {
   if (pcrange->have_lowpc && pcrange->have_highpc) {
     return add_low_high_range(state, dwarf_sections, base_address, is_bigendian,
@@ -2543,10 +2544,10 @@ static int add_ranges(struct backtrace_state *state,
 // all data could be read, 0 if there is some error.
 
 static int find_address_ranges(
-    struct backtrace_state *state, struct backtrace_base_address base_address,
+    struct stacktrail_state *state, struct stacktrail_base_address base_address,
     struct dwarf_buf *unit_buf, const struct dwarf_sections *dwarf_sections,
     int is_bigendian, const struct dwarf_data *altlink,
-    backtrace_error_callback error_callback, void *data, struct unit *u,
+    stacktrail_error_callback error_callback, void *data, struct unit *u,
     struct unit_addrs_vector *addrs) {
   // How many entries with children are open.
   size_t depth;
@@ -2702,8 +2703,8 @@ static int find_address_ranges(
 // success, also if the unit is of a kind that has nothing we need, and 0 on
 // failure; then UNITS and ADDRS are as before.
 
-static int add_unit(struct backtrace_state *state,
-                    struct backtrace_base_address base_address,
+static int add_unit(struct stacktrail_state *state,
+                    struct stacktrail_base_address base_address,
                     const struct dwarf_sections *dwarf_sections,
                     int is_bigendian, const struct dwarf_data *altlink,
                     const struct dwarf_buf *info,
@@ -2711,7 +2712,7 @@ static int add_unit(struct backtrace_state *state,
                     int is_dwarf64, struct abbrevs_cache *abbrevs_cache,
                     struct unit_addrs_vector *addrs,
                     struct unit_vector *units) {
-  backtrace_error_callback const error_callback = info->error_callback;
+  stacktrail_error_callback const error_callback = info->error_callback;
   void *const data = info->data;
   const struct unit_addrs_vector addrs_before = *addrs;
   const size_t abbrevs_before = abbrevs_cache->count;
@@ -2740,7 +2741,7 @@ static int add_unit(struct backtrace_state *state,
     addrsize = read_byte(&unit_buf);
   }
 
-  u = ((struct unit *)backtrace_alloc(state, sizeof *u, error_callback, data));
+  u = ((struct unit *)stacktrail_alloc(state, sizeof *u, error_callback, data));
   if (u == NULL) {
     return 0;
   }
@@ -2779,7 +2780,7 @@ static int add_unit(struct backtrace_state *state,
     goto fail;
   }
 
-  pu = ((struct unit **)backtrace_vector_grow(
+  pu = ((struct unit **)stacktrail_vector_grow(
       state, &units->vec, sizeof(struct unit *), error_callback, data));
   if (pu == NULL) {
     goto fail;
@@ -2796,7 +2797,7 @@ fail:
   if (abbrevs_cache->count != abbrevs_before) {
     forget_abbrevs(state, abbrevs_cache, abbrev_offset, error_callback, data);
   }
-  backtrace_free(state, u, sizeof *u, error_callback, data);
+  stacktrail_free(state, u, sizeof *u, error_callback, data);
   return 0;
 }
 
@@ -2809,11 +2810,11 @@ fail:
 // one.  It is a failure if there is no other unit, or if the end of a unit is
 // not known.
 
-static int build_address_map(struct backtrace_state *state,
-                             struct backtrace_base_address base_address,
+static int build_address_map(struct stacktrail_state *state,
+                             struct stacktrail_base_address base_address,
                              const struct dwarf_sections *dwarf_sections,
                              int is_bigendian, const struct dwarf_data *altlink,
-                             backtrace_error_callback error_callback,
+                             stacktrail_error_callback error_callback,
                              void *data, struct unit_addrs_vector *addrs,
                              struct unit_vector *units) {
   struct dwarf_buf info;
@@ -2854,7 +2855,7 @@ static int build_address_map(struct backtrace_state *state,
                   &info, unit_start, unit_buf, is_dwarf64, &abbrevs_cache,
                   addrs, units)) {
       is_incomplete = 1;
-      info.error_callback = backtrace_ignore_error;
+      info.error_callback = stacktrail_ignore_error;
     }
   }
   if (is_incomplete && units->count == 0) {
@@ -2862,7 +2863,7 @@ static int build_address_map(struct backtrace_state *state,
   }
 
   // Add a trailing addrs entry, but don't include it in addrs->count.
-  pa = ((struct unit_addrs *)backtrace_vector_grow(
+  pa = ((struct unit_addrs *)stacktrail_vector_grow(
       state, &addrs->vec, sizeof(struct unit_addrs), error_callback, data));
   if (pa == NULL) {
     goto fail;
@@ -2871,13 +2872,13 @@ static int build_address_map(struct backtrace_state *state,
   pa->high = pa->low;
   pa->u = NULL;
 
-  if (!backtrace_vector_release(state, &addrs->vec, error_callback, data) ||
-      !backtrace_vector_release(state, &units->vec, error_callback, data)) {
+  if (!stacktrail_vector_release(state, &addrs->vec, error_callback, data) ||
+      !stacktrail_vector_release(state, &units->vec, error_callback, data)) {
     goto fail;
   }
 
-  backtrace_qsort((struct unit_addrs *)addrs->vec.base, addrs->count,
-                  sizeof(struct unit_addrs), unit_addrs_compare);
+  stacktrail_qsort((struct unit_addrs *)addrs->vec.base, addrs->count,
+                   sizeof(struct unit_addrs), unit_addrs_compare);
   if (!resolve_unit_addrs_overlap(state, base_address, error_callback, data,
                                   addrs)) {
     goto fail;
@@ -2888,18 +2889,18 @@ static int build_address_map(struct backtrace_state *state,
   // The units hold shallow copies of the cached abbrevs; the abbrevs
   // themselves are intentionally never freed after this point.
   // Release just the cache bookkeeping vector.
-  backtrace_vector_free(state, &abbrevs_cache.vec, error_callback, data);
+  stacktrail_vector_free(state, &abbrevs_cache.vec, error_callback, data);
   return 1;
 
 fail:
   free_abbrevs_cache(state, &abbrevs_cache, error_callback, data);
   pu = (struct unit **)units->vec.base;
   for (i = 0; i < units->count; i++) {
-    backtrace_free(state, pu[i], sizeof **pu, error_callback, data);
+    stacktrail_free(state, pu[i], sizeof **pu, error_callback, data);
   }
   // Both can have memory without an entry that counts.
-  backtrace_vector_free(state, &units->vec, error_callback, data);
-  backtrace_vector_free(state, &addrs->vec, error_callback, data);
+  stacktrail_vector_free(state, &units->vec, error_callback, data);
+  stacktrail_vector_free(state, &addrs->vec, error_callback, data);
   addrs->count = 0;
   units->count = 0;
   return 0;
@@ -2908,16 +2909,16 @@ fail:
 // Add a new mapping to the vector of line mappings that we are
 // building.  Returns 1 on success, 0 on failure.
 
-static int add_line(struct backtrace_state *state,
+static int add_line(struct stacktrail_state *state,
                     const struct dwarf_data *ddata, uintptr_t pc,
                     const char *filename, int lineno, int disc,
-                    backtrace_error_callback error_callback, void *data,
+                    stacktrail_error_callback error_callback, void *data,
                     struct line_vector *vec) {
   struct line *ln;
 
   // Add in the base address here, so that we can look up the PC
   // directly.
-  pc = backtrace_add_base(pc, ddata->base_address);
+  pc = stacktrail_add_base(pc, ddata->base_address);
 
   // If we are adding the same mapping, ignore it.  This can happen
   // when using discriminators.
@@ -2934,7 +2935,7 @@ static int add_line(struct backtrace_state *state,
     }
   }
 
-  ln = ((struct line *)backtrace_vector_grow(
+  ln = ((struct line *)stacktrail_vector_grow(
       state, &vec->vec, sizeof(struct line), error_callback, data));
   if (ln == NULL) {
     return 0;
@@ -2955,16 +2956,16 @@ static int add_line(struct backtrace_state *state,
 // allocation failure.
 
 static struct line_path *alloc_line_paths(
-    struct backtrace_state *state, size_t count,
-    backtrace_error_callback error_callback, void *data) {
+    struct stacktrail_state *state, size_t count,
+    stacktrail_error_callback error_callback, void *data) {
   struct line_path *paths;
 
   if (count > SIZE_MAX / sizeof *paths) {
     error_callback(data, "too many names in line number program header", 0);
     return NULL;
   }
-  paths = ((struct line_path *)backtrace_alloc(state, count * sizeof *paths,
-                                               error_callback, data));
+  paths = ((struct line_path *)stacktrail_alloc(state, count * sizeof *paths,
+                                                error_callback, data));
   if (paths != NULL) {
     memset(paths, 0, count * sizeof *paths);
   }
@@ -2974,9 +2975,9 @@ static struct line_path *alloc_line_paths(
 // Release the names in the COUNT entries of PATHS that have memory of their
 // own.  PATHS can be NULL.
 
-static void free_line_names(struct backtrace_state *state,
+static void free_line_names(struct stacktrail_state *state,
                             const struct line_path *paths, size_t count,
-                            backtrace_error_callback error_callback,
+                            stacktrail_error_callback error_callback,
                             void *data) {
   size_t i;
 
@@ -2985,8 +2986,8 @@ static void free_line_names(struct backtrace_state *state,
   }
   for (i = 0; i < count; i++) {
     if (paths[i].is_allocated) {
-      backtrace_free(state, (void *)(uintptr_t)paths[i].name,
-                     strlen(paths[i].name) + 1, error_callback, data);
+      stacktrail_free(state, (void *)(uintptr_t)paths[i].name,
+                      strlen(paths[i].name) + 1, error_callback, data);
     }
   }
 }
@@ -2995,31 +2996,31 @@ static void free_line_names(struct backtrace_state *state,
 // refers.  The names of the files stay: they belong to the lines and functions
 // of the unit, which refer to them as long as the state exists.
 
-static void free_line_header(struct backtrace_state *state,
+static void free_line_header(struct stacktrail_state *state,
                              const struct line_header *hdr,
-                             backtrace_error_callback error_callback,
+                             stacktrail_error_callback error_callback,
                              void *data) {
   free_line_names(state, hdr->dirs, hdr->dirs_count, error_callback, data);
-  backtrace_free(state, hdr->dirs, hdr->dirs_count * sizeof *hdr->dirs,
-                 error_callback, data);
-  backtrace_free(
+  stacktrail_free(state, hdr->dirs, hdr->dirs_count * sizeof *hdr->dirs,
+                  error_callback, data);
+  stacktrail_free(
       state, hdr->filenames,
       (hdr->filenames_alc != 0 ? hdr->filenames_alc : hdr->filenames_count) *
           sizeof *hdr->filenames,
       error_callback, data);
 }
 
-// Return DIR and NAME with a slash in between, in memory from backtrace_alloc,
+// Return DIR and NAME with a slash in between, in memory from stacktrail_alloc,
 // or NULL on an allocation failure.  The separator is a slash on DOS-based file
 // systems too, also if the names use backslashes.
 
-static char *join_path(struct backtrace_state *state, const char *dir,
+static char *join_path(struct stacktrail_state *state, const char *dir,
                        const char *name,
-                       backtrace_error_callback error_callback, void *data) {
+                       stacktrail_error_callback error_callback, void *data) {
   const size_t dir_len = strlen(dir);
   const size_t name_len = strlen(name);
-  char *path = (char *)backtrace_alloc(state, dir_len + name_len + 2,
-                                       error_callback, data);
+  char *path = (char *)stacktrail_alloc(state, dir_len + name_len + 2,
+                                        error_callback, data);
 
   if (path == NULL) {
     return NULL;
@@ -3034,9 +3035,9 @@ static char *join_path(struct backtrace_state *state, const char *dir,
 // The caller owns the name if it is allocated.  Returns 1 on success, 0 on an
 // allocation failure.
 
-static int set_line_path(struct backtrace_state *state, const char *dir,
+static int set_line_path(struct stacktrail_state *state, const char *dir,
                          const char *name, struct line_path *path,
-                         backtrace_error_callback error_callback, void *data) {
+                         stacktrail_error_callback error_callback, void *data) {
   path->name =
       dir == NULL ? name : join_path(state, dir, name, error_callback, data);
   path->is_allocated = dir != NULL && path->name != NULL;
@@ -3058,7 +3059,7 @@ static const char *comp_dir_of(const struct unit *u, const char *name) {
 // Read the directories and file names for a line header for versions
 // 2 to 4, setting fields in HDR.  Return 1 on success, 0 on failure.
 
-static int read_v2_paths(struct backtrace_state *state, const struct unit *u,
+static int read_v2_paths(struct stacktrail_state *state, const struct unit *u,
                          struct dwarf_buf *hdr_buf, struct line_header *hdr) {
   struct dwarf_buf count_buf;
   size_t i;
@@ -3170,7 +3171,7 @@ static int read_v2_paths(struct backtrace_state *state, const struct unit *u,
 // the one of U: GCC writes 64-bit units, and the GNU assembler 32-bit line
 // tables for them.  Return 1 on success, 0 on failure.
 
-static int read_lnct(struct backtrace_state *state,
+static int read_lnct(struct stacktrail_state *state,
                      const struct dwarf_data *ddata, const struct unit *u,
                      int is_dwarf64, struct dwarf_buf *hdr_buf,
                      const struct line_header *hdr, size_t formats_count,
@@ -3236,7 +3237,7 @@ static int read_lnct(struct backtrace_state *state,
 // and *PPATHS.  Return 1 on success, 0 on failure.
 
 static int read_line_header_format_entries(
-    struct backtrace_state *state, const struct dwarf_data *ddata,
+    struct stacktrail_state *state, const struct dwarf_data *ddata,
     const struct unit *u, int is_dwarf64, struct dwarf_buf *hdr_buf,
     const struct line_header *hdr, size_t *pcount, struct line_path **ppaths) {
   size_t formats_count;
@@ -3250,7 +3251,7 @@ static int read_line_header_format_entries(
   if (formats_count == 0) {
     formats = NULL;
   } else {
-    formats = ((struct line_header_format *)backtrace_alloc(
+    formats = ((struct line_header_format *)stacktrail_alloc(
         state, (formats_count * sizeof(struct line_header_format)),
         hdr_buf->error_callback, hdr_buf->data));
     if (formats == NULL) {
@@ -3288,8 +3289,8 @@ static int read_line_header_format_entries(
     if (!read_lnct(state, ddata, u, is_dwarf64, hdr_buf, hdr, formats_count,
                    formats, &paths[i])) {
       free_line_names(state, paths, i, hdr_buf->error_callback, hdr_buf->data);
-      backtrace_free(state, paths, paths_count * sizeof *paths,
-                     hdr_buf->error_callback, hdr_buf->data);
+      stacktrail_free(state, paths, paths_count * sizeof *paths,
+                      hdr_buf->error_callback, hdr_buf->data);
       ret = 0;
       goto exit;
     }
@@ -3302,9 +3303,9 @@ static int read_line_header_format_entries(
 
 exit:
   if (formats != NULL) {
-    backtrace_free(state, formats,
-                   formats_count * sizeof(struct line_header_format),
-                   hdr_buf->error_callback, hdr_buf->data);
+    stacktrail_free(state, formats,
+                    formats_count * sizeof(struct line_header_format),
+                    hdr_buf->error_callback, hdr_buf->data);
   }
 
   return ret;
@@ -3312,7 +3313,7 @@ exit:
 
 // Read the line header.  Return 1 on success, 0 on failure.
 
-static int read_line_header(struct backtrace_state *state,
+static int read_line_header(struct stacktrail_state *state,
                             const struct dwarf_data *ddata,
                             const struct unit *u, int is_dwarf64,
                             struct dwarf_buf *line_buf,
@@ -3409,7 +3410,7 @@ static int add_to_lineno(int lineno, int64_t delta) {
 // Read the arguments of DW_LNE_define_file, and append the file to the list of
 // HDR.  Returns 1 on success, 0 on failure.
 
-static int read_defined_file(struct backtrace_state *state,
+static int read_defined_file(struct stacktrail_state *state,
                              struct dwarf_buf *line_buf,
                              struct line_header *hdr) {
   const char *filename;
@@ -3451,7 +3452,7 @@ static int read_defined_file(struct backtrace_state *state,
       memcpy(filenames, hdr->filenames,
              hdr->filenames_count * sizeof *filenames);
     }
-    backtrace_free(
+    stacktrail_free(
         state, hdr->filenames,
         (hdr->filenames_alc != 0 ? hdr->filenames_alc : hdr->filenames_count) *
             sizeof *filenames,
@@ -3483,7 +3484,7 @@ static void advance_address(const struct line_header *hdr, uint64_t op_count,
 // Read the line program, adding line mappings to VEC.  Return 1 on
 // success, 0 on failure.
 
-static int read_line_program(struct backtrace_state *state,
+static int read_line_program(struct stacktrail_state *state,
                              const struct dwarf_data *ddata,
                              struct line_header *hdr,
                              struct dwarf_buf *line_buf,
@@ -3639,9 +3640,9 @@ static int read_line_program(struct backtrace_state *state,
 // success; the caller must then release HDR with free_line_header.  Returns 0
 // on failure, with nothing to release.
 
-static int read_line_info(struct backtrace_state *state,
+static int read_line_info(struct stacktrail_state *state,
                           const struct dwarf_data *ddata,
-                          backtrace_error_callback error_callback, void *data,
+                          stacktrail_error_callback error_callback, void *data,
                           const struct unit *u, struct line_header *hdr,
                           struct line **lines, size_t *lines_count) {
   struct line_vector vec;
@@ -3698,7 +3699,7 @@ static int read_line_info(struct backtrace_state *state,
   }
 
   // Allocate one extra entry at the end.
-  ln = ((struct line *)backtrace_vector_grow(
+  ln = ((struct line *)stacktrail_vector_grow(
       state, &vec.vec, sizeof(struct line), error_callback, data));
   if (ln == NULL) {
     goto fail;
@@ -3709,12 +3710,12 @@ static int read_line_info(struct backtrace_state *state,
   ln->disc = 0;
   ln->idx = 0;
 
-  if (!backtrace_vector_release(state, &vec.vec, error_callback, data)) {
+  if (!stacktrail_vector_release(state, &vec.vec, error_callback, data)) {
     goto fail;
   }
 
   ln = (struct line *)vec.vec.base;
-  backtrace_qsort(ln, vec.count, sizeof(struct line), line_compare);
+  stacktrail_qsort(ln, vec.count, sizeof(struct line), line_compare);
 
   *lines = ln;
   *lines_count = vec.count;
@@ -3722,18 +3723,17 @@ static int read_line_info(struct backtrace_state *state,
   return 1;
 
 fail:
-  backtrace_vector_free(state, &vec.vec, error_callback, data);
+  stacktrail_vector_free(state, &vec.vec, error_callback, data);
   free_line_names(state, hdr->filenames, hdr->filenames_count, error_callback,
                   data);
   free_line_header(state, hdr, error_callback, data);
   return 0;
 }
 
-static const char *read_referenced_name(struct dwarf_data *ddata,
-                                        struct unit *u, uint64_t offset,
-                                        backtrace_error_callback error_callback,
-                                        void *data, int *decl_lineno,
-                                        int *references_left);
+static const char *read_referenced_name(
+    struct dwarf_data *ddata, struct unit *u, uint64_t offset,
+    stacktrail_error_callback error_callback, void *data, int *decl_lineno,
+    int *references_left);
 
 // Read the name of a function from a DIE referenced by ATTR with VAL.
 // This sets *DECL_LINENO to the decl_line attribute of the DIE if
@@ -3742,7 +3742,7 @@ static const char *read_referenced_name(struct dwarf_data *ddata,
 
 static const char *read_referenced_name_from_attr(
     struct dwarf_data *ddata, struct unit *u, const struct attr *attr,
-    const struct attr_val *val, backtrace_error_callback error_callback,
+    const struct attr_val *val, stacktrail_error_callback error_callback,
     void *data, int *decl_lineno, int *references_left) {
   if (*references_left <= 0) {
     error_callback(data, "too many abstract origins or specifications", 0);
@@ -3801,11 +3801,10 @@ static const char *read_referenced_name_from_attr(
 // unit.  This sets *DECL_LINENO to the function's decl_line attribute
 // if available.
 
-static const char *read_referenced_name(struct dwarf_data *ddata,
-                                        struct unit *u, uint64_t offset,
-                                        backtrace_error_callback error_callback,
-                                        void *data, int *decl_lineno,
-                                        int *references_left) {
+static const char *read_referenced_name(
+    struct dwarf_data *ddata, struct unit *u, uint64_t offset,
+    stacktrail_error_callback error_callback, void *data, int *decl_lineno,
+    int *references_left) {
   struct dwarf_buf unit_buf;
   uint64_t code;
   const struct abbrev *abbrev;
@@ -3932,9 +3931,9 @@ static const char *read_referenced_name(struct dwarf_data *ddata,
 // Add a range to a unit that maps to a function.  This is called via
 // add_ranges.  Returns 1 on success, 0 on error.
 
-static int add_function_range(struct backtrace_state *state, void *rdata,
+static int add_function_range(struct stacktrail_state *state, void *rdata,
                               uintptr_t lowpc, uintptr_t highpc,
-                              backtrace_error_callback error_callback,
+                              stacktrail_error_callback error_callback,
                               void *data, void *pvec) {
   struct function *function = (struct function *)rdata;
   struct function_vector *vec = (struct function_vector *)pvec;
@@ -3961,7 +3960,7 @@ static int add_function_range(struct backtrace_state *state, void *rdata,
     }
   }
 
-  p = ((struct function_addrs *)backtrace_vector_grow(
+  p = ((struct function_addrs *)stacktrail_vector_grow(
       state, &vec->vec, sizeof(struct function_addrs), error_callback, data));
   if (p == NULL) {
     return 0;
@@ -4006,10 +4005,10 @@ struct function_scopes {
 // Begin to read the children of FUNCTION at DEPTH.  Returns 1 on success, 0 on
 // error.
 
-static int open_function_scope(struct backtrace_state *state,
+static int open_function_scope(struct stacktrail_state *state,
                                struct function_scopes *scopes,
                                struct function *function, size_t depth,
-                               backtrace_error_callback error_callback,
+                               stacktrail_error_callback error_callback,
                                void *data) {
   struct function_scope *scope;
 
@@ -4017,8 +4016,8 @@ static int open_function_scope(struct backtrace_state *state,
   if (scope != NULL) {
     scopes->unused = scope->next;
   } else {
-    scope = ((struct function_scope *)backtrace_alloc(state, sizeof *scope,
-                                                      error_callback, data));
+    scope = ((struct function_scope *)stacktrail_alloc(state, sizeof *scope,
+                                                       error_callback, data));
     if (scope == NULL) {
       return 0;
     }
@@ -4035,9 +4034,9 @@ static int open_function_scope(struct backtrace_state *state,
 // All children of the innermost function are read: give it the functions
 // inlined into it.  Returns 1 on success, 0 on error.
 
-static int close_function_scope(struct backtrace_state *state,
+static int close_function_scope(struct stacktrail_state *state,
                                 struct function_scopes *scopes,
-                                backtrace_error_callback error_callback,
+                                stacktrail_error_callback error_callback,
                                 void *data) {
   struct function_scope *scope;
   struct function_vector *fvec;
@@ -4048,7 +4047,7 @@ static int close_function_scope(struct backtrace_state *state,
   fvec = &scope->inlined;
   if (fvec->count > 0) {
     // Allocate a trailing entry, but don't include it in fvec->count.
-    p = ((struct function_addrs *)backtrace_vector_grow(
+    p = ((struct function_addrs *)stacktrail_vector_grow(
         state, &fvec->vec, sizeof(struct function_addrs), error_callback,
         data));
     if (p == NULL) {
@@ -4058,13 +4057,13 @@ static int close_function_scope(struct backtrace_state *state,
     p->high = p->low;
     p->function = NULL;
 
-    if (!backtrace_vector_release(state, &fvec->vec, error_callback, data)) {
+    if (!stacktrail_vector_release(state, &fvec->vec, error_callback, data)) {
       return 0;
     }
 
     faddrs = (struct function_addrs *)fvec->vec.base;
-    backtrace_qsort(faddrs, fvec->count, sizeof(struct function_addrs),
-                    function_addrs_compare);
+    stacktrail_qsort(faddrs, fvec->count, sizeof(struct function_addrs),
+                     function_addrs_compare);
 
     scope->function->function_addrs = faddrs;
     scope->function->function_addrs_count = fvec->count;
@@ -4079,31 +4078,31 @@ static int close_function_scope(struct backtrace_state *state,
 
 // Release SCOPES, also after an error.
 
-static void free_function_scopes(struct backtrace_state *state,
+static void free_function_scopes(struct stacktrail_state *state,
                                  struct function_scopes *scopes,
-                                 backtrace_error_callback error_callback,
+                                 stacktrail_error_callback error_callback,
                                  void *data) {
   struct function_scope *scope;
 
   while (scopes->innermost != NULL) {
     scope = scopes->innermost;
     scopes->innermost = scope->next;
-    backtrace_vector_free(state, &scope->inlined.vec, error_callback, data);
-    backtrace_free(state, scope, sizeof *scope, error_callback, data);
+    stacktrail_vector_free(state, &scope->inlined.vec, error_callback, data);
+    stacktrail_free(state, scope, sizeof *scope, error_callback, data);
   }
   while (scopes->unused != NULL) {
     scope = scopes->unused;
     scopes->unused = scope->next;
-    backtrace_free(state, scope, sizeof *scope, error_callback, data);
+    stacktrail_free(state, scope, sizeof *scope, error_callback, data);
   }
 }
 
 // Release all functions in SCOPES with the addresses of the functions inlined
 // into them, after an error.
 
-static void free_functions(struct backtrace_state *state,
+static void free_functions(struct stacktrail_state *state,
                            struct function_scopes *scopes,
-                           backtrace_error_callback error_callback,
+                           stacktrail_error_callback error_callback,
                            void *data) {
   while (scopes->functions != NULL) {
     struct function *function = scopes->functions;
@@ -4111,12 +4110,12 @@ static void free_functions(struct backtrace_state *state,
     scopes->functions = function->previous;
     if (function->function_addrs != NULL) {
       // There is an extra entry at the end.
-      backtrace_free(
+      stacktrail_free(
           state, function->function_addrs,
           (function->function_addrs_count + 1) * sizeof(struct function_addrs),
           error_callback, data);
     }
-    backtrace_free(state, function, sizeof *function, error_callback, data);
+    stacktrail_free(state, function, sizeof *function, error_callback, data);
   }
 }
 
@@ -4126,9 +4125,9 @@ static void free_functions(struct backtrace_state *state,
 // success, 0 on error.
 
 static int read_function_entries(
-    struct backtrace_state *state, struct dwarf_data *ddata, struct unit *u,
+    struct stacktrail_state *state, struct dwarf_data *ddata, struct unit *u,
     struct dwarf_buf *unit_buf, const struct line_header *lhdr,
-    backtrace_error_callback error_callback, void *data,
+    stacktrail_error_callback error_callback, void *data,
     struct function_vector *vec_function, struct function_scopes *scopes) {
   // How many entries with children are open.
   size_t depth;
@@ -4175,8 +4174,8 @@ static int read_function_entries(
 
     function = NULL;
     if (is_function) {
-      function = ((struct function *)backtrace_alloc(state, sizeof *function,
-                                                     error_callback, data));
+      function = ((struct function *)stacktrail_alloc(state, sizeof *function,
+                                                      error_callback, data));
       if (function == NULL) {
         return 0;
       }
@@ -4301,7 +4300,7 @@ static int read_function_entries(
     // for it.
     if (is_function && function->name == NULL) {
       scopes->functions = function->previous;
-      backtrace_free(state, function, sizeof *function, error_callback, data);
+      stacktrail_free(state, function, sizeof *function, error_callback, data);
       is_function = 0;
     }
 
@@ -4314,7 +4313,8 @@ static int read_function_entries(
         }
       } else {
         scopes->functions = function->previous;
-        backtrace_free(state, function, sizeof *function, error_callback, data);
+        stacktrail_free(state, function, sizeof *function, error_callback,
+                        data);
         is_function = 0;
       }
     }
@@ -4349,8 +4349,8 @@ static int read_function_entries(
 // if there was an error, so that there are no functions.
 
 static int read_function_info(
-    struct backtrace_state *state, struct dwarf_data *ddata,
-    const struct line_header *lhdr, backtrace_error_callback error_callback,
+    struct stacktrail_state *state, struct dwarf_data *ddata,
+    const struct line_header *lhdr, stacktrail_error_callback error_callback,
     void *data, struct unit *u, struct function_vector *fvec,
     struct function_addrs **ret_addrs, size_t *ret_addrs_count) {
   struct function_vector lvec;
@@ -4391,7 +4391,7 @@ static int read_function_info(
 
   // Allocate a trailing entry, but don't include it in
   // pfvec->count.
-  p = ((struct function_addrs *)backtrace_vector_grow(
+  p = ((struct function_addrs *)stacktrail_vector_grow(
       state, &pfvec->vec, sizeof(struct function_addrs), error_callback, data));
   if (p == NULL) {
     goto fail;
@@ -4403,14 +4403,14 @@ static int read_function_info(
   addrs_count = pfvec->count;
 
   if (fvec == NULL) {
-    if (!backtrace_vector_release(state, &lvec.vec, error_callback, data)) {
+    if (!stacktrail_vector_release(state, &lvec.vec, error_callback, data)) {
       goto fail;
     }
     addrs = (struct function_addrs *)pfvec->vec.base;
   } else {
     // Finish this list of addresses, but leave the remaining space in
     // the vector available for the next function unit.
-    addrs = ((struct function_addrs *)backtrace_vector_finish(
+    addrs = ((struct function_addrs *)stacktrail_vector_finish(
         state, &fvec->vec, error_callback, data));
     if (addrs == NULL) {
       goto fail;
@@ -4418,8 +4418,8 @@ static int read_function_info(
     fvec->count = 0;
   }
 
-  backtrace_qsort(addrs, addrs_count, sizeof(struct function_addrs),
-                  function_addrs_compare);
+  stacktrail_qsort(addrs, addrs_count, sizeof(struct function_addrs),
+                   function_addrs_compare);
 
   *ret_addrs = addrs;
   *ret_addrs_count = addrs_count;
@@ -4429,7 +4429,7 @@ fail:
   free_functions(state, &scopes, error_callback, data);
   // FVEC must not take the functions along to the next unit.
   if (fvec == NULL) {
-    backtrace_vector_free(state, &lvec.vec, error_callback, data);
+    stacktrail_vector_free(state, &lvec.vec, error_callback, data);
   } else {
     fvec->vec.alc += fvec->vec.size;
     fvec->vec.size = 0;
@@ -4488,9 +4488,9 @@ static struct function *find_inlined_function(uintptr_t pc,
 // information to CALLBACK, and update FILENAME, LINENO and DISC for the caller.
 // Returns whatever CALLBACK returns, or 0 to keep going.
 
-static int report_inlined_functions(const struct backtrace_state *state,
+static int report_inlined_functions(const struct stacktrail_state *state,
                                     uintptr_t pc, struct function *function,
-                                    backtrace_full_callback callback,
+                                    stacktrail_full_callback callback,
                                     void *data, const char **filename,
                                     int *lineno, unsigned int *disc) {
   struct function *inlined[DWARF_INLINED_PER_CALL];
@@ -4521,9 +4521,9 @@ static int report_inlined_functions(const struct backtrace_state *state,
     --count;
 
     // Report this inlined call.
-    ret = backtrace_report_frame(state, callback, data, pc, *filename, *lineno,
-                                 inlined[count]->name, *disc,
-                                 inlined[count]->decl_lineno);
+    ret = stacktrail_report_frame(state, callback, data, pc, *filename, *lineno,
+                                  inlined[count]->name, *disc,
+                                  inlined[count]->decl_lineno);
     if (ret != 0) {
       return ret;
     }
@@ -4541,11 +4541,11 @@ static int report_inlined_functions(const struct backtrace_state *state,
 // Return the lines and functions of U, or NULL if they have not been read.
 
 static const struct unit_code *load_unit_code(
-    const struct backtrace_state *state, struct unit *u) {
+    const struct stacktrail_state *state, struct unit *u) {
   if (!state->threaded) {
     return u->code;
   }
-  return backtrace_atomic_load_pointer(&u->code);
+  return stacktrail_atomic_load_pointer(&u->code);
 }
 
 // Read the lines and functions of U.  Returns &unusable_unit_code if there are
@@ -4554,21 +4554,21 @@ static const struct unit_code *load_unit_code(
 // is 0 too for a unit without lines, which is no error.
 
 static const struct unit_code *read_unit_code(
-    struct backtrace_state *state, struct dwarf_data *ddata, struct unit *u,
-    backtrace_error_callback error_callback, void *data, int *is_complete) {
+    struct stacktrail_state *state, struct dwarf_data *ddata, struct unit *u,
+    stacktrail_error_callback error_callback, void *data, int *is_complete) {
   struct unit_code *code;
   struct line_header lhdr;
 
   *is_complete = 0;
-  code = ((struct unit_code *)backtrace_alloc(state, sizeof *code,
-                                              error_callback, data));
+  code = ((struct unit_code *)stacktrail_alloc(state, sizeof *code,
+                                               error_callback, data));
   if (code == NULL) {
     return &unusable_unit_code;
   }
   memset(code, 0, sizeof *code);
   if (!read_line_info(state, ddata, error_callback, data, u, &lhdr,
                       &code->lines, &code->lines_count)) {
-    backtrace_free(state, code, sizeof *code, error_callback, data);
+    stacktrail_free(state, code, sizeof *code, error_callback, data);
     return &unusable_unit_code;
   }
 
@@ -4584,8 +4584,8 @@ static const struct unit_code *read_unit_code(
 // Data passed to dwarf_symname_callback.
 
 struct dwarf_symname {
-  // See backtrace_init_own_data.
-  struct backtrace_moredata own;
+  // See stacktrail_init_own_data.
+  struct stacktrail_moredata own;
   // The symbol name, or NULL.
   const char *name;
 };
@@ -4597,7 +4597,7 @@ static void dwarf_symname_callback(void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
                                    uintptr_t symval ATTRIBUTE_UNUSED,
                                    uintptr_t symsize ATTRIBUTE_UNUSED) {
   struct dwarf_symname *symdata =
-      (struct dwarf_symname *)backtrace_own_data(vdata);
+      (struct dwarf_symname *)stacktrail_own_data(vdata);
 
   symdata->name = symname;
 }
@@ -4605,18 +4605,18 @@ static void dwarf_symname_callback(void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
 // Return the name of the symbol at PC from the symbol table, or NULL.  Errors
 // are ignored, such as a missing symbol table.
 
-static const char *dwarf_symname(struct backtrace_state *state, uintptr_t pc) {
+static const char *dwarf_symname(struct stacktrail_state *state, uintptr_t pc) {
   syminfo syminfo_fn;
   struct dwarf_symname symdata;
 
-  syminfo_fn = backtrace_load_syminfo_fn(state);
+  syminfo_fn = stacktrail_load_syminfo_fn(state);
   if (syminfo_fn == NULL) {
     return NULL;
   }
 
-  backtrace_init_own_data(&symdata.own);
+  stacktrail_init_own_data(&symdata.own);
   symdata.name = NULL;
-  syminfo_fn(state, pc, dwarf_symname_callback, backtrace_ignore_error,
+  syminfo_fn(state, pc, dwarf_symname_callback, stacktrail_ignore_error,
              &symdata);
   return symdata.name;
 }
@@ -4624,16 +4624,16 @@ static const char *dwarf_symname(struct backtrace_state *state, uintptr_t pc) {
 // Set *FILENAME to the absolute name of U, or to NULL if U has no name. Returns
 // 1 on success, 0 on an allocation failure.
 
-static int unit_abs_filename(struct backtrace_state *state, struct unit *u,
+static int unit_abs_filename(struct stacktrail_state *state, struct unit *u,
                              const char **filename,
-                             backtrace_error_callback error_callback,
+                             stacktrail_error_callback error_callback,
                              void *data) {
   const char *name;
 
   if (!state->threaded) {
     name = u->abs_filename;
   } else {
-    name = backtrace_atomic_load_pointer(&u->abs_filename);
+    name = stacktrail_atomic_load_pointer(&u->abs_filename);
   }
   if (name == NULL) {
     name = u->filename;
@@ -4647,7 +4647,7 @@ static int unit_abs_filename(struct backtrace_state *state, struct unit *u,
     if (!state->threaded) {
       u->abs_filename = name;
     } else {
-      backtrace_atomic_store_pointer(&u->abs_filename, name);
+      stacktrail_atomic_store_pointer(&u->abs_filename, name);
     }
   }
   *filename = name;
@@ -4660,10 +4660,10 @@ static int unit_abs_filename(struct backtrace_state *state, struct unit *u,
 // 0 if not.  Where the debug info of a unit lacks the function, its name
 // comes from the symbol table.
 
-static int dwarf_lookup_pc(struct backtrace_state *state,
+static int dwarf_lookup_pc(struct stacktrail_state *state,
                            struct dwarf_data *ddata, uintptr_t pc,
-                           backtrace_full_callback callback,
-                           backtrace_error_callback error_callback, void *data,
+                           stacktrail_full_callback callback,
+                           stacktrail_error_callback error_callback, void *data,
                            int *found) {
   struct unit_addrs *entry;
   int found_entry;
@@ -4752,8 +4752,8 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
     if (!state->threaded) {
       u->code = code;
     } else if (is_complete) {
-      backtrace_atomic_store_pointer(&u->code, code);
-    } else if (!backtrace_sync_bool_compare_and_swap(&u->code, NULL, code)) {
+      stacktrail_atomic_store_pointer(&u->code, code);
+    } else if (!stacktrail_sync_bool_compare_and_swap(&u->code, NULL, code)) {
       code = load_unit_code(state, u);
     }
   }
@@ -4766,8 +4766,8 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
       return dwarf_lookup_pc(state, ddata, pc, callback, error_callback, data,
                              found);
     }
-    return backtrace_report_frame(state, callback, data, pc, NULL, 0,
-                                  dwarf_symname(state, pc), 0, 0);
+    return stacktrail_report_frame(state, callback, data, pc, NULL, 0,
+                                   dwarf_symname(state, pc), 0, 0);
   }
 
   // Search for PC within this unit.
@@ -4785,8 +4785,8 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
       return 0;
     }
 
-    return backtrace_report_frame(state, callback, data, pc, filename, 0,
-                                  dwarf_symname(state, pc), 0, 0);
+    return stacktrail_report_frame(state, callback, data, pc, filename, 0,
+                                   dwarf_symname(state, pc), 0, 0);
   }
 
   // Search for function name within this unit.
@@ -4794,9 +4794,9 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
   fmatch =
       find_function_addrs(pc, code->function_addrs, code->function_addrs_count);
   if (fmatch == NULL) {
-    return backtrace_report_frame(state, callback, data, pc, ln->filename,
-                                  ln->lineno, dwarf_symname(state, pc),
-                                  (unsigned int)ln->disc, 0);
+    return stacktrail_report_frame(state, callback, data, pc, ln->filename,
+                                   ln->lineno, dwarf_symname(state, pc),
+                                   (unsigned int)ln->disc, 0);
   }
 
   function = fmatch->function;
@@ -4811,7 +4811,7 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
     return ret;
   }
 
-  return backtrace_report_frame(
+  return stacktrail_report_frame(
       state, callback, data, pc, filename, lineno,
       function->name != NULL ? function->name : dwarf_symname(state, pc), disc,
       function->decl_lineno);
@@ -4820,16 +4820,16 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
 // Return the file/line information for a PC using the DWARF mapping
 // we built earlier.
 
-int backtrace_dwarf_fileline(struct backtrace_state *state, uintptr_t pc,
-                             backtrace_full_callback callback,
-                             backtrace_error_callback error_callback,
-                             void *data) {
-  struct backtrace_list_entry *entry;
+int stacktrail_dwarf_fileline(struct stacktrail_state *state, uintptr_t pc,
+                              stacktrail_full_callback callback,
+                              stacktrail_error_callback error_callback,
+                              void *data) {
+  struct stacktrail_list_entry *entry;
   int found;
   int ret;
 
-  for (entry = backtrace_list_load(state, &state->fileline_data); entry != NULL;
-       entry = backtrace_list_load(state, &entry->next)) {
+  for (entry = stacktrail_list_load(state, &state->fileline_data);
+       entry != NULL; entry = stacktrail_list_load(state, &entry->next)) {
     ret = dwarf_lookup_pc(state, (struct dwarf_data *)entry, pc, callback,
                           error_callback, data, &found);
     if (ret != 0 || found) {
@@ -4842,23 +4842,23 @@ int backtrace_dwarf_fileline(struct backtrace_state *state, uintptr_t pc,
   // The module that contains PC may have no debug info, while another one
   // does.  We can still get the function name from the symbol table.
 
-  return backtrace_report_frame(state, callback, data, pc, NULL, 0,
-                                dwarf_symname(state, pc), 0, 0);
+  return stacktrail_report_frame(state, callback, data, pc, NULL, 0,
+                                 dwarf_symname(state, pc), 0, 0);
 }
 
 // Initialize our data structures from the DWARF debug info for a
 // file.  Return NULL on failure.
 
 static struct dwarf_data *build_dwarf_data(
-    struct backtrace_state *state, struct backtrace_base_address base_address,
+    struct stacktrail_state *state, struct stacktrail_base_address base_address,
     const struct dwarf_sections *dwarf_sections, int is_bigendian,
-    struct dwarf_data *altlink, backtrace_error_callback error_callback,
+    struct dwarf_data *altlink, stacktrail_error_callback error_callback,
     void *data) {
   struct unit_addrs_vector addrs_vec;
   struct unit_vector units_vec;
   struct dwarf_data *fdata;
 
-  fdata = ((struct dwarf_data *)backtrace_alloc(
+  fdata = ((struct dwarf_data *)stacktrail_alloc(
       state, sizeof(struct dwarf_data), error_callback, data));
   if (fdata == NULL) {
     return NULL;
@@ -4867,7 +4867,7 @@ static struct dwarf_data *build_dwarf_data(
   if (!build_address_map(state, base_address, dwarf_sections, is_bigendian,
                          altlink, error_callback, data, &addrs_vec,
                          &units_vec)) {
-    backtrace_free(state, fdata, sizeof *fdata, error_callback, data);
+    stacktrail_free(state, fdata, sizeof *fdata, error_callback, data);
     return NULL;
   }
 
@@ -4897,13 +4897,13 @@ static void end_strings_in_section(struct dwarf_sections *sections, int index) {
 // Build our data structures from the DWARF sections for a module, and append
 // them to the list STATE->FILELINE_DATA.
 
-int backtrace_dwarf_add(struct backtrace_state *state,
-                        struct backtrace_base_address base_address,
-                        const struct dwarf_sections *dwarf_sections,
-                        int is_bigendian, struct dwarf_data *fileline_altlink,
-                        backtrace_error_callback error_callback, void *data,
-                        fileline *fileline_fn,
-                        struct dwarf_data **fileline_entry) {
+int stacktrail_dwarf_add(struct stacktrail_state *state,
+                         struct stacktrail_base_address base_address,
+                         const struct dwarf_sections *dwarf_sections,
+                         int is_bigendian, struct dwarf_data *fileline_altlink,
+                         stacktrail_error_callback error_callback, void *data,
+                         fileline *fileline_fn,
+                         struct dwarf_data **fileline_entry) {
   struct dwarf_data *fdata;
   struct dwarf_sections sections;
 
@@ -4921,9 +4921,9 @@ int backtrace_dwarf_add(struct backtrace_state *state,
     *fileline_entry = fdata;
   }
 
-  backtrace_list_append(state, &state->fileline_data, &fdata->link);
+  stacktrail_list_append(state, &state->fileline_data, &fdata->link);
 
-  *fileline_fn = backtrace_dwarf_fileline;
+  *fileline_fn = stacktrail_dwarf_fileline;
 
   return 1;
 }

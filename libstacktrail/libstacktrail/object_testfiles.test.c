@@ -13,11 +13,11 @@
 // <address>" and "pcinfo <address>" are the lookups; the indented lines after
 // each are the symbol, frames and errors it has to give. "#" starts a comment.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/platform_config.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/platform_config.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <inttypes.h>
 #include <stdarg.h>
@@ -32,12 +32,12 @@
 
 // The ELF reader is built with this name instead of dl_iterate_phdr(): the only
 // module is the program, at the addresses of the file.
-extern int libbacktrace_test_modules(int (*callback)(struct dl_phdr_info *,
-                                                     size_t, void *),
-                                     void *data);
-int libbacktrace_test_modules(int (*callback)(struct dl_phdr_info *, size_t,
-                                              void *),
-                              void *data) {
+extern int libstacktrail_test_modules(int (*callback)(struct dl_phdr_info *,
+                                                      size_t, void *),
+                                      void *data);
+int libstacktrail_test_modules(int (*callback)(struct dl_phdr_info *, size_t,
+                                               void *),
+                               void *data) {
   struct dl_phdr_info info;
 
   memset(&info, 0, sizeof info);
@@ -91,7 +91,7 @@ static int on_frame(void *data, uintptr_t pc ATTRIBUTE_UNUSED,
 }
 
 // Do the lookup that LINE of the expected output names, if it names one.
-static void look_up(struct backtrace_state *state, const char *line) {
+static void look_up(struct stacktrail_state *state, const char *line) {
   static const char syminfo[] = "syminfo ";
   static const char pcinfo[] = "pcinfo ";
 
@@ -100,13 +100,13 @@ static void look_up(struct backtrace_state *state, const char *line) {
         (uintptr_t)strtoull(line + sizeof syminfo - 1, NULL, 16);
 
     append(&actual, "syminfo 0x%" PRIxPTR "\n", address);
-    (void)backtrace_syminfo(state, address, on_symbol, on_error, &actual);
+    (void)stacktrail_syminfo(state, address, on_symbol, on_error, &actual);
   } else if (strncmp(line, pcinfo, sizeof pcinfo - 1) == 0) {
     const uintptr_t address =
         (uintptr_t)strtoull(line + sizeof pcinfo - 1, NULL, 16);
 
     append(&actual, "pcinfo 0x%" PRIxPTR "\n", address);
-    (void)backtrace_pcinfo(state, address, on_frame, on_error, &actual);
+    (void)stacktrail_pcinfo(state, address, on_frame, on_error, &actual);
   }
 }
 
@@ -134,7 +134,7 @@ static void check_file(const char *input_directory,
   char test[LINE_SIZE];
   int passed = 0;
   FILE *stream;
-  struct backtrace_state *state;
+  struct stacktrail_state *state;
 
   (void)snprintf(input, sizeof input, "%s/%s", input_directory, name);
   (void)snprintf(path, sizeof path, "%s/%s.expected", expected_directory, name);
@@ -147,8 +147,8 @@ static void check_file(const char *input_directory,
   memset(&expected, 0, sizeof expected);
   memset(&actual, 0, sizeof actual);
   // Never the program of this test, also if INPUT does not exist.
-  state = backtrace_create_state(input, flags | BACKTRACE_FLAG_FILE_ONLY,
-                                 on_error, &actual);
+  state = stacktrail_create_state(input, flags | STACKTRAIL_FLAG_FILE_ONLY,
+                                  on_error, &actual);
   while (fgets(line, sizeof line, stream) != NULL) {
     if (line[0] != '#' && line[0] != '\n') {
       append(&expected, "%s", line);
@@ -170,7 +170,7 @@ static void check_file(const char *input_directory,
 }
 
 int main(int argc, char **argv) {
-  // What is tested: backtrace_syminfo() and backtrace_pcinfo() with programs,
+  // What is tested: stacktrail_syminfo() and stacktrail_pcinfo() with programs,
   //   libraries and debug files that other people built with GCC, Clang, Go,
   //   mold, dwp and Apple's and Microsoft's tools, for several processors.
   //   Each reader gets the files of its format, also some that it cannot use.
@@ -185,7 +185,8 @@ int main(int argc, char **argv) {
     return EXIT_FAILURE;
   }
   for (int i = 3; i < argc; ++i) {
-    for (int threaded = 0; threaded <= BACKTRACE_SUPPORTS_THREADS; ++threaded) {
+    for (int threaded = 0; threaded <= STACKTRAIL_SUPPORTS_THREADS;
+         ++threaded) {
       check_file(argv[1], argv[2], argv[i], threaded);
     }
   }

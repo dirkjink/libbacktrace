@@ -6,7 +6,7 @@
 // pecoff/pecoff_unload.test.c loads and unloads. It does what a plugin does
 // that knows nothing of the program: no file name, and the flag THREADED.
 
-#include <libbacktrace/backtrace.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -37,15 +37,15 @@ static void on_error(void *data, const char *msg, int errnum) {
 // NAME at ADDRESS.
 __attribute__((dllexport)) int plugin_finds(int is_new, uintptr_t address,
                                             const char *name) {
-  static struct backtrace_state *state;
+  static struct stacktrail_state *state;
   struct expected expected = {name, 0};
 
   if (is_new) {
     state =
-        backtrace_create_state(NULL, BACKTRACE_FLAG_THREADED, on_error, NULL);
+        stacktrail_create_state(NULL, STACKTRAIL_FLAG_THREADED, on_error, NULL);
   }
   if (state != NULL) {
-    (void)backtrace_syminfo(state, address, on_symbol, on_error, &expected);
+    (void)stacktrail_syminfo(state, address, on_symbol, on_error, &expected);
   }
   return expected.found;
 }

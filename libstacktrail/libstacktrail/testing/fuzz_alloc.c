@@ -2,11 +2,11 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/testing/fuzz_alloc.h>
+#include <libstacktrail/testing/fuzz_alloc.h>
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <errno.h>
 #include <stddef.h>
@@ -39,7 +39,7 @@ static void *tracked_malloc(size_t size) { return tracked_realloc(NULL, size); }
 #define realloc tracked_realloc
 #define free tracked_free
 // NOLINTNEXTLINE(bugprone-suspicious-include)
-#include <libbacktrace/alloc.c>
+#include <libstacktrail/alloc.c>
 #undef malloc
 #undef realloc
 #undef free
@@ -94,8 +94,8 @@ static void tracked_free(void *mem) {
   free(block);
 }
 
-struct backtrace_state *fuzz_state(void) {
-  struct backtrace_state *state = tracked_malloc(sizeof *state);
+struct stacktrail_state *fuzz_state(void) {
+  struct stacktrail_state *state = tracked_malloc(sizeof *state);
   if (state == NULL) {
     abort();
   }

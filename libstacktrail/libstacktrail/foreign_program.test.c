@@ -11,11 +11,11 @@
 // Each line of the list has what the lookups must find (enum contents) and the
 // path of a program. <path>.symbols is the output of nm for it.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -275,7 +275,7 @@ static int is_padding(const struct symbol *symbol, uintptr_t gap, uintptr_t end,
 
 // Look the addresses from SYMBOL up to END up. The function may end up to
 // GAP_MAX addresses before END. Return whether all is right.
-static int check_function(struct backtrace_state *state,
+static int check_function(struct stacktrail_state *state,
                           const struct symbol *symbol, uintptr_t end,
                           uintptr_t gap_max, uintptr_t *found_chains) {
   uintptr_t gap = 0;
@@ -288,8 +288,8 @@ static int check_function(struct backtrace_state *state,
     struct function *function = NULL;
 
     memset(&result, 0, sizeof result);
-    (void)backtrace_pcinfo(state, address, lookup_on_frame, lookup_on_error,
-                           &result);
+    (void)stacktrail_pcinfo(state, address, lookup_on_frame, lookup_on_error,
+                            &result);
     if (address != symbol->address && result.errors == 0 && result.calls == 1 &&
         (result.frames[0].file[0] == '\0' ||
          result.frames[0].function[0] == '\0')) {
@@ -329,7 +329,7 @@ static int check_function(struct backtrace_state *state,
 
 // The same without debug information: only the name of SYMBOL is known, or
 // nothing at all.
-static int check_function_without_lines(struct backtrace_state *state,
+static int check_function_without_lines(struct stacktrail_state *state,
                                         const struct symbol *symbol,
                                         uintptr_t end, uintptr_t gap_max,
                                         enum contents contents) {
@@ -341,8 +341,8 @@ static int check_function_without_lines(struct backtrace_state *state,
     int passed;
 
     memset(&result, 0, sizeof result);
-    (void)backtrace_pcinfo(state, address, lookup_on_frame, lookup_on_error,
-                           &result);
+    (void)stacktrail_pcinfo(state, address, lookup_on_frame, lookup_on_error,
+                            &result);
     if (contents == CONTENTS_NOTHING && result.calls == 0) {
       // Without any symbol, the library says what is missing.
       passed = result.errors == 1 &&
@@ -369,13 +369,13 @@ static int check_function_without_lines(struct backtrace_state *state,
 }
 
 // Check that nothing names SYMBOL.
-static int check_no_symbol(struct backtrace_state *state,
+static int check_no_symbol(struct stacktrail_state *state,
                            const struct symbol *symbol) {
   struct lookup result;
 
   memset(&result, 0, sizeof result);
-  (void)backtrace_syminfo(state, symbol->address, lookup_on_symbol,
-                          lookup_on_error, &result);
+  (void)stacktrail_syminfo(state, symbol->address, lookup_on_symbol,
+                           lookup_on_error, &result);
   if (result.has_name) {
     (void)fprintf(stderr, "symbol %s: found \"%s\" without symbols\n",
                   symbol->name, result.name);
@@ -384,13 +384,13 @@ static int check_no_symbol(struct backtrace_state *state,
   return 1;
 }
 
-static int check_symbol_name(struct backtrace_state *state,
+static int check_symbol_name(struct stacktrail_state *state,
                              const struct symbol *symbol, int offset) {
   struct lookup result;
 
   memset(&result, 0, sizeof result);
-  (void)backtrace_syminfo(state, symbol->address + (uintptr_t)offset,
-                          lookup_on_symbol, lookup_on_error, &result);
+  (void)stacktrail_syminfo(state, symbol->address + (uintptr_t)offset,
+                           lookup_on_symbol, lookup_on_error, &result);
   if (result.errors != 0 || strcmp(result.name, symbol->name) != 0 ||
       result.value != symbol->address) {
     (void)fprintf(stderr, "symbol %s+%d: found \"%s\" %s\n", symbol->name,
@@ -410,7 +410,7 @@ static int is_known(const char *name) {
   return 0;
 }
 
-static int check_symbols(struct backtrace_state *state, enum contents contents,
+static int check_symbols(struct stacktrail_state *state, enum contents contents,
                          uintptr_t *found_chains) {
   int functions_checked = 0;
   int passed = 1;
@@ -421,10 +421,11 @@ static int check_symbols(struct backtrace_state *state, enum contents contents,
     uintptr_t gap_max = FUNCTION_SIZE_MAX;
     // The reader of Mach-O does not report the last symbol: nothing says where
     // it ends.
-    const int has_name = contents != CONTENTS_NOTHING &&
-                         (!LIBBACKTRACE_TEST_IS_MACHO || i + 1 < symbols_count);
+    const int has_name =
+        contents != CONTENTS_NOTHING &&
+        (!LIBSTACKTRAIL_TEST_IS_MACHO || i + 1 < symbols_count);
 
-    if (LIBBACKTRACE_TEST_FINDS_DATA && has_name &&
+    if (LIBSTACKTRAIL_TEST_FINDS_DATA && has_name &&
         strcmp(symbol->name, "shared_value") == 0) {
       passed &= check_symbol_name(state, symbol, 0);
     }
@@ -478,15 +479,15 @@ static void put_line(struct output *output, const char *line) {
 
 // Put the frames that the library finds for ADDRESS, innermost first. NAME is
 // the function that is really there, for a program that does not tell it.
-static void put_lookup(struct output *output, struct backtrace_state *state,
+static void put_lookup(struct output *output, struct stacktrail_state *state,
                        uintptr_t address, const char *name) {
   char line[OUTPUT_LINE_SIZE];
   struct lookup result;
   int length;
 
   memset(&result, 0, sizeof result);
-  (void)backtrace_pcinfo(state, address, lookup_on_frame, lookup_on_error,
-                         &result);
+  (void)stacktrail_pcinfo(state, address, lookup_on_frame, lookup_on_error,
+                          &result);
   length =
       snprintf(line, sizeof line, "0x%016llx ", (unsigned long long)address);
   if (result.calls == 0 || result.frames[0].function[0] == '\0') {
@@ -528,7 +529,7 @@ static uintptr_t address_of(int index) {
 // Put what the library finds in PROGRAM: the first address of each chain, or
 // without debug information the start of each function.
 static void put_program(struct output *output, const char *program,
-                        struct backtrace_state *state, enum contents contents,
+                        struct stacktrail_state *state, enum contents contents,
                         const uintptr_t *found_chains) {
   char line[OUTPUT_LINE_SIZE];
 
@@ -620,13 +621,13 @@ static void check_program(const char *program, enum contents contents,
                           int flags, struct output *output) {
   uintptr_t found_chains[CHAINS_COUNT] = {0};
   struct lookup result;
-  struct backtrace_state *state;
+  struct stacktrail_state *state;
   int passed;
 
   memset(&result, 0, sizeof result);
   read_symbols(program);
-  state = backtrace_create_state(program, flags | BACKTRACE_FLAG_FILE_ONLY,
-                                 lookup_on_error, &result);
+  state = stacktrail_create_state(program, flags | STACKTRAIL_FLAG_FILE_ONLY,
+                                  lookup_on_error, &result);
   if (state == NULL) {
     check_that(program, 0);
     return;
@@ -702,7 +703,8 @@ int main(int argc, char **argv) {
     line[strcspn(line, "\n")] = '\0';
     program = read_contents(line, &contents);
     ++programs_count[contents];
-    for (int threaded = 0; threaded <= BACKTRACE_SUPPORTS_THREADS; ++threaded) {
+    for (int threaded = 0; threaded <= STACKTRAIL_SUPPORTS_THREADS;
+         ++threaded) {
       check_program(program, contents, threaded, &actual);
     }
   }

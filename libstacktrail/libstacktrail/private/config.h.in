@@ -2,14 +2,14 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// What cmake/libbacktrace-configure-checks.cmake found on the target.
+// What cmake/libstacktrail-configure-checks.cmake found on the target.
 
 #pragma once
 
 // ELF size: 32 or 64, or "unused" for the other formats. The tests compile
 // elf/elf.c for both sizes and set it on the command line.
-#ifndef BACKTRACE_ELF_SIZE
-#define BACKTRACE_ELF_SIZE @libbacktrace_elf_size@
+#ifndef STACKTRAIL_ELF_SIZE
+#define STACKTRAIL_ELF_SIZE @libstacktrail_elf_size@
 #endif
 
 // Headers.

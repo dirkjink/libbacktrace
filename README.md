@@ -1,36 +1,39 @@
-# libbacktrace
+# stacktrail
 
-[![Build](https://github.com/dirkjink/libbacktrace/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/dirkjink/libbacktrace/actions/workflows/build.yml)
-[![CodeQL](https://github.com/dirkjink/libbacktrace/actions/workflows/codeql.yml/badge.svg?branch=master)](https://github.com/dirkjink/libbacktrace/actions/workflows/codeql.yml)
-[![Docs](https://github.com/dirkjink/libbacktrace/actions/workflows/docs.yml/badge.svg?branch=master)](https://dirkjink.github.io/libbacktrace/)
-[![Coverage](https://dirkjink.github.io/libbacktrace/coverage/badge.svg)](https://dirkjink.github.io/libbacktrace/coverage/)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dirkjink/libbacktrace/badge)](https://scorecard.dev/viewer/?uri=github.com/dirkjink/libbacktrace)
+[![Build](https://github.com/dirkjink/stacktrail/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/dirkjink/stacktrail/actions/workflows/build.yml)
+[![CodeQL](https://github.com/dirkjink/stacktrail/actions/workflows/codeql.yml/badge.svg?branch=master)](https://github.com/dirkjink/stacktrail/actions/workflows/codeql.yml)
+[![Docs](https://github.com/dirkjink/stacktrail/actions/workflows/docs.yml/badge.svg?branch=master)](https://dirkjink.github.io/stacktrail/)
+[![Coverage](https://dirkjink.github.io/stacktrail/coverage/badge.svg)](https://dirkjink.github.io/stacktrail/coverage/)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dirkjink/stacktrail/badge)](https://scorecard.dev/viewer/?uri=github.com/dirkjink/stacktrail)
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](LICENSE)
 [![C17](https://img.shields.io/badge/C-17-00599C?logo=c&logoColor=white)](https://en.cppreference.com/w/c/17)
 
 A C library that may be linked into a C/C++ program to produce symbolic backtraces.
 
 This is a modernized fork of [ianlancetaylor/libbacktrace](https://github.com/ianlancetaylor/libbacktrace), the
-original repository, called "upstream" below: the same library, with additional bug fixes, built with CMake and
-arranged after the template [cmake-canonical](https://github.com/dirkjink/cmake-canonical). It is not an official
-libbacktrace release. The library itself is the work of Ian Lance Taylor and the libbacktrace contributors.
+original repository, called "upstream" below: with additional bug fixes, built with CMake and arranged after the
+template [cmake-canonical](https://github.com/dirkjink/cmake-canonical). It is not an official libbacktrace release and
+not a drop-in replacement. Most of the code is the work of Ian Lance Taylor and the libbacktrace contributors.
+
+The fork was called libbacktrace too, until 2026-12-26. It has a name of its own so that both libraries can be used in
+one program: [why it was renamed](docs/decisions/0003-rename-to-stacktrail.md).
 
 ## Quick start
 
 Build, test and install the library; it needs CMake 3.28 or newer and a C17 compiler ([tested versions](docs/TOOLSET.md)):
 
 ```sh
-cmake -S libbacktrace -B build/libbacktrace -DCMAKE_BUILD_TYPE=Release
-cmake --build build/libbacktrace
-ctest --test-dir build/libbacktrace
-cmake --install build/libbacktrace --prefix <prefix>
+cmake -S libstacktrail -B build/libstacktrail -DCMAKE_BUILD_TYPE=Release
+cmake --build build/libstacktrail
+ctest --test-dir build/libstacktrail
+cmake --install build/libstacktrail --prefix <prefix>
 ```
 
 Use it in a CMake project:
 
 ```cmake
-find_package(libbacktrace 1.0 CONFIG REQUIRED)
-target_link_libraries(app PRIVATE backtrace::backtrace)
+find_package(libstacktrail 1.0 CONFIG REQUIRED)
+target_link_libraries(app PRIVATE stacktrail::stacktrail)
 ```
 
 Your program needs C99 or newer, or C++. Link the library statically, which is the default: it is small. A shared library
@@ -40,29 +43,29 @@ update.
 A short example of how to use the library:
 
 ```c
-#include <libbacktrace/backtrace.h>
+#include <libstacktrail/stacktrail.h>
 
-static struct backtrace_state *state;
+static struct stacktrail_state *state;
 
 static void load_config(const char *path) {
   FILE *file = fopen(path, "r");
   if (file == NULL) {
     fprintf(stderr, "cannot open %s\n", path);
-    backtrace_print(state, 0, stderr);
+    stacktrail_print(state, 0, stderr);
     return;
   }
   fclose(file);
 }
 
 int main(void) {
-  state = backtrace_create_state(NULL, BACKTRACE_FLAG_THREADED, NULL, NULL);
+  state = stacktrail_create_state(NULL, STACKTRAIL_FLAG_THREADED, NULL, NULL);
   load_config("missing.conf");
   return 0;
 }
 ```
 
 Create the state once at the start and keep it; the function that detects an error then only prints the backtrace.
-`backtrace_print()` writes one line per frame, in the format of the sanitizers of GCC and Clang (such as
+`stacktrail_print()` writes one line per frame, in the format of the sanitizers of GCC and Clang (such as
 AddressSanitizer). Compiled with `-g`, the program prints:
 
 ```text
@@ -87,25 +90,33 @@ cmake --workflow --preset ci                         # static, Release, all test
 cmake --preset tidy && cmake --build --preset tidy   # clang-tidy
 ```
 
-The object file format follows the target. `-DLIBBACKTRACE_PLATFORM=<elf|macho|pecoff|unknown>` chooses another
-one; the library then cannot read its own program, and `BACKTRACE_SUPPORTED` is 0.
+The object file format follows the target. `-DLIBSTACKTRAIL_PLATFORM=<elf|macho|pecoff|unknown>` chooses another
+one; the library then cannot read its own program, and `STACKTRAIL_SUPPORTED` is 0.
 
 The [testing guide](docs/testing.md) explains the tests: how to run them, what they cover, and how to add one.
 
-### Coming from upstream
+### Coming from libbacktrace
 
 - The build system is CMake; `configure` and `make` are gone.
-- The include path is `<libbacktrace/backtrace.h>`, not `<backtrace.h>`, and `backtrace-supported.h` is now
-  `<libbacktrace/backtrace_supported.h>`. There are no headers at the old paths.
-- The functions, their parameters and the library's name (`-lbacktrace`) are unchanged.
-- `backtrace_print()` writes one numbered line per frame, like the sanitizers of GCC and Clang, not two lines.
+- All names have a new prefix; the parameters are unchanged. There are no aliases for the old names.
+
+  | libbacktrace | stacktrail |
+  | --- | --- |
+  | `<backtrace.h>` | `<libstacktrail/stacktrail.h>` |
+  | `<backtrace-supported.h>` | `<libstacktrail/stacktrail_supported.h>` |
+  | `backtrace_full()`, `struct backtrace_state`, … | `stacktrail_full()`, `struct stacktrail_state`, … |
+  | `BACKTRACE_SUPPORTED`, … | `STACKTRAIL_SUPPORTED`, … |
+  | `-lbacktrace` | `-lstacktrail` |
+
+- `stacktrail_print()` writes one numbered line per frame, like the sanitizers of GCC and Clang, not two lines.
 - AIX (XCOFF), HP-UX, OS/2 and MS-DOS are no longer supported.
 
 ## About the library
 
-Initially written by Ian Lance Taylor <iant@golang.org>.
+libbacktrace, from which this library comes, was initially written by
+Ian Lance Taylor <iant@golang.org>.
 
-The libbacktrace library may be linked into a program or library and
+The stacktrail library may be linked into a program or library and
 used to produce symbolic backtraces.
 Sample uses would be to print a detailed backtrace when an error
 occurs or to gather detailed profiling information.
@@ -113,28 +124,28 @@ occurs or to gather detailed profiling information.
 In general the functions provided by this library are async-signal-safe,
 meaning that they may be safely called from a signal handler.
 That said, on systems that use `dl_iterate_phdr`, such as GNU/Linux,
-the first call to a libbacktrace function will call `dl_iterate_phdr`,
+the first call to a stacktrail function will call `dl_iterate_phdr`,
 which is not in general async-signal-safe.  Therefore, programs
-that call libbacktrace from a signal handler should ensure that they
+that call stacktrail from a signal handler should ensure that they
 make an initial call from outside of a signal handler.
-Similar considerations apply when arranging to call libbacktrace
+Similar considerations apply when arranging to call libstacktrail
 from within malloc; `dl_iterate_phdr` can also call malloc,
-so make an initial call to a libbacktrace function outside of
-malloc before trying to call libbacktrace functions within malloc.
+so make an initial call to a stacktrail function outside of
+malloc before trying to call stacktrail functions within malloc.
 
-The libbacktrace library is provided under a BSD license (BSD-3-Clause).
+The stacktrail library is provided under a BSD license (BSD-3-Clause).
 See [LICENSE](LICENSE) for the exact license text.
 
 The public functions are declared and documented in the header file
-`<libbacktrace/backtrace.h>`.
+`<libstacktrail/stacktrail.h>`.
 
-Building libbacktrace generates the header file
-`<libbacktrace/backtrace_supported.h>`, which a user of the library may use
+Building stacktrail generates the header file
+`<libstacktrail/stacktrail_supported.h>`, which a user of the library may use
 to determine whether backtraces will work.
-See `libbacktrace/libbacktrace/backtrace_supported.h.in` for the macros that
+See `libstacktrail/libstacktrail/stacktrail_supported.h.in` for the macros that
 it defines.
 
-libbacktrace reads ELF, PE/COFF and Mach-O executables with DWARF
+stacktrail reads ELF, PE/COFF and Mach-O executables with DWARF
 debugging information, and supports GNU/Linux, macOS and Windows.
 There is also code for the BSDs and for targets with the FDPIC ABI, but it is
 not tested. The [toolset](docs/TOOLSET.md#platforms) lists what was tested.
@@ -156,9 +167,9 @@ This API is provided by GCC and clang.
 ├── CONVENTION.md             # the most important conventions on one page, with their rule IDs
 ├── CONTRIBUTING.md  SECURITY.md  LICENSE  LICENSES/  REUSE.toml
 ├── docs/                     # start page of the docs site, decision records, reports on upstream
-└── libbacktrace/             # the library package
-    ├── libbacktrace/         # sources, headers and unit tests (*.test.c) side by side
-    │   ├── elf/              # one directory per object file format, chosen by LIBBACKTRACE_PLATFORM:
+└── libstacktrail/             # the library package
+    ├── libstacktrail/         # sources, headers and unit tests (*.test.c) side by side
+    │   ├── elf/              # one directory per object file format, chosen by LIBSTACKTRAIL_PLATFORM:
     │   ├── macho/            #   ELF, Mach-O (macOS), PE/COFF (Windows), and "unknown"
     │   ├── pecoff/           #   for a target without a known format
     │   ├── unknown/
@@ -171,7 +182,7 @@ This API is provided by GCC and clang.
 
 The rules behind it are in the [specification of the template](https://dirkjink.github.io/cmake-canonical/spec/).
 [Decision 0001](docs/decisions/0001-adopt-cmake-canonical.md) records where this project differs from it and why. The
-docs site, with the test evidence, the coverage report and the API reference, is published at <https://dirkjink.github.io/libbacktrace/>.
+docs site, with the test evidence, the coverage report and the API reference, is published at <https://dirkjink.github.io/stacktrail/>.
 
 ## Branches
 
@@ -180,8 +191,8 @@ All three branches are permanent.
 | Branch | Content | Build system and directories |
 |---|---|---|
 | `master` | The modernized project, with the bug fixes of `upstream-fixes`; main branch of this fork | CMake, new |
-| [`upstream-master`](https://github.com/dirkjink/libbacktrace/tree/upstream-master) | Unmodified copy of the upstream `master` branch; points to its head | Original |
-| [`upstream-fixes`](https://github.com/dirkjink/libbacktrace/tree/upstream-fixes) | Upstream plus reviewed bug fixes; closed, new fixes are made only on `master`. Described in its [BRANCH.md](https://github.com/dirkjink/libbacktrace/blob/upstream-fixes/BRANCH.md) | Original |
+| [`upstream-master`](https://github.com/dirkjink/stacktrail/tree/upstream-master) | Unmodified copy of the upstream `master` branch; points to its head | Original |
+| [`upstream-fixes`](https://github.com/dirkjink/stacktrail/tree/upstream-fixes) | Upstream plus reviewed bug fixes; closed, new fixes are made only on `master`. Described in its [BRANCH.md](https://github.com/dirkjink/stacktrail/blob/upstream-fixes/BRANCH.md) | Original |
 
 - For the original, unmodified library, use upstream itself or `upstream-master`.
 - For the original build system with additional bug fixes, use `upstream-fixes`. It gets no new fixes since 2026-12-25.
@@ -203,7 +214,7 @@ To check whether `upstream-master` is up to date, compare the two commit hashes.
 
 ```sh
 git ls-remote https://github.com/ianlancetaylor/libbacktrace.git refs/heads/master
-git ls-remote https://github.com/dirkjink/libbacktrace.git refs/heads/upstream-master
+git ls-remote https://github.com/dirkjink/stacktrail.git refs/heads/upstream-master
 ```
 
 To update it:

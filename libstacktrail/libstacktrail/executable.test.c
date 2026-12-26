@@ -2,13 +2,13 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/private/platform_config.h>
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/private/platform_config.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -34,7 +34,7 @@ static char names[NAMES_MAX][256];
 static int names_count;
 
 static int fake_open(const char *filename,
-                     backtrace_error_callback error_callback, void *data,
+                     stacktrail_error_callback error_callback, void *data,
                      int *does_not_exist) {
   if (names_count < NAMES_MAX) {
     (void)snprintf(names[names_count], sizeof names[0], "%s", filename);
@@ -53,9 +53,9 @@ static int fake_open(const char *filename,
 }
 
 static int fake_fileline(
-    struct backtrace_state *file_state ATTRIBUTE_UNUSED, uintptr_t pc,
-    backtrace_full_callback callback,
-    backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
+    struct stacktrail_state *file_state ATTRIBUTE_UNUSED, uintptr_t pc,
+    stacktrail_full_callback callback,
+    stacktrail_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
   return callback(data, pc, "found.c", 1, "found");
 }
 
@@ -63,8 +63,8 @@ static int fake_fileline(
 
 // The file of the running program does not exist.
 static int fake_open_module(
-    struct backtrace_state *file_state ATTRIBUTE_UNUSED, void *module,
-    backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
+    struct stacktrail_state *file_state ATTRIBUTE_UNUSED, void *module,
+    stacktrail_error_callback error_callback ATTRIBUTE_UNUSED,
     void *data ATTRIBUTE_UNUSED, int *does_not_exist) {
   check_that("the program is asked for", module == NULL);
   *does_not_exist = ENOENT;
@@ -74,8 +74,8 @@ static int fake_open_module(
 #endif
 
 static int fake_initialize(
-    struct backtrace_state *file_state ATTRIBUTE_UNUSED, const char *filename,
-    int descriptor, backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
+    struct stacktrail_state *file_state ATTRIBUTE_UNUSED, const char *filename,
+    int descriptor, stacktrail_error_callback error_callback ATTRIBUTE_UNUSED,
     void *data ATTRIBUTE_UNUSED, fileline *fileline_fn) {
   check_that("the file that was opened is read",
              descriptor == DESCRIPTOR && strcmp(filename, existing) == 0);
@@ -84,15 +84,15 @@ static int fake_initialize(
 }
 
 // All headers are included above, so that only the code calls the replacements.
-#define backtrace_open fake_open
-#define backtrace_open_module fake_open_module
-#define backtrace_initialize fake_initialize
+#define stacktrail_open fake_open
+#define stacktrail_open_module fake_open_module
+#define stacktrail_initialize fake_initialize
 // The same code with the functions replaced.
 // NOLINTNEXTLINE(bugprone-suspicious-include)
-#include <libbacktrace/fileline.c>
-#undef backtrace_open
-#undef backtrace_open_module
-#undef backtrace_initialize
+#include <libstacktrail/fileline.c>
+#undef stacktrail_open
+#undef stacktrail_open_module
+#undef stacktrail_initialize
 
 static void on_file_error(void *data, const char *message, int errnum) {
   reported_errno = errnum;
@@ -102,18 +102,18 @@ static void on_file_error(void *data, const char *message, int errnum) {
 // Look an address up in a new state for the program FILENAME.
 static struct lookup look_up(const char *filename, int flags) {
   struct lookup result;
-  struct backtrace_state *file_state;
+  struct stacktrail_state *file_state;
 
   memset(&result, 0, sizeof result);
   names_count = 0;
   file_state =
-      backtrace_create_state(filename, flags, lookup_on_error, &result);
+      stacktrail_create_state(filename, flags, lookup_on_error, &result);
   if (file_state == NULL) {
     check_that("create a state", 0);
     return result;
   }
-  (void)backtrace_pcinfo(file_state, ADDRESS, lookup_on_frame, on_file_error,
-                         &result);
+  (void)stacktrail_pcinfo(file_state, ADDRESS, lookup_on_frame, on_file_error,
+                          &result);
   return result;
 }
 
@@ -154,7 +154,7 @@ static void test_search(int threaded) {
   check_that("the search ends there",
              position_of(object_name) == names_count - 1);
 
-  result = look_up("missing", threaded | BACKTRACE_FLAG_FILE_ONLY);
+  result = look_up("missing", threaded | STACKTRAIL_FLAG_FILE_ONLY);
   check_error("only the given file", &result, "missing");
   check_that("no other name is tried for a single file", names_count == 1);
 
@@ -162,7 +162,7 @@ static void test_search(int threaded) {
 
   existing = NULL;
   missing_errno = EACCES;
-  result = look_up("unreadable", threaded | BACKTRACE_FLAG_FILE_ONLY);
+  result = look_up("unreadable", threaded | STACKTRAIL_FLAG_FILE_ONLY);
   check_error("a file without permission", &result, "unreadable");
   check_that("a file without permission has EACCES", reported_errno == EACCES);
   missing_errno = ENOENT;
@@ -175,46 +175,48 @@ static void test_search(int threaded) {
 }
 
 static void failing_syminfo(
-    struct backtrace_state *file_state ATTRIBUTE_UNUSED,
+    struct stacktrail_state *file_state ATTRIBUTE_UNUSED,
     uintptr_t pc ATTRIBUTE_UNUSED,
-    backtrace_syminfo_callback callback ATTRIBUTE_UNUSED,
-    backtrace_error_callback error_callback, void *data) {
+    stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
+    stacktrail_error_callback error_callback, void *data) {
   error_callback(data, "symbol lookup failed", 0);
 }
 
-static void no_symbols(struct backtrace_state *file_state ATTRIBUTE_UNUSED,
+static void no_symbols(struct stacktrail_state *file_state ATTRIBUTE_UNUSED,
                        uintptr_t pc ATTRIBUTE_UNUSED,
-                       backtrace_syminfo_callback callback ATTRIBUTE_UNUSED,
-                       backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
+                       stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
+                       stacktrail_error_callback error_callback
+                           ATTRIBUTE_UNUSED,
                        void *data ATTRIBUTE_UNUSED) {
   check_that("the function for no symbols is not called", 0);
 }
 
 static void test_symbol_errors(int threaded) {
   struct lookup result;
-  struct backtrace_state *file_state;
+  struct stacktrail_state *file_state;
 
   memset(&result, 0, sizeof result);
-  file_state = backtrace_create_state(NULL, threaded, lookup_on_error, &result);
+  file_state =
+      stacktrail_create_state(NULL, threaded, lookup_on_error, &result);
   if (file_state == NULL) {
     check_that("create a state", 0);
     return;
   }
   file_state->syminfo_fn = failing_syminfo;
-  (void)backtrace_symbol_fileline(file_state, ADDRESS, no_symbols, "no data",
-                                  lookup_on_frame, lookup_on_error, &result);
+  (void)stacktrail_symbol_fileline(file_state, ADDRESS, no_symbols, "no data",
+                                   lookup_on_frame, lookup_on_error, &result);
   check_error("error of the symbol table", &result, "symbol lookup failed");
 
   memset(&result, 0, sizeof result);
   file_state->syminfo_fn = no_symbols;
-  (void)backtrace_symbol_fileline(file_state, ADDRESS, no_symbols, "no data",
-                                  lookup_on_frame, lookup_on_error, &result);
+  (void)stacktrail_symbol_fileline(file_state, ADDRESS, no_symbols, "no data",
+                                   lookup_on_frame, lookup_on_error, &result);
   check_error("no symbol table", &result, "no data");
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   // What is tested: the search for the file of the program, with a function
-  //   in place of backtrace_open() that decides which files exist; and an
+  //   in place of stacktrail_open() that decides which files exist; and an
   //   error of the symbol table during a lookup of a line.
   // Success criteria: the given name is tried first, then those of the
   //   systems, until one exists; if none does, one error names the file and
@@ -226,7 +228,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   // Why it matters: on Linux /proc/self/exe always exists, so no other test
   //   gets further; without it, as in some containers, a program must get an
   //   error and not wrong names.
-  for (int threaded = 0; threaded <= BACKTRACE_SUPPORTS_THREADS; ++threaded) {
+  for (int threaded = 0; threaded <= STACKTRAIL_SUPPORTS_THREADS; ++threaded) {
     test_search(threaded);
     test_symbol_errors(threaded);
   }

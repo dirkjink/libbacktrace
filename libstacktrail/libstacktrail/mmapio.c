@@ -5,9 +5,9 @@
 
 // File views using mmap.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <errno.h>
 #include <stdint.h>
@@ -32,16 +32,16 @@ extern int getpagesize(void);
 // A view of a state with FILE_ONLY.  The record stays when the view is
 // released; its base is NULL then.
 
-struct backtrace_view_record {
-  struct backtrace_view_record *next;
+struct stacktrail_view_record {
+  struct stacktrail_view_record *next;
   void *base;
   size_t len;
 };
 
-int backtrace_get_view(struct backtrace_state *state, int descriptor,
-                       off_t offset, uint64_t size,
-                       backtrace_error_callback error_callback, void *data,
-                       struct backtrace_view *view) {
+int stacktrail_get_view(struct stacktrail_state *state, int descriptor,
+                        off_t offset, uint64_t size,
+                        stacktrail_error_callback error_callback, void *data,
+                        struct stacktrail_view *view) {
   struct stat st;
   size_t pagesize;
   unsigned int inpage;
@@ -93,9 +93,9 @@ int backtrace_get_view(struct backtrace_state *state, int descriptor,
   }
 
   if (state->file_only) {
-    struct backtrace_view_record *record;
+    struct stacktrail_view_record *record;
 
-    record = ((struct backtrace_view_record *)backtrace_alloc(
+    record = ((struct stacktrail_view_record *)stacktrail_alloc(
         state, sizeof *record, error_callback, data));
     if (record == NULL) {
       (void)munmap(map, size);
@@ -104,9 +104,9 @@ int backtrace_get_view(struct backtrace_state *state, int descriptor,
     record->base = map;
     record->len = size;
     do {
-      record->next = backtrace_atomic_load_pointer(&state->views);
-    } while (!backtrace_sync_bool_compare_and_swap(&state->views, record->next,
-                                                   record));
+      record->next = stacktrail_atomic_load_pointer(&state->views);
+    } while (!stacktrail_sync_bool_compare_and_swap(&state->views, record->next,
+                                                    record));
   }
 
   view->data = (char *)map + inpage;
@@ -116,23 +116,23 @@ int backtrace_get_view(struct backtrace_state *state, int descriptor,
   return 1;
 }
 
-// Release a view read by backtrace_get_view.
+// Release a view read by stacktrail_get_view.
 
-void backtrace_release_view(struct backtrace_state *state,
-                            struct backtrace_view *view,
-                            backtrace_error_callback error_callback,
-                            void *data) {
-  struct backtrace_view_record *record;
+void stacktrail_release_view(struct stacktrail_state *state,
+                             struct stacktrail_view *view,
+                             stacktrail_error_callback error_callback,
+                             void *data) {
+  struct stacktrail_view_record *record;
 
   if (view->len == 0) {
     return;
   }
 
   // Before the address is free for a view of another thread.
-  for (record = backtrace_atomic_load_pointer(&state->views); record != NULL;
+  for (record = stacktrail_atomic_load_pointer(&state->views); record != NULL;
        record = record->next) {
-    if (backtrace_atomic_load_pointer(&record->base) == view->base) {
-      backtrace_atomic_store_pointer(&record->base, NULL);
+    if (stacktrail_atomic_load_pointer(&record->base) == view->base) {
+      stacktrail_atomic_store_pointer(&record->base, NULL);
       break;
     }
   }
@@ -144,8 +144,8 @@ void backtrace_release_view(struct backtrace_state *state,
 
 // Release all views of STATE.
 
-void backtrace_release_all_views(struct backtrace_state *state) {
-  const struct backtrace_view_record *record;
+void stacktrail_release_all_views(struct stacktrail_state *state) {
+  const struct stacktrail_view_record *record;
 
   for (record = state->views; record != NULL; record = record->next) {
     if (record->base != NULL) {

@@ -5,11 +5,11 @@
 
 // Get debug data from an ELF file for backtraces.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/elf_decompress.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/private/platform_config.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/elf_decompress.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/private/platform_config.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <errno.h>
 #include <stddef.h>
@@ -105,15 +105,15 @@ static int dl_iterate_phdr(int (*callback)(struct dl_phdr_info *, size_t,
 
 #endif  // ! defined (HAVE_DL_ITERATE_PHDR)
 
-// The configure checks (cmake/libbacktrace-configure-checks.cmake) must tell
+// The configure checks (cmake/libstacktrail-configure-checks.cmake) must tell
 // us through config.h whether we are 32-bit or 64-bit
 // ELF.  We could make this code test and support either possibility,
 // but there is no point.  This code only works for the currently
 // running executable, which means that we know the ELF mode at
 // configure time.
 
-#if BACKTRACE_ELF_SIZE != 32 && BACKTRACE_ELF_SIZE != 64
-#  error "Unknown BACKTRACE_ELF_SIZE"
+#if STACKTRAIL_ELF_SIZE != 32 && STACKTRAIL_ELF_SIZE != 64
+#  error "Unknown STACKTRAIL_ELF_SIZE"
 #endif
 
 // <link.h> might #include <elf.h> which might define our constants
@@ -160,7 +160,7 @@ typedef uint16_t b_elf_half;  // Elf_Half.
 typedef uint32_t b_elf_word;  // Elf_Word.
 typedef int32_t b_elf_sword;  // Elf_Sword.
 
-#if BACKTRACE_ELF_SIZE == 32
+#if STACKTRAIL_ELF_SIZE == 32
 
 typedef uint32_t b_elf_addr;  // Elf_Addr.
 typedef uint32_t b_elf_off;   // Elf_Off.
@@ -250,7 +250,7 @@ typedef struct {
 #define SHF_ALLOC 0x2
 #define SHF_COMPRESSED 0x800
 
-#if BACKTRACE_ELF_SIZE == 32
+#if STACKTRAIL_ELF_SIZE == 32
 
 typedef struct {
   b_elf_word st_name;                 // Symbol name, index in string tbl
@@ -261,7 +261,7 @@ typedef struct {
   b_elf_half st_shndx;                // Symbol section index
 } __attribute__((packed)) b_elf_sym;  // Elf_Sym.
 
-#else  // BACKTRACE_ELF_SIZE != 32
+#else  // STACKTRAIL_ELF_SIZE != 32
 
 typedef struct {
   b_elf_word st_name;                 // Symbol name, index in string tbl
@@ -272,7 +272,7 @@ typedef struct {
   b_elf_xword st_size;                // Symbol size
 } __attribute__((packed)) b_elf_sym;  // Elf_Sym.
 
-#endif  // BACKTRACE_ELF_SIZE != 32
+#endif  // STACKTRAIL_ELF_SIZE != 32
 
 #define STT_OBJECT 1
 #define STT_FUNC 2
@@ -286,7 +286,7 @@ typedef struct {
 
 #define NT_GNU_BUILD_ID 3
 
-#if BACKTRACE_ELF_SIZE == 32
+#if STACKTRAIL_ELF_SIZE == 32
 
 typedef struct {
   b_elf_word ch_type;       // Compression algorithm
@@ -294,7 +294,7 @@ typedef struct {
   b_elf_word ch_addralign;  // Alignment for uncompressed data
 } b_elf_chdr;               // Elf_Chdr
 
-#else  // BACKTRACE_ELF_SIZE != 32
+#else  // STACKTRAIL_ELF_SIZE != 32
 
 typedef struct {
   b_elf_word ch_type;        // Compression algorithm
@@ -303,7 +303,7 @@ typedef struct {
   b_elf_xword ch_addralign;  // Alignment for uncompressed data
 } b_elf_chdr;                // Elf_Chdr
 
-#endif  // BACKTRACE_ELF_SIZE != 32
+#endif  // STACKTRAIL_ELF_SIZE != 32
 
 #define ELFCOMPRESS_ZLIB 1
 #define ELFCOMPRESS_ZSTD 2
@@ -347,7 +347,7 @@ struct elf_symbol {
 
 struct elf_syminfo_data {
   // The link to the symbols of the next module.
-  struct backtrace_list_entry link;
+  struct stacktrail_list_entry link;
   // The ELF symbols, sorted by address.
   struct elf_symbol *symbols;
   // The number of symbols.
@@ -357,8 +357,8 @@ struct elf_syminfo_data {
 // A view that works for either a file or memory.
 
 struct elf_view {
-  struct backtrace_view view;
-  int release;  // If non-zero, must call backtrace_release_view.
+  struct stacktrail_view view;
+  int release;  // If non-zero, must call stacktrail_release_view.
 };
 
 // Information about PowerPC64 ELFv1 .opd section.
@@ -432,14 +432,14 @@ static void elf_merge_result(struct elf_result *result,
 
 // Create a view of SIZE bytes of SOURCE at OFFSET.
 
-static int elf_get_view(struct backtrace_state *state,
+static int elf_get_view(struct stacktrail_state *state,
                         const struct elf_source *source, off_t offset,
-                        uint64_t size, backtrace_error_callback error_callback,
+                        uint64_t size, stacktrail_error_callback error_callback,
                         void *data, struct elf_view *view) {
   if (source->descriptor >= 0) {
     view->release = 1;
-    return backtrace_get_view(state, source->descriptor, offset, size,
-                              error_callback, data, &view->view);
+    return stacktrail_get_view(state, source->descriptor, offset, size,
+                               error_callback, data, &view->view);
   }
   if (size > source->memory_size ||
       (uint64_t)offset > source->memory_size - size) {
@@ -455,22 +455,22 @@ static int elf_get_view(struct backtrace_state *state,
 
 // Release a view read by elf_get_view.
 
-static void elf_release_view(struct backtrace_state *state,
+static void elf_release_view(struct stacktrail_state *state,
                              struct elf_view *view,
-                             backtrace_error_callback error_callback,
+                             stacktrail_error_callback error_callback,
                              void *data) {
   if (view->release) {
-    backtrace_release_view(state, &view->view, error_callback, data);
+    stacktrail_release_view(state, &view->view, error_callback, data);
   }
 }
 
 // Return the CRC-32 of the entire file open at DESCRIPTOR.
 
-static uint32_t elf_crc32_file(struct backtrace_state *state, int descriptor,
-                               backtrace_error_callback error_callback,
+static uint32_t elf_crc32_file(struct stacktrail_state *state, int descriptor,
+                               stacktrail_error_callback error_callback,
                                void *data) {
   struct stat st;
-  struct backtrace_view file_view;
+  struct stacktrail_view file_view;
   uint32_t ret;
 
   if (fstat(descriptor, &st) < 0) {
@@ -478,15 +478,15 @@ static uint32_t elf_crc32_file(struct backtrace_state *state, int descriptor,
     return 0;
   }
 
-  if (!backtrace_get_view(state, descriptor, 0, (uint64_t)st.st_size,
-                          error_callback, data, &file_view)) {
+  if (!stacktrail_get_view(state, descriptor, 0, (uint64_t)st.st_size,
+                           error_callback, data, &file_view)) {
     return 0;
   }
 
-  ret = backtrace_crc32(0, (const unsigned char *)file_view.data,
-                        (size_t)st.st_size);
+  ret = stacktrail_crc32(0, (const unsigned char *)file_view.data,
+                         (size_t)st.st_size);
 
-  backtrace_release_view(state, &file_view, error_callback, data);
+  stacktrail_release_view(state, &file_view, error_callback, data);
 
   return ret;
 }
@@ -494,19 +494,19 @@ static uint32_t elf_crc32_file(struct backtrace_state *state, int descriptor,
 // A dummy callback function used when we can't find a symbol
 // table.
 
-static void elf_nosyms(struct backtrace_state *state ATTRIBUTE_UNUSED,
+static void elf_nosyms(struct stacktrail_state *state ATTRIBUTE_UNUSED,
                        uintptr_t addr ATTRIBUTE_UNUSED,
-                       backtrace_syminfo_callback callback ATTRIBUTE_UNUSED,
-                       backtrace_error_callback error_callback, void *data) {
+                       stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
+                       stacktrail_error_callback error_callback, void *data) {
   error_callback(data, "no symbol table in ELF executable", -1);
 }
 
 // A callback function used when we can't find any debug info.
 
-static int elf_nodebug(struct backtrace_state *state, uintptr_t pc,
-                       backtrace_full_callback callback,
-                       backtrace_error_callback error_callback, void *data) {
-  return backtrace_symbol_fileline(
+static int elf_nodebug(struct stacktrail_state *state, uintptr_t pc,
+                       stacktrail_full_callback callback,
+                       stacktrail_error_callback error_callback, void *data) {
+  return stacktrail_symbol_fileline(
       state, pc, elf_nosyms,
       "no debug info in ELF executable (make sure to compile with -g)",
       callback, error_callback, data);
@@ -569,7 +569,7 @@ static const struct elf_symbol *elf_find_symbol(
 // Symbols from non-allocated sections (e.g. LLVM coverage records in
 // __llvm_covfun) have an st_value that is an offset within the
 // section rather than a runtime address, and would shadow real
-// symbols in backtrace_syminfo().  Special st_shndx values such as
+// symbols in stacktrail_syminfo().  Special st_shndx values such as
 // SHN_ABS and SHN_COMMON (st_shndx >= shnum) are dropped as well:
 // absolute linker labels have no size, and the rest have no runtime
 // address at all, so neither can bound a lookup.  SHN_XINDEX (0xffff)
@@ -603,10 +603,10 @@ static int elf_is_syminfo_symbol(const b_elf_sym *sym, const b_elf_shdr *shdrs,
 // Initialize the symbol table info for elf_syminfo.
 
 static int elf_initialize_syminfo(
-    struct backtrace_state *state, struct backtrace_base_address base_address,
+    struct stacktrail_state *state, struct stacktrail_base_address base_address,
     const unsigned char *symtab_data, size_t symtab_size,
     const unsigned char *strtab, size_t strtab_size, const b_elf_shdr *shdrs,
-    unsigned int shnum, backtrace_error_callback error_callback, void *data,
+    unsigned int shnum, stacktrail_error_callback error_callback, void *data,
     struct elf_syminfo_data *sdata, const struct elf_ppc64_opd_data *opd) {
   size_t sym_count;
   const b_elf_sym *sym;
@@ -631,8 +631,8 @@ static int elf_initialize_syminfo(
   // be one.
   elf_symbol_size = (elf_symbol_count == 0 ? 1 : elf_symbol_count) *
                     sizeof(struct elf_symbol);
-  elf_symbols = ((struct elf_symbol *)backtrace_alloc(state, elf_symbol_size,
-                                                      error_callback, data));
+  elf_symbols = ((struct elf_symbol *)stacktrail_alloc(state, elf_symbol_size,
+                                                       error_callback, data));
   if (elf_symbols == NULL) {
     return 0;
   }
@@ -648,12 +648,14 @@ static int elf_initialize_syminfo(
     // the two passes to avoid overflowing the allocation.
     if (j >= elf_symbol_count) {
       error_callback(data, "internal error: symbol count mismatch", 0);
-      backtrace_free(state, elf_symbols, elf_symbol_size, error_callback, data);
+      stacktrail_free(state, elf_symbols, elf_symbol_size, error_callback,
+                      data);
       return 0;
     }
     if (sym->st_name >= strtab_size) {
       error_callback(data, "symbol string index out of range", 0);
-      backtrace_free(state, elf_symbols, elf_symbol_size, error_callback, data);
+      stacktrail_free(state, elf_symbols, elf_symbol_size, error_callback,
+                      data);
       return 0;
     }
     elf_symbols[j].name = (const char *)strtab + sym->st_name;
@@ -671,13 +673,13 @@ static int elf_initialize_syminfo(
       elf_symbols[j].address = sym->st_value;
     }
     elf_symbols[j].address =
-        backtrace_add_base(elf_symbols[j].address, base_address);
+        stacktrail_add_base(elf_symbols[j].address, base_address);
     elf_symbols[j].size = sym->st_size;
     ++j;
   }
 
-  backtrace_qsort(elf_symbols, elf_symbol_count, sizeof(struct elf_symbol),
-                  elf_symbol_compare);
+  stacktrail_qsort(elf_symbols, elf_symbol_count, sizeof(struct elf_symbol),
+                   elf_symbol_compare);
   for (i = 0; i < elf_symbol_count; ++i) {
     uintptr_t end = elf_symbols[i].address + elf_symbols[i].size;
 
@@ -699,14 +701,14 @@ static int elf_initialize_syminfo(
 // Return the symbol name and value for an ADDR.
 
 static void elf_syminfo(
-    struct backtrace_state *state, uintptr_t addr,
-    backtrace_syminfo_callback callback,
-    backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
-  struct backtrace_list_entry *entry;
+    struct stacktrail_state *state, uintptr_t addr,
+    stacktrail_syminfo_callback callback,
+    stacktrail_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
+  struct stacktrail_list_entry *entry;
   const struct elf_symbol *sym = NULL;
 
-  for (entry = backtrace_list_load(state, &state->syminfo_data); entry != NULL;
-       entry = backtrace_list_load(state, &entry->next)) {
+  for (entry = stacktrail_list_load(state, &state->syminfo_data); entry != NULL;
+       entry = stacktrail_list_load(state, &entry->next)) {
     const struct elf_syminfo_data *edata =
         (const struct elf_syminfo_data *)entry;
 
@@ -717,10 +719,10 @@ static void elf_syminfo(
   }
 
   if (sym == NULL) {
-    backtrace_report_symbol(state, callback, data, addr, NULL, 0, 0);
+    stacktrail_report_symbol(state, callback, data, addr, NULL, 0, 0);
   } else {
-    backtrace_report_symbol(state, callback, data, addr, sym->name,
-                            sym->address, sym->size);
+    stacktrail_report_symbol(state, callback, data, addr, sym->name,
+                             sym->address, sym->size);
   }
 }
 
@@ -736,11 +738,11 @@ static int elf_is_symlink(const char *filename) {
 }
 
 // Return the results of reading the symlink FILENAME in a buffer
-// allocated by backtrace_alloc.  Return the length of the buffer in
+// allocated by stacktrail_alloc.  Return the length of the buffer in
 // *PLEN.
 
-static char *elf_readlink(struct backtrace_state *state, const char *filename,
-                          backtrace_error_callback error_callback, void *data,
+static char *elf_readlink(struct stacktrail_state *state, const char *filename,
+                          stacktrail_error_callback error_callback, void *data,
                           size_t *plen) {
   size_t len;
   char *buf;
@@ -749,13 +751,13 @@ static char *elf_readlink(struct backtrace_state *state, const char *filename,
   while (1) {
     ssize_t rl;
 
-    buf = backtrace_alloc(state, len, error_callback, data);
+    buf = stacktrail_alloc(state, len, error_callback, data);
     if (buf == NULL) {
       return NULL;
     }
     rl = readlink(filename, buf, len);
     if (rl < 0) {
-      backtrace_free(state, buf, len, error_callback, data);
+      stacktrail_free(state, buf, len, error_callback, data);
       return NULL;
     }
     if ((size_t)rl < len - 1) {
@@ -763,7 +765,7 @@ static char *elf_readlink(struct backtrace_state *state, const char *filename,
       *plen = len;
       return buf;
     }
-    backtrace_free(state, buf, len, error_callback, data);
+    stacktrail_free(state, buf, len, error_callback, data);
     len *= 2;
   }
 }
@@ -780,7 +782,7 @@ struct elf_debugfile {
   // Its open file descriptor.
   int descriptor;
   // Its name, which a reference in the file is relative to.  It is
-  // allocated by backtrace_alloc.
+  // allocated by stacktrail_alloc.
   char *filename;
   size_t filename_size;
 };
@@ -792,8 +794,8 @@ struct elf_debugfile {
 // when the build ID is known is in /usr/lib/debug/.build-id.
 
 static int elf_open_debugfile_by_buildid(
-    struct backtrace_state *state, const char *buildid_data,
-    size_t buildid_size, backtrace_error_callback error_callback, void *data,
+    struct stacktrail_state *state, const char *buildid_data,
+    size_t buildid_size, stacktrail_error_callback error_callback, void *data,
     struct elf_debugfile *debugfile) {
   const char *const prefix = SYSTEM_BUILD_ID_DIR;
   const size_t prefix_len = strlen(prefix);
@@ -807,7 +809,7 @@ static int elf_open_debugfile_by_buildid(
   int does_not_exist;
 
   len = prefix_len + buildid_size * 2 + suffix_len + 2;
-  bd_filename = backtrace_alloc(state, len, error_callback, data);
+  bd_filename = stacktrail_alloc(state, len, error_callback, data);
   if (bd_filename == NULL) {
     return 0;
   }
@@ -831,10 +833,10 @@ static int elf_open_debugfile_by_buildid(
   memcpy(t, suffix, suffix_len);
   t[suffix_len] = '\0';
 
-  ret = backtrace_open(bd_filename, error_callback, data, &does_not_exist);
+  ret = stacktrail_open(bd_filename, error_callback, data, &does_not_exist);
 
   if (ret < 0) {
-    backtrace_free(state, bd_filename, len, error_callback, data);
+    stacktrail_free(state, bd_filename, len, error_callback, data);
     return 0;
   }
 
@@ -855,11 +857,11 @@ static int elf_open_debugfile_by_buildid(
 // is not 0, a file with another checksum does not count.  Returns 1 and
 // sets *DEBUGFILE if the file is there, or returns 0.
 
-static int elf_try_debugfile(struct backtrace_state *state, const char *prefix,
+static int elf_try_debugfile(struct stacktrail_state *state, const char *prefix,
                              size_t prefix_len, const char *prefix2,
                              size_t prefix2_len, const char *debuglink_name,
                              uint32_t debuglink_crc, const char *ref_filename,
-                             backtrace_error_callback error_callback,
+                             stacktrail_error_callback error_callback,
                              void *data, struct elf_debugfile *debugfile) {
   size_t debuglink_len;
   size_t try_len;
@@ -869,7 +871,7 @@ static int elf_try_debugfile(struct backtrace_state *state, const char *prefix,
 
   debuglink_len = strlen(debuglink_name);
   try_len = prefix_len + prefix2_len + debuglink_len + 1;
-  try = backtrace_alloc(state, try_len, error_callback, data);
+  try = stacktrail_alloc(state, try_len, error_callback, data);
   if (try == NULL) {
     return 0;
   }
@@ -882,19 +884,19 @@ static int elf_try_debugfile(struct backtrace_state *state, const char *prefix,
   // The debuglink name can be the name of the file that contains it;
   // don't take that file for its own debug file.
   if (ref_filename != NULL && strcmp(try, ref_filename) == 0) {
-    backtrace_free(state, try, try_len, error_callback, data);
+    stacktrail_free(state, try, try_len, error_callback, data);
     return 0;
   }
 
-  ret = backtrace_open(try, error_callback, data, &does_not_exist);
+  ret = stacktrail_open(try, error_callback, data, &does_not_exist);
 
   if (ret >= 0 && debuglink_crc != 0 &&
       elf_crc32_file(state, ret, error_callback, data) != debuglink_crc) {
-    backtrace_close(ret, error_callback, data);
+    stacktrail_close(ret, error_callback, data);
     ret = -1;
   }
   if (ret < 0) {
-    backtrace_free(state, try, try_len, error_callback, data);
+    stacktrail_free(state, try, try_len, error_callback, data);
     return 0;
   }
 
@@ -908,9 +910,9 @@ static int elf_try_debugfile(struct backtrace_state *state, const char *prefix,
 // to find it.  Returns 1 and sets *DEBUGFILE if there is one, or returns 0.
 
 static int elf_open_debugfile_by_debuglink(
-    struct backtrace_state *state, const char *filename,
+    struct stacktrail_state *state, const char *filename,
     const char *debuglink_name, uint32_t debuglink_crc,
-    backtrace_error_callback error_callback, void *data,
+    stacktrail_error_callback error_callback, void *data,
     struct elf_debugfile *debugfile) {
   int ret = 0;
   char *alc;
@@ -945,16 +947,16 @@ static int elf_open_debugfile_by_debuglink(
 
         slash++;
         clen = (size_t)(slash - filename) + strlen(new_buf) + 1;
-        c = backtrace_alloc(state, clen, error_callback, data);
+        c = stacktrail_alloc(state, clen, error_callback, data);
         if (c == NULL) {
-          backtrace_free(state, new_buf, new_len, error_callback, data);
+          stacktrail_free(state, new_buf, new_len, error_callback, data);
           goto done;
         }
 
         memcpy(c, filename, (size_t)(slash - filename));
         memcpy(c + (slash - filename), new_buf, strlen(new_buf));
         c[(size_t)(slash - filename) + strlen(new_buf)] = '\0';
-        backtrace_free(state, new_buf, new_len, error_callback, data);
+        stacktrail_free(state, new_buf, new_len, error_callback, data);
         filename = c;
         new_buf = c;
         new_len = clen;
@@ -962,7 +964,7 @@ static int elf_open_debugfile_by_debuglink(
     }
 
     if (alc != NULL) {
-      backtrace_free(state, alc, alc_len, error_callback, data);
+      stacktrail_free(state, alc, alc_len, error_callback, data);
     }
     alc = new_buf;
     alc_len = new_len;
@@ -1002,7 +1004,7 @@ static int elf_open_debugfile_by_debuglink(
 
 done:
   if (alc != NULL && alc_len > 0) {
-    backtrace_free(state, alc, alc_len, error_callback, data);
+    stacktrail_free(state, alc, alc_len, error_callback, data);
   }
   return ret;
 }
@@ -1045,9 +1047,9 @@ struct elf_scan {
 
 // Release the views that are left in SCAN.
 
-static void elf_release_scan(struct backtrace_state *state,
+static void elf_release_scan(struct stacktrail_state *state,
                              struct elf_scan *scan,
-                             backtrace_error_callback error_callback,
+                             stacktrail_error_callback error_callback,
                              void *data) {
   if (scan->debuglink_view_valid) {
     elf_release_view(state, &scan->debuglink_view, error_callback, data);
@@ -1079,12 +1081,12 @@ static void elf_release_scan(struct backtrace_state *state,
 // file does not have the build ID of SOURCE.  In both cases the caller
 // must call elf_release_scan.
 
-static int elf_scan_sections(struct backtrace_state *state,
+static int elf_scan_sections(struct stacktrail_state *state,
                              const struct elf_source *source,
                              const b_elf_ehdr *ehdr, const b_elf_shdr *shdrs,
                              unsigned int shnum, const char *names,
                              size_t shstr_size,
-                             backtrace_error_callback error_callback,
+                             stacktrail_error_callback error_callback,
                              void *data, struct elf_scan *scan) {
   const int is_debug =
       source->role == ELF_ROLE_DEBUG || source->role == ELF_ROLE_COMMON_DEBUG;
@@ -1115,7 +1117,7 @@ static int elf_scan_sections(struct backtrace_state *state,
     for (j = 0; j < (int)DEBUG_MAX; ++j) {
       if (strcmp(name, dwarf_section_names[j]) == 0) {
         if (shdr->sh_size != 0 &&
-            !backtrace_is_file_range(shdr->sh_offset, shdr->sh_size)) {
+            !stacktrail_is_file_range(shdr->sh_offset, shdr->sh_size)) {
           error_callback(data, "ELF debug section out of range", 0);
           return 0;
         }
@@ -1130,7 +1132,7 @@ static int elf_scan_sections(struct backtrace_state *state,
       for (j = 0; j < (int)DEBUG_MAX; ++j) {
         if (strcmp(name + 2, dwarf_section_names[j] + 1) == 0) {
           if (shdr->sh_size != 0 &&
-              !backtrace_is_file_range(shdr->sh_offset, shdr->sh_size)) {
+              !stacktrail_is_file_range(shdr->sh_offset, shdr->sh_size)) {
             error_callback(data, "ELF debug section out of range", 0);
             return 0;
           }
@@ -1262,12 +1264,12 @@ static int elf_scan_sections(struct backtrace_state *state,
 // ELF approach emitted by --compress-debug-sections=zlib-gabi and =zstd.  The
 // compressed data is in COMPRESSED / COMPRESSED_SIZE, and the
 // function writes to *UNCOMPRESSED / *UNCOMPRESSED_SIZE.
-// The result is that of backtrace_uncompress_zdebug.
+// The result is that of stacktrail_uncompress_zdebug.
 
-static int elf_uncompress_chdr(struct backtrace_state *state,
+static int elf_uncompress_chdr(struct stacktrail_state *state,
                                const unsigned char *compressed,
                                size_t compressed_size,
-                               backtrace_error_callback error_callback,
+                               stacktrail_error_callback error_callback,
                                void *data, unsigned char **uncompressed,
                                size_t *uncompressed_size) {
   b_elf_chdr chdr;
@@ -1286,25 +1288,25 @@ static int elf_uncompress_chdr(struct backtrace_state *state,
   // https://github.com/ianlancetaylor/libbacktrace/pull/120.
   memcpy(&chdr, compressed, sizeof(b_elf_chdr));
 
-  po = (unsigned char *)backtrace_alloc(state, chdr.ch_size, error_callback,
-                                        data);
+  po = (unsigned char *)stacktrail_alloc(state, chdr.ch_size, error_callback,
+                                         data);
   if (po == NULL) {
     return 0;
   }
 
   switch (chdr.ch_type) {
     case ELFCOMPRESS_ZLIB:
-      if (!backtrace_uncompress_zlib(state, compressed + sizeof(b_elf_chdr),
-                                     compressed_size - sizeof(b_elf_chdr),
-                                     error_callback, data, po, chdr.ch_size)) {
+      if (!stacktrail_uncompress_zlib(state, compressed + sizeof(b_elf_chdr),
+                                      compressed_size - sizeof(b_elf_chdr),
+                                      error_callback, data, po, chdr.ch_size)) {
         goto skip;
       }
       break;
 
     case ELFCOMPRESS_ZSTD:
-      if (!backtrace_uncompress_zstd(state, compressed + sizeof(b_elf_chdr),
-                                     compressed_size - sizeof(b_elf_chdr),
-                                     error_callback, data, po, chdr.ch_size)) {
+      if (!stacktrail_uncompress_zstd(state, compressed + sizeof(b_elf_chdr),
+                                      compressed_size - sizeof(b_elf_chdr),
+                                      error_callback, data, po, chdr.ch_size)) {
         goto skip;
       }
       break;
@@ -1320,7 +1322,7 @@ static int elf_uncompress_chdr(struct backtrace_state *state,
   return 1;
 
 skip:
-  backtrace_free(state, po, chdr.ch_size, error_callback, data);
+  stacktrail_free(state, po, chdr.ch_size, error_callback, data);
   return 1;
 }
 
@@ -1338,15 +1340,15 @@ struct elf_debug_views {
 // Release what elf_load_debug_sections has read into SECTIONS and VIEWS.
 
 static void elf_release_debug_sections(
-    struct backtrace_state *state, const struct debug_section_info *sections,
-    struct elf_debug_views *views, backtrace_error_callback error_callback,
+    struct stacktrail_state *state, const struct debug_section_info *sections,
+    struct elf_debug_views *views, stacktrail_error_callback error_callback,
     void *data) {
   unsigned int i;
 
   for (i = 0; i < (int)DEBUG_MAX; ++i) {
     if (sections[i].allocated) {
-      backtrace_free(state, (void *)(uintptr_t)sections[i].data,
-                     sections[i].size, error_callback, data);
+      stacktrail_free(state, (void *)(uintptr_t)sections[i].data,
+                      sections[i].size, error_callback, data);
     }
     if (views->split_valid[i]) {
       elf_release_view(state, &views->split[i], error_callback, data);
@@ -1395,12 +1397,12 @@ static int elf_debug_range(const struct elf_scan *scan, off_t *min_offset,
 // zero, and the sections of SCAN say what the caller has to release, or to keep
 // as long as STATE.
 
-static int elf_load_debug_sections(struct backtrace_state *state,
+static int elf_load_debug_sections(struct stacktrail_state *state,
                                    const struct elf_source *source,
                                    off_t min_offset, off_t max_offset,
                                    uint64_t debug_size, struct elf_scan *scan,
                                    struct elf_debug_views *views,
-                                   backtrace_error_callback error_callback,
+                                   stacktrail_error_callback error_callback,
                                    void *data) {
   struct debug_section_info *const sections = scan->sections;
   struct debug_section_info *const zsections = scan->zsections;
@@ -1455,7 +1457,7 @@ static int elf_load_debug_sections(struct backtrace_state *state,
 
     if (is_old) {
       // The old format (--compress-debug-sections=zlib-gnu).
-      if (!backtrace_uncompress_zdebug(
+      if (!stacktrail_uncompress_zdebug(
               state, zsections[i].data, zsections[i].size, error_callback, data,
               &uncompressed_data, &uncompressed_size)) {
         return 0;
@@ -1491,10 +1493,10 @@ static int elf_load_debug_sections(struct backtrace_state *state,
   return 1;
 }
 
-static int elf_add(struct backtrace_state *state,
+static int elf_add(struct stacktrail_state *state,
                    const struct elf_source *source,
-                   struct backtrace_base_address base_address,
-                   backtrace_error_callback error_callback, void *data,
+                   struct stacktrail_base_address base_address,
+                   stacktrail_error_callback error_callback, void *data,
                    struct elf_result *result);
 
 // Add the data of a separate DEBUGFILE with ROLE for the file with BASE_ADDRESS
@@ -1502,13 +1504,13 @@ static int elf_add(struct backtrace_state *state,
 // can be used.  If BUILDID_SIZE is not 0, it must have the build ID
 // BUILDID_DATA.  The other parameters are those of elf_add.
 
-static int elf_add_debugfile(struct backtrace_state *state,
+static int elf_add_debugfile(struct stacktrail_state *state,
                              const struct elf_debugfile *debugfile,
                              enum elf_role role,
-                             struct backtrace_base_address base_address,
+                             struct stacktrail_base_address base_address,
                              const struct elf_ppc64_opd_data *opd,
                              const char *buildid_data, uint32_t buildid_size,
-                             backtrace_error_callback error_callback,
+                             stacktrail_error_callback error_callback,
                              void *data, struct elf_result *result) {
   struct elf_source source;
   int ret;
@@ -1522,8 +1524,8 @@ static int elf_add_debugfile(struct backtrace_state *state,
   source.buildid_size = buildid_size;
   ret = elf_add(state, &source, base_address, error_callback, data, result);
 
-  backtrace_free(state, debugfile->filename, debugfile->filename_size,
-                 error_callback, data);
+  stacktrail_free(state, debugfile->filename, debugfile->filename_size,
+                  error_callback, data);
   return ret && result->found_dwarf;
 }
 
@@ -1538,10 +1540,10 @@ static int elf_add_debugfile(struct backtrace_state *state,
 // If SOURCE is in memory, this memory must stay as long as STATE if symbols or
 // debug info were found.
 
-static int elf_add(struct backtrace_state *state,
+static int elf_add(struct stacktrail_state *state,
                    const struct elf_source *source,
-                   struct backtrace_base_address base_address,
-                   backtrace_error_callback error_callback, void *data,
+                   struct stacktrail_base_address base_address,
+                   stacktrail_error_callback error_callback, void *data,
                    struct elf_result *result) {
   struct elf_view ehdr_view;
   b_elf_ehdr ehdr;
@@ -1598,13 +1600,13 @@ static int elf_add(struct backtrace_state *state,
     goto fail;
   }
 
-#if BACKTRACE_ELF_SIZE == 32
-#  define BACKTRACE_ELFCLASS ELFCLASS32
+#if STACKTRAIL_ELF_SIZE == 32
+#  define STACKTRAIL_ELFCLASS ELFCLASS32
 #else
-#  define BACKTRACE_ELFCLASS ELFCLASS64
+#  define STACKTRAIL_ELFCLASS ELFCLASS64
 #endif
 
-  if (ehdr.e_ident[EI_CLASS] != BACKTRACE_ELFCLASS) {
+  if (ehdr.e_ident[EI_CLASS] != STACKTRAIL_ELFCLASS) {
     error_callback(data, "executable file is unexpected ELF class", 0);
     goto fail;
   }
@@ -1754,8 +1756,8 @@ static int elf_add(struct backtrace_state *state,
       goto fail;
     }
 
-    sdata = ((struct elf_syminfo_data *)backtrace_alloc(state, sizeof *sdata,
-                                                        error_callback, data));
+    sdata = ((struct elf_syminfo_data *)stacktrail_alloc(state, sizeof *sdata,
+                                                         error_callback, data));
     if (sdata == NULL) {
       goto fail;
     }
@@ -1764,7 +1766,7 @@ static int elf_add(struct backtrace_state *state,
                                 symtab_shdr->sh_size, strtab_view.view.data,
                                 strtab_shdr->sh_size, shdrs, shnum,
                                 error_callback, data, sdata, opd)) {
-      backtrace_free(state, sdata, sizeof *sdata, error_callback, data);
+      stacktrail_free(state, sdata, sizeof *sdata, error_callback, data);
       goto fail;
     }
 
@@ -1776,7 +1778,7 @@ static int elf_add(struct backtrace_state *state,
 
     result->found_sym = 1;
 
-    backtrace_list_append(state, &state->syminfo_data, &sdata->link);
+    stacktrail_list_append(state, &state->syminfo_data, &sdata->link);
   }
 
   elf_release_view(state, &shdrs_view, error_callback, data);
@@ -1836,7 +1838,7 @@ static int elf_add(struct backtrace_state *state,
     int ret;
 
     memset(&embedded, 0, sizeof embedded);
-    ret = backtrace_uncompress_lzma(
+    ret = stacktrail_uncompress_lzma(
         state, ((const unsigned char *)scan.gnu_debugdata_view.view.data),
         scan.gnu_debugdata_size, error_callback, data, &uncompressed,
         &embedded.memory_size);
@@ -1857,8 +1859,8 @@ static int elf_add(struct backtrace_state *state,
       elf_merge_result(result, &other);
       if (!other.found_sym && !other.found_dwarf) {
         // Nothing refers to the data.
-        backtrace_free(state, uncompressed, embedded.memory_size,
-                       error_callback, data);
+        stacktrail_free(state, uncompressed, embedded.memory_size,
+                        error_callback, data);
       }
     }
   }
@@ -1877,10 +1879,10 @@ static int elf_add(struct backtrace_state *state,
     dwarf_sections.size[i] = scan.sections[i].size;
   }
 
-  if (!backtrace_dwarf_add(state, base_address, &dwarf_sections,
-                           ehdr.e_ident[EI_DATA] == ELFDATA2MSB, common,
-                           error_callback, data, &result->fileline_fn,
-                           &result->dwarf)) {
+  if (!stacktrail_dwarf_add(state, base_address, &dwarf_sections,
+                            ehdr.e_ident[EI_DATA] == ELFDATA2MSB, common,
+                            error_callback, data, &result->fileline_fn,
+                            &result->dwarf)) {
     goto fail;
   }
 
@@ -1891,12 +1893,12 @@ done:
   // concern the data, and the descriptor is closed anyway.
   elf_release_scan(state, &scan, error_callback, data);
   if (source->descriptor >= 0) {
-    backtrace_close(source->descriptor, error_callback, data);
+    stacktrail_close(source->descriptor, error_callback, data);
   }
   return 1;
 
 fail:
-  // backtrace_dwarf_add keeps nothing of what it could not use.
+  // stacktrail_dwarf_add keeps nothing of what it could not use.
   elf_release_debug_sections(state, scan.sections, &debug_views, error_callback,
                              data);
   if (shdrs_view_valid) {
@@ -1913,7 +1915,7 @@ fail:
   }
   elf_release_scan(state, &scan, error_callback, data);
   if (source->descriptor >= 0) {
-    backtrace_close(source->descriptor, error_callback, data);
+    stacktrail_close(source->descriptor, error_callback, data);
   }
   return 0;
 }
@@ -1921,8 +1923,8 @@ fail:
 // Data passed to phdr_callback.
 
 struct phdr_data {
-  struct backtrace_state *state;
-  backtrace_error_callback error_callback;
+  struct stacktrail_state *state;
+  stacktrail_error_callback error_callback;
   void *data;
   // What was found in all modules.
   struct elf_result *result;
@@ -1936,7 +1938,7 @@ struct phdr_data {
 // libraries.
 
 static int
-#if LIBBACKTRACE_IS(CPU_X86)
+#if LIBSTACKTRAIL_IS(CPU_X86)
     __attribute__((__force_align_arg_pointer__))
 #endif
     phdr_callback(struct dl_phdr_info *info, size_t size ATTRIBUTE_UNUSED,
@@ -1945,7 +1947,7 @@ static int
   struct elf_source source;
   struct elf_result result;
   int does_not_exist;
-  struct backtrace_base_address base_address;
+  struct stacktrail_base_address base_address;
   int is_first;
 
   is_first = pd->is_first;
@@ -1955,7 +1957,7 @@ static int
   // is a PIE, whose address we learn here.  Most systems give it no name.
   // musl gives the one it was started with, which can be a relative path that
   // means another file by now, so don't open it again by that name.  If it is
-  // at the addresses in the file, backtrace_initialize has read it already.
+  // at the addresses in the file, stacktrail_initialize has read it already.
   if (is_first && pd->exe_descriptor == -1 && info->dlpi_addr == 0) {
     return 0;
   }
@@ -1972,8 +1974,8 @@ static int
     }
 
     source.filename = info->dlpi_name;
-    source.descriptor = backtrace_open(info->dlpi_name, pd->error_callback,
-                                       pd->data, &does_not_exist);
+    source.descriptor = stacktrail_open(info->dlpi_name, pd->error_callback,
+                                        pd->data, &does_not_exist);
     if (source.descriptor < 0) {
       return 0;
     }
@@ -1992,10 +1994,10 @@ static int
 // the ELF level, all we need to do is find the debug info
 // sections.
 
-int backtrace_initialize(struct backtrace_state *state, const char *filename,
-                         int descriptor,
-                         backtrace_error_callback error_callback, void *data,
-                         fileline *fileline_fn) {
+int stacktrail_initialize(struct stacktrail_state *state, const char *filename,
+                          int descriptor,
+                          stacktrail_error_callback error_callback, void *data,
+                          fileline *fileline_fn) {
   // -1: the address of the executable is not known yet.  With fdpic it never
   // is before dl_iterate_phdr.
   int ret = -1;
@@ -2007,8 +2009,8 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
   // When using fdpic we must use dl_iterate_phdr for all modules, including
   // the main executable, so that we can get the right base address
   // mapping.
-  if (!backtrace_using_fdpic()) {
-    struct backtrace_base_address zero_base_address;
+  if (!stacktrail_using_fdpic()) {
+    struct stacktrail_base_address zero_base_address;
     struct elf_source source;
 
     memset(&zero_base_address, 0, sizeof zero_base_address);
@@ -2036,7 +2038,7 @@ int backtrace_initialize(struct backtrace_state *state, const char *filename,
     dl_iterate_phdr(phdr_callback, (void *)&pd);
   }
 
-  *fileline_fn = backtrace_publish(
+  *fileline_fn = stacktrail_publish(
       state, result.found_sym, elf_syminfo, elf_nosyms,
       result.found_dwarf ? result.fileline_fn : elf_nodebug, elf_nodebug);
 

@@ -2,12 +2,12 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/dwarf_unit.h>
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/testing/dwarf_unit.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <pthread.h>
 #include <stdint.h>
@@ -148,9 +148,9 @@ static void *look_up(void *data) {
   static struct dwarf_unit_sections lines;
   const struct unit_options options = plain_unit(4, START);
   struct frames *frames = data;
-  struct backtrace_base_address base_address;
+  struct stacktrail_base_address base_address;
   struct dwarf_sections sections;
-  struct backtrace_state *dwarf_state;
+  struct stacktrail_state *dwarf_state;
   fileline fileline_fn = NULL;
 
   memset(&lines, 0, sizeof lines);
@@ -166,13 +166,13 @@ static void *look_up(void *data) {
 
   memset(frames, 0, sizeof *frames);
   frames->has_right_lines = 1;
-  dwarf_state = backtrace_create_state(NULL, 0, on_error, frames);
+  dwarf_state = stacktrail_create_state(NULL, 0, on_error, frames);
   if (dwarf_state != NULL &&
-      backtrace_dwarf_add(dwarf_state, base_address, &sections,
-                          LIBBACKTRACE_IS(ORDER_BIG), NULL, on_error, frames,
-                          &fileline_fn, NULL)) {
+      stacktrail_dwarf_add(dwarf_state, base_address, &sections,
+                           LIBSTACKTRAIL_IS(ORDER_BIG), NULL, on_error, frames,
+                           &fileline_fn, NULL)) {
     dwarf_state->fileline_fn = fileline_fn;
-    (void)backtrace_pcinfo(dwarf_state, START + 4, on_frame, on_error, frames);
+    (void)stacktrail_pcinfo(dwarf_state, START + 4, on_frame, on_error, frames);
   }
   return NULL;
 }

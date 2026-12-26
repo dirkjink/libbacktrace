@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/elf_decompress.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/fuzz_alloc.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/elf_decompress.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/testing/fuzz_alloc.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -35,8 +35,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   if (output == NULL) {
     return 0;
   }
-  (void)backtrace_uncompress_zstd(fuzz_state(), data + 2, size - 2,
-                                  fuzz_ignore_error, NULL, output, output_size);
+  (void)stacktrail_uncompress_zstd(fuzz_state(), data + 2, size - 2,
+                                   fuzz_ignore_error, NULL, output,
+                                   output_size);
   free(output);
   fuzz_release_all();
   return 0;

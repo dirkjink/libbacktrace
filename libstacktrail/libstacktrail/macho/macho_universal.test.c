@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <dlfcn.h>
 #include <stdint.h>
@@ -20,7 +20,7 @@ static unsigned char module[MODULE_SIZE_MAX];
 static size_t read_module(void) {
   static const unsigned char start[HEADER_SIZE] = {0xca, 0xfe, 0xba, 0xbe,
                                                    0,    0,    0,    2};
-  FILE *file = fopen(LIBBACKTRACE_TEST_MODULE, "rb");
+  FILE *file = fopen(LIBSTACKTRAIL_TEST_MODULE, "rb");
   size_t size = 0;
 
   if (file != NULL) {

@@ -5,9 +5,9 @@
 
 // Get file and line number information in a backtrace.
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -37,9 +37,9 @@
 
 #else  // defined (HAVE_KERN_PROC_ARGS) || defined (HAVE_KERN_PROC)
 
-static char *sysctl_exec_name(struct backtrace_state *state, int mib0, int mib1,
-                              int mib2, int mib3,
-                              backtrace_error_callback error_callback,
+static char *sysctl_exec_name(struct stacktrail_state *state, int mib0,
+                              int mib1, int mib2, int mib3,
+                              stacktrail_error_callback error_callback,
                               void *data) {
   int mib[4];
   size_t len;
@@ -54,13 +54,13 @@ static char *sysctl_exec_name(struct backtrace_state *state, int mib0, int mib1,
   if (sysctl(mib, 4, NULL, &len, NULL, 0) < 0) {
     return NULL;
   }
-  name = (char *)backtrace_alloc(state, len, error_callback, data);
+  name = (char *)stacktrail_alloc(state, len, error_callback, data);
   if (name == NULL) {
     return NULL;
   }
   rlen = len;
   if (sysctl(mib, 4, name, &rlen, NULL, 0) < 0) {
-    backtrace_free(state, name, len, error_callback, data);
+    stacktrail_free(state, name, len, error_callback, data);
     return NULL;
   }
   return name;
@@ -68,8 +68,8 @@ static char *sysctl_exec_name(struct backtrace_state *state, int mib0, int mib1,
 
 #  ifdef HAVE_KERN_PROC_ARGS
 
-static char *sysctl_exec_name1(struct backtrace_state *state,
-                               backtrace_error_callback error_callback,
+static char *sysctl_exec_name1(struct stacktrail_state *state,
+                               stacktrail_error_callback error_callback,
                                void *data) {
   // This variant is used on NetBSD.
   return sysctl_exec_name(state, CTL_KERN, KERN_PROC_ARGS, -1,
@@ -84,8 +84,8 @@ static char *sysctl_exec_name1(struct backtrace_state *state,
 
 #  ifdef HAVE_KERN_PROC
 
-static char *sysctl_exec_name2(struct backtrace_state *state,
-                               backtrace_error_callback error_callback,
+static char *sysctl_exec_name2(struct stacktrail_state *state,
+                               stacktrail_error_callback error_callback,
                                void *data) {
   // This variant is used on FreeBSD.
   return sysctl_exec_name(state, CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1,
@@ -102,8 +102,8 @@ static char *sysctl_exec_name2(struct backtrace_state *state,
 
 #ifdef HAVE_MACH_O_DYLD_H
 
-static char *macho_get_executable_path(struct backtrace_state *state,
-                                       backtrace_error_callback error_callback,
+static char *macho_get_executable_path(struct stacktrail_state *state,
+                                       stacktrail_error_callback error_callback,
                                        void *data) {
   uint32_t len;
   char *name;
@@ -112,12 +112,12 @@ static char *macho_get_executable_path(struct backtrace_state *state,
   if (_NSGetExecutablePath(NULL, &len) == 0) {
     return NULL;
   }
-  name = (char *)backtrace_alloc(state, len, error_callback, data);
+  name = (char *)stacktrail_alloc(state, len, error_callback, data);
   if (name == NULL) {
     return NULL;
   }
   if (_NSGetExecutablePath(name, &len) != 0) {
-    backtrace_free(state, name, len, error_callback, data);
+    stacktrail_free(state, name, len, error_callback, data);
     return NULL;
   }
   return name;
@@ -139,57 +139,57 @@ static char *macho_get_executable_path(struct backtrace_state *state,
 
 #endif  // !HAVE_DECL__PGMPTR
 
-fileline backtrace_publish(struct backtrace_state *state, int found_sym,
-                           syminfo syms, syminfo nosyms, fileline own,
-                           fileline nodebug) {
+fileline stacktrail_publish(struct stacktrail_state *state, int found_sym,
+                            syminfo syms, syminfo nosyms, fileline own,
+                            fileline nodebug) {
   fileline present;
 
   if (found_sym) {
-    backtrace_store_syminfo_fn(state, syms);
+    stacktrail_store_syminfo_fn(state, syms);
   } else if (!state->threaded) {
     if (state->syminfo_fn == NULL) {
       state->syminfo_fn = nosyms;
     }
   } else {
-    (void)backtrace_sync_bool_compare_and_swap(&state->syminfo_fn, NULL,
-                                               nosyms);
+    (void)stacktrail_sync_bool_compare_and_swap(&state->syminfo_fn, NULL,
+                                                nosyms);
   }
-  present = backtrace_load_fileline_fn(state);
+  present = stacktrail_load_fileline_fn(state);
 
   return present == NULL || present == nodebug ? own : present;
 }
 
 // Return whether STATE could not be initialized before.
 
-static int has_failed(struct backtrace_state *state) {
+static int has_failed(struct stacktrail_state *state) {
   if (!state->threaded) {
     return state->fileline_initialization_failed;
   }
-  return backtrace_atomic_load_int(&state->fileline_initialization_failed);
+  return stacktrail_atomic_load_int(&state->fileline_initialization_failed);
 }
 
-static void set_failed(struct backtrace_state *state) {
+static void set_failed(struct stacktrail_state *state) {
   if (!state->threaded) {
     state->fileline_initialization_failed = 1;
   } else {
-    backtrace_atomic_store_int(&state->fileline_initialization_failed, 1);
+    stacktrail_atomic_store_int(&state->fileline_initialization_failed, 1);
   }
 }
 
-static void store_fileline_fn(struct backtrace_state *state,
+static void store_fileline_fn(struct stacktrail_state *state,
                               fileline fileline_fn) {
   if (!state->threaded) {
     state->fileline_fn = fileline_fn;
   } else {
-    backtrace_atomic_store_pointer(&state->fileline_fn, fileline_fn);
+    stacktrail_atomic_store_pointer(&state->fileline_fn, fileline_fn);
   }
 }
 
 // Initialize the fileline information from the executable.  Returns 1
 // on success, 0 on failure.
 
-static int fileline_initialize(struct backtrace_state *state,
-                               backtrace_error_callback error_callback,
+static int fileline_initialize(struct stacktrail_state *state,
+                               stacktrail_error_callback error_callback,
                                void *data) {
   int failed;
   fileline fileline_fn;
@@ -202,7 +202,7 @@ static int fileline_initialize(struct backtrace_state *state,
 
   // Look at the function first.  If several threads initialize the state at
   // once and one of them fails, the result of the others still counts.
-  fileline_fn = backtrace_load_fileline_fn(state);
+  fileline_fn = stacktrail_load_fileline_fn(state);
   if (fileline_fn != NULL) {
     return 1;
   }
@@ -236,8 +236,8 @@ static int fileline_initialize(struct backtrace_state *state,
         // means the program.
         filename = NULL;
 #ifdef HAVE_WINDOWS_H
-        descriptor = backtrace_open_module(state, NULL, error_callback, data,
-                                           &does_not_exist);
+        descriptor = stacktrail_open_module(state, NULL, error_callback, data,
+                                            &does_not_exist);
         if (descriptor >= 0) {
           filename = "";
         } else if (!does_not_exist) {
@@ -280,7 +280,7 @@ static int fileline_initialize(struct backtrace_state *state,
     }
 
     descriptor =
-        backtrace_open(filename, error_callback, data, &does_not_exist);
+        stacktrail_open(filename, error_callback, data, &does_not_exist);
     if (descriptor < 0 && !does_not_exist) {
       called_error_callback = 1;
       break;
@@ -298,7 +298,7 @@ static int fileline_initialize(struct backtrace_state *state,
       if (state->filename != NULL) {
         error_callback(data, state->filename, given_errno);
       } else {
-        error_callback(data, "libbacktrace could not find executable to open",
+        error_callback(data, "libstacktrail could not find executable to open",
                        0);
       }
     }
@@ -306,8 +306,8 @@ static int fileline_initialize(struct backtrace_state *state,
   }
 
   if (!failed) {
-    if (!backtrace_initialize(state, filename, descriptor, error_callback, data,
-                              &fileline_fn)) {
+    if (!stacktrail_initialize(state, filename, descriptor, error_callback,
+                               data, &fileline_fn)) {
       failed = 1;
     }
   }
@@ -326,46 +326,47 @@ static int fileline_initialize(struct backtrace_state *state,
 
 // Given a PC, find the file name, line number, and function name.
 
-int backtrace_pcinfo(struct backtrace_state *state, uintptr_t pc,
-                     backtrace_full_callback callback,
-                     backtrace_error_callback error_callback, void *data) {
+int stacktrail_pcinfo(struct stacktrail_state *state, uintptr_t pc,
+                      stacktrail_full_callback callback,
+                      stacktrail_error_callback error_callback, void *data) {
   if (error_callback == NULL) {
-    error_callback = backtrace_ignore_error;
+    error_callback = stacktrail_ignore_error;
   }
 
   if (!fileline_initialize(state, error_callback, data)) {
     return 0;
   }
 
-  return backtrace_load_fileline_fn(state)(state, pc, callback, error_callback,
-                                           data);
+  return stacktrail_load_fileline_fn(state)(state, pc, callback, error_callback,
+                                            data);
 }
 
 // Given a PC, find the symbol for it, and its value.
 
-int backtrace_syminfo(struct backtrace_state *state, uintptr_t addr,
-                      backtrace_syminfo_callback callback,
-                      backtrace_error_callback error_callback, void *data) {
+int stacktrail_syminfo(struct stacktrail_state *state, uintptr_t addr,
+                       stacktrail_syminfo_callback callback,
+                       stacktrail_error_callback error_callback, void *data) {
   if (error_callback == NULL) {
-    error_callback = backtrace_ignore_error;
+    error_callback = stacktrail_ignore_error;
   }
 
   if (!fileline_initialize(state, error_callback, data)) {
     return 0;
   }
 
-  backtrace_load_syminfo_fn(state)(state, addr, callback, error_callback, data);
+  stacktrail_load_syminfo_fn(state)(state, addr, callback, error_callback,
+                                    data);
   return 1;
 }
 
-// What backtrace_symbol_fileline passes through the symbol lookup.
+// What stacktrail_symbol_fileline passes through the symbol lookup.
 
 struct symbol_fileline_data {
-  // See backtrace_init_own_data.
-  struct backtrace_moredata own;
-  const struct backtrace_state *state;
-  backtrace_full_callback callback;
-  backtrace_error_callback error_callback;
+  // See stacktrail_init_own_data.
+  struct stacktrail_moredata own;
+  const struct stacktrail_state *state;
+  stacktrail_full_callback callback;
+  stacktrail_error_callback error_callback;
   void *data;
   int ret;
 };
@@ -377,10 +378,10 @@ static void symbol_fileline_callback(void *data, uintptr_t pc,
                                      uintptr_t symval ATTRIBUTE_UNUSED,
                                      uintptr_t symsize ATTRIBUTE_UNUSED) {
   struct symbol_fileline_data *sdata =
-      (struct symbol_fileline_data *)backtrace_own_data(data);
+      (struct symbol_fileline_data *)stacktrail_own_data(data);
 
-  sdata->ret = backtrace_report_frame(sdata->state, sdata->callback,
-                                      sdata->data, pc, NULL, 0, symname, 0, 0);
+  sdata->ret = stacktrail_report_frame(sdata->state, sdata->callback,
+                                       sdata->data, pc, NULL, 0, symname, 0, 0);
 }
 
 static void symbol_fileline_error(void *data, const char *msg, int errnum) {
@@ -391,27 +392,27 @@ static void symbol_fileline_error(void *data, const char *msg, int errnum) {
 
 // Return the name in the symbol table for PC.
 
-int backtrace_symbol_fileline(struct backtrace_state *state, uintptr_t pc,
-                              syminfo nosyms, const char *message,
-                              backtrace_full_callback callback,
-                              backtrace_error_callback error_callback,
-                              void *data) {
+int stacktrail_symbol_fileline(struct stacktrail_state *state, uintptr_t pc,
+                               syminfo nosyms, const char *message,
+                               stacktrail_full_callback callback,
+                               stacktrail_error_callback error_callback,
+                               void *data) {
   struct symbol_fileline_data sdata;
   syminfo syminfo_fn;
 
   // If two threads initialize at once, the one that found no debug info may
   // have been the last to store its function.
-  if (backtrace_list_load(state, &state->fileline_data) != NULL) {
-    return backtrace_dwarf_fileline(state, pc, callback, error_callback, data);
+  if (stacktrail_list_load(state, &state->fileline_data) != NULL) {
+    return stacktrail_dwarf_fileline(state, pc, callback, error_callback, data);
   }
 
-  syminfo_fn = backtrace_load_syminfo_fn(state);
+  syminfo_fn = stacktrail_load_syminfo_fn(state);
   if (syminfo_fn == NULL || syminfo_fn == nosyms) {
     error_callback(data, message, -1);
     return 0;
   }
 
-  backtrace_init_own_data(&sdata.own);
+  stacktrail_init_own_data(&sdata.own);
   sdata.state = state;
   sdata.callback = callback;
   sdata.error_callback = error_callback;

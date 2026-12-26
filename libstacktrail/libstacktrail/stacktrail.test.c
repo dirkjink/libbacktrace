@@ -3,15 +3,15 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Test for libbacktrace library.
+// Test for libstacktrail library.
 
 // This program tests the externally visible interfaces of the
-// libbacktrace library.
+// libstacktrail library.
 
-#include <libbacktrace/backtrace.h>
+#include <libstacktrail/stacktrail.h>
 
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -48,7 +48,7 @@ static int f3(int f1line, int f2line) {
   data.failed = 0;
 
   f3line = __LINE__ + 1;
-  i = backtrace_full(state, 0, callback_one, error_callback_one, &data);
+  i = stacktrail_full(state, 0, callback_one, error_callback_one, &data);
 
   if (i != 0) {
     fprintf(stderr, "test_full: unexpected return value %d\n", i);
@@ -62,12 +62,12 @@ static int f3(int f1line, int f2line) {
     data.failed = 1;
   }
 
-  check("test_full", 0, all, f3line, "f3", "backtrace.test.c", &data.failed);
-  check("test_full", 1, all, f2line, "f2", "backtrace.test.c", &data.failed);
-  check("test_full", 2, all, f1line, "test_full", "backtrace.test.c",
+  check("test_full", 0, all, f3line, "f3", "stacktrail.test.c", &data.failed);
+  check("test_full", 1, all, f2line, "f2", "stacktrail.test.c", &data.failed);
+  check("test_full", 2, all, f1line, "test_full", "stacktrail.test.c",
         &data.failed);
 
-  check_that("backtrace_full noinline", !data.failed);
+  check_that("stacktrail_full noinline", !data.failed);
 
   return failures;
 }
@@ -94,26 +94,26 @@ static inline int f13(int f1line, int f2line) {
   data.failed = 0;
 
   f3line = __LINE__ + 1;
-  i = backtrace_full(state, 0, callback_one, error_callback_one, &data);
+  i = stacktrail_full(state, 0, callback_one, error_callback_one, &data);
 
   if (i != 0) {
     fprintf(stderr, "test_full_inline: unexpected return value %d\n", i);
     data.failed = 1;
   }
 
-  check("test_full_inline", 0, all, f3line, "f13", "backtrace.test.c",
+  check("test_full_inline", 0, all, f3line, "f13", "stacktrail.test.c",
         &data.failed);
-  check("test_full_inline", 1, all, f2line, "f12", "backtrace.test.c",
+  check("test_full_inline", 1, all, f2line, "f12", "stacktrail.test.c",
         &data.failed);
   check("test_full_inline", 2, all, f1line, "test_full_inline",
-        "backtrace.test.c", &data.failed);
+        "stacktrail.test.c", &data.failed);
 
-  check_that("backtrace_full inline", !data.failed);
+  check_that("stacktrail_full inline", !data.failed);
 
   return failures;
 }
 
-// Test the backtrace_simple function with non-inlined functions.
+// Test the stacktrail_simple function with non-inlined functions.
 
 static int test_simple(void)
     __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
@@ -137,7 +137,7 @@ static int f23(int f1line, int f2line) {
   data.failed = 0;
 
   f3line = __LINE__ + 1;
-  i = backtrace_simple(state, 0, callback_two, error_callback_two, &data);
+  i = stacktrail_simple(state, 0, callback_two, error_callback_two, &data);
 
   if (i != 0) {
     fprintf(stderr, "test_simple: unexpected return value %d\n", i);
@@ -155,29 +155,29 @@ static int f23(int f1line, int f2line) {
     bdata.failed = 0;
 
     for (j = 0; j < 3; ++j) {
-      i = backtrace_pcinfo(state, addrs[j], callback_one, error_callback_one,
-                           &bdata);
+      i = stacktrail_pcinfo(state, addrs[j], callback_one, error_callback_one,
+                            &bdata);
       if (i != 0) {
         fprintf(stderr,
                 ("test_simple: unexpected return value "
-                 "from backtrace_pcinfo %d\n"),
+                 "from stacktrail_pcinfo %d\n"),
                 i);
         bdata.failed = 1;
       }
       if (!bdata.failed && bdata.index != (size_t)j + 1) {
         fprintf(stderr,
-                ("wrong number of calls from backtrace_pcinfo "
+                ("wrong number of calls from stacktrail_pcinfo "
                  "got %u expected %d\n"),
                 (unsigned int)bdata.index, j + 1);
         bdata.failed = 1;
       }
     }
 
-    check("test_simple", 0, all, f3line, "f23", "backtrace.test.c",
+    check("test_simple", 0, all, f3line, "f23", "stacktrail.test.c",
           &bdata.failed);
-    check("test_simple", 1, all, f2line, "f22", "backtrace.test.c",
+    check("test_simple", 1, all, f2line, "f22", "stacktrail.test.c",
           &bdata.failed);
-    check("test_simple", 2, all, f1line, "test_simple", "backtrace.test.c",
+    check("test_simple", 2, all, f1line, "test_simple", "stacktrail.test.c",
           &bdata.failed);
 
     if (bdata.failed) {
@@ -192,12 +192,12 @@ static int f23(int f1line, int f2line) {
       symdata.size = 0;
       symdata.failed = 0;
 
-      i = backtrace_syminfo(state, addrs[j], callback_three,
-                            error_callback_three, &symdata);
+      i = stacktrail_syminfo(state, addrs[j], callback_three,
+                             error_callback_three, &symdata);
       if (i == 0) {
         fprintf(stderr,
                 ("test_simple: [%d]: unexpected return value "
-                 "from backtrace_syminfo %d\n"),
+                 "from stacktrail_syminfo %d\n"),
                 j, i);
         symdata.failed = 1;
       }
@@ -240,12 +240,12 @@ static int f23(int f1line, int f2line) {
     }
   }
 
-  check_that("backtrace_simple noinline", !data.failed);
+  check_that("stacktrail_simple noinline", !data.failed);
 
   return failures;
 }
 
-// Test the backtrace_simple function with inlined functions.
+// Test the stacktrail_simple function with inlined functions.
 
 static inline int test_simple_inline(void)
     __attribute__((always_inline, unused));
@@ -268,7 +268,7 @@ static inline int f33(int f1line, int f2line) {
   data.failed = 0;
 
   f3line = __LINE__ + 1;
-  i = backtrace_simple(state, 0, callback_two, error_callback_two, &data);
+  i = stacktrail_simple(state, 0, callback_two, error_callback_two, &data);
 
   if (i != 0) {
     fprintf(stderr, "test_simple_inline: unexpected return value %d\n", i);
@@ -284,29 +284,29 @@ static inline int f33(int f1line, int f2line) {
     bdata.max = 20;
     bdata.failed = 0;
 
-    i = backtrace_pcinfo(state, addrs[0], callback_one, error_callback_one,
-                         &bdata);
+    i = stacktrail_pcinfo(state, addrs[0], callback_one, error_callback_one,
+                          &bdata);
     if (i != 0) {
       fprintf(stderr,
               ("test_simple_inline: unexpected return value "
-               "from backtrace_pcinfo %d\n"),
+               "from stacktrail_pcinfo %d\n"),
               i);
       bdata.failed = 1;
     }
 
-    check("test_simple_inline", 0, all, f3line, "f33", "backtrace.test.c",
+    check("test_simple_inline", 0, all, f3line, "f33", "stacktrail.test.c",
           &bdata.failed);
-    check("test_simple_inline", 1, all, f2line, "f32", "backtrace.test.c",
+    check("test_simple_inline", 1, all, f2line, "f32", "stacktrail.test.c",
           &bdata.failed);
     check("test_simple_inline", 2, all, f1line, "test_simple_inline",
-          "backtrace.test.c", &bdata.failed);
+          "stacktrail.test.c", &bdata.failed);
 
     if (bdata.failed) {
       data.failed = 1;
     }
   }
 
-  check_that("backtrace_simple inline", !data.failed);
+  check_that("stacktrail_simple inline", !data.failed);
 
   return failures;
 }
@@ -329,7 +329,7 @@ static void check_available_files(void) {
   }
 }
 
-// Test that backtrace_full counts inlined functions when skipping
+// Test that stacktrail_full counts inlined functions when skipping
 // frames.
 
 static inline int test_skip_inline(int skip, int moredata)
@@ -347,9 +347,9 @@ static void *moredata_state;
 
 static int callback_moredata(void *vdata, uintptr_t pc, const char *filename,
                              int lineno, const char *function) {
-  struct backtrace_moredata *md = (struct backtrace_moredata *)vdata;
+  struct stacktrail_moredata *md = (struct stacktrail_moredata *)vdata;
 
-  return callback_one(md->backtrace_data, pc, filename, lineno, function);
+  return callback_one(md->stacktrail_data, pc, filename, lineno, function);
 }
 
 static inline int test_skip_inline(int skip, int moredata) {
@@ -371,9 +371,9 @@ static inline int f43(int skip, int moredata, int f1line, int f2line) {
   data.max = 20;
   data.failed = 0;
 
-  i = backtrace_full(moredata ? moredata_state : state, skip,
-                     moredata ? callback_moredata : callback_one,
-                     error_callback_one, &data);
+  i = stacktrail_full(moredata ? moredata_state : state, skip,
+                      moredata ? callback_moredata : callback_one,
+                      error_callback_one, &data);
 
   if (i != 0) {
     fprintf(stderr, "test_skip_inline: unexpected return value %d\n", i);
@@ -381,13 +381,13 @@ static inline int f43(int skip, int moredata, int f1line, int f2line) {
   }
 
   if (skip == 1) {
-    check("test_skip_inline", 0, all, f2line, "f42", "backtrace.test.c",
+    check("test_skip_inline", 0, all, f2line, "f42", "stacktrail.test.c",
           &data.failed);
   }
   check("test_skip_inline", 2 - skip, all, f1line, "test_skip_inline",
-        "backtrace.test.c", &data.failed);
+        "stacktrail.test.c", &data.failed);
 
-  (void)snprintf(test, sizeof test, "backtrace_full inline skip %d%s", skip,
+  (void)snprintf(test, sizeof test, "stacktrail_full inline skip %d%s", skip,
                  moredata ? " moredata" : "");
   check_that(test, !data.failed);
 
@@ -410,8 +410,8 @@ static void check_open_files(void) {
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: every function of the public API on this program
-  //   itself: backtrace_full(), backtrace_simple(), backtrace_pcinfo()
-  //   and backtrace_syminfo(), with and without inlined functions, and
+  //   itself: stacktrail_full(), stacktrail_simple(), stacktrail_pcinfo()
+  //   and stacktrail_syminfo(), with and without inlined functions, and
   //   the number of frames to skip.
   // Success criteria: each frame has the file, the line and the
   //   function of the call in this source, and no file stays open.
@@ -420,22 +420,22 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   information, so a format that is read wrongly shows up here.
   check_available_files();
 
-  state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
-                                 error_callback_create, NULL);
+  state = stacktrail_create_state(argv[0], STACKTRAIL_SUPPORTS_THREADS,
+                                  error_callback_create, NULL);
 
-#if BACKTRACE_SUPPORTED
+#if STACKTRAIL_SUPPORTED
   test_full();
   test_full_inline();
   test_simple();
   test_simple_inline();
-  moredata_state = backtrace_create_state(
-      argv[0], BACKTRACE_SUPPORTS_THREADS | BACKTRACE_FLAG_MOREDATA,
+  moredata_state = stacktrail_create_state(
+      argv[0], STACKTRAIL_SUPPORTS_THREADS | STACKTRAIL_FLAG_MOREDATA,
       error_callback_create, NULL);
   test_skip_inline(1, 0);
   test_skip_inline(2, 0);
   test_skip_inline(1, 1);
   test_skip_inline(2, 1);
-#  if BACKTRACE_SUPPORTS_DATA
+#  if STACKTRAIL_SUPPORTS_DATA
   check_variable("global", &global, sizeof global, callback_three);
 #  endif
 #endif

@@ -2,12 +2,12 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/testing/object_file.h>
+#include <libstacktrail/testing/object_file.h>
 
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/platform_config.h>
-#include <libbacktrace/testing/instrumented_alloc.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/platform_config.h>
+#include <libstacktrail/testing/instrumented_alloc.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <assert.h>
 #include <errno.h>
@@ -26,8 +26,8 @@ static int state_flags;
 void object_file_set_flags(int flags) { state_flags = flags; }
 
 static struct lookup *lookup_of(void *data) {
-  return (state_flags & BACKTRACE_FLAG_MOREDATA) != 0
-             ? ((const struct backtrace_moredata *)data)->backtrace_data
+  return (state_flags & STACKTRAIL_FLAG_MOREDATA) != 0
+             ? ((const struct stacktrail_moredata *)data)->stacktrail_data
              : data;
 }
 
@@ -40,7 +40,7 @@ void object_file_put_bytes(struct object_file *file, const void *bytes,
 
 void object_file_set(struct object_file *file, size_t offset, uint64_t value,
                      size_t width) {
-  const int is_big = LIBBACKTRACE_IS(ORDER_BIG) != (file->swap != 0);
+  const int is_big = LIBSTACKTRAIL_IS(ORDER_BIG) != (file->swap != 0);
 
   assert(width <= sizeof value && offset + width <= file->size);
   for (size_t i = 0; i < width; ++i) {
@@ -175,35 +175,35 @@ void make_directory(const char *path) {
   }
 }
 
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
 // The blocks in use before the last state was created, and before it was freed.
 static uint64_t blocks_before;
 static uint64_t blocks_with_state;
 #endif
 
-static struct backtrace_state *create_state(const char *path,
-                                            struct lookup *result) {
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+static struct stacktrail_state *create_state(const char *path,
+                                             struct lookup *result) {
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
   blocks_before = get_nr_live_allocs();
 #endif
-  return backtrace_create_state(path, state_flags, lookup_on_error, result);
+  return stacktrail_create_state(path, state_flags, lookup_on_error, result);
 }
 
 // Free FILE_STATE if that is possible. So every test of a file also tests that
 // nothing is left of it.
-static void free_state(struct backtrace_state *file_state) {
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+static void free_state(struct stacktrail_state *file_state) {
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
   blocks_with_state = get_nr_live_allocs();
 #endif
-  if ((state_flags & BACKTRACE_FLAG_FILE_ONLY) != 0) {
+  if ((state_flags & STACKTRAIL_FLAG_FILE_ONLY) != 0) {
     struct lookup result;
 
     memset(&result, 0, sizeof result);
-    backtrace_free_state(file_state, lookup_on_error, &result);
+    stacktrail_free_state(file_state, lookup_on_error, &result);
     if (result.errors != 0) {
       check_that("free a state", 0);
     }
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
     if (get_nr_live_allocs() != blocks_before) {
       check_that("no memory is left of a state", 0);
     }
@@ -213,13 +213,13 @@ static void free_state(struct backtrace_state *file_state) {
 
 struct lookup path_syminfo(const char *path, uintptr_t address) {
   struct lookup result;
-  struct backtrace_state *file_state;
+  struct stacktrail_state *file_state;
 
   memset(&result, 0, sizeof result);
   file_state = create_state(path, &result);
   if (file_state != NULL) {
-    (void)backtrace_syminfo(file_state, address, lookup_on_symbol,
-                            lookup_on_error, &result);
+    (void)stacktrail_syminfo(file_state, address, lookup_on_symbol,
+                             lookup_on_error, &result);
   }
   free_state(file_state);
   return result;
@@ -227,13 +227,13 @@ struct lookup path_syminfo(const char *path, uintptr_t address) {
 
 struct lookup path_pcinfo(const char *path, uintptr_t address) {
   struct lookup result;
-  struct backtrace_state *file_state;
+  struct stacktrail_state *file_state;
 
   memset(&result, 0, sizeof result);
   file_state = create_state(path, &result);
   if (file_state != NULL) {
-    (void)backtrace_pcinfo(file_state, address, lookup_on_frame,
-                           lookup_on_error, &result);
+    (void)stacktrail_pcinfo(file_state, address, lookup_on_frame,
+                            lookup_on_error, &result);
   }
   free_state(file_state);
   return result;
@@ -264,18 +264,18 @@ static void look_up_damaged(const struct object_file *file,
                             const char *file_path, const char *path,
                             uintptr_t address) {
   struct lookup result;
-  struct backtrace_state *file_state;
+  struct stacktrail_state *file_state;
 
   memset(&result, 0, sizeof result);
   object_file_write(file, file_path);
   file_state = create_state(path, &result);
   if (file_state != NULL) {
-    (void)backtrace_syminfo(file_state, address, lookup_on_symbol,
+    (void)stacktrail_syminfo(file_state, address, lookup_on_symbol,
+                             lookup_on_error, &result);
+    (void)stacktrail_syminfo(file_state, address + DAMAGE_DISTANCE,
+                             lookup_on_symbol, lookup_on_error, &result);
+    (void)stacktrail_pcinfo(file_state, address, lookup_on_frame,
                             lookup_on_error, &result);
-    (void)backtrace_syminfo(file_state, address + DAMAGE_DISTANCE,
-                            lookup_on_symbol, lookup_on_error, &result);
-    (void)backtrace_pcinfo(file_state, address, lookup_on_frame,
-                           lookup_on_error, &result);
   }
   free_state(file_state);
 }
@@ -319,7 +319,7 @@ void object_file_damage_other(const struct object_file *other,
   check_that("damaged files that a program leads to", 1);
 }
 
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
 
 // Whether NAME is FULL or, if the directory is in a file that could not be
 // read, the end of it.
@@ -445,7 +445,7 @@ int object_file_keeps_only(const struct object_file *file, const char *path,
   return passed;
 }
 
-#endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
+#endif  // defined(LIBSTACKTRAIL_TEST_FAILING_ALLOC)
 
 static void report(const char *test, int passed, const struct lookup *result) {
   check_that(test, passed);

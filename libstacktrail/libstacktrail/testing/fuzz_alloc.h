@@ -8,11 +8,11 @@
 // the internal functions run without a state that could be freed, so everything
 // an input has allocated is released here before the next one.
 
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
 
 // Returns an empty state that is released with everything else.
-extern struct backtrace_state *fuzz_state(void);
+extern struct stacktrail_state *fuzz_state(void);
 
 // An error callback that ignores the error: input that is not valid is
 // expected to report one.

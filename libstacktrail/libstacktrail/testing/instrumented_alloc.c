@@ -8,11 +8,11 @@
 // processed when including alloc.c below, such that the redefinitions of malloc
 // and realloc are only effective in alloc.c itself.
 
-#include <libbacktrace/testing/instrumented_alloc.h>
+#include <libstacktrail/testing/instrumented_alloc.h>
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <inttypes.h>
 #include <stdint.h>
@@ -28,7 +28,7 @@ extern void instrumented_free(void *ptr);
 #define free instrumented_free
 // The same code with the functions replaced.
 // NOLINTNEXTLINE(bugprone-suspicious-include)
-#include <libbacktrace/alloc.c>
+#include <libstacktrail/alloc.c>
 #undef malloc
 #undef realloc
 #undef free

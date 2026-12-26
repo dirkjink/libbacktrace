@@ -2,13 +2,13 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/private/platform_config.h>
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/private/platform_config.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/stacktrail_supported.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,14 +41,15 @@ static unsigned long pages_in_use(void) {
   return strtoul(line, NULL, 10);
 }
 
-enum { FLAGS_MAX = BACKTRACE_SUPPORTS_THREADS ? 1 : 0 };
+enum { FLAGS_MAX = STACKTRAIL_SUPPORTS_THREADS ? 1 : 0 };
 
 static void test_flags(void) {
   struct lookup result;
 
   memset(&result, 0, sizeof result);
-  check_that("no state with an unknown flag",
-             backtrace_create_state(NULL, 8, lookup_on_error, &result) == NULL);
+  check_that(
+      "no state with an unknown flag",
+      stacktrail_create_state(NULL, 8, lookup_on_error, &result) == NULL);
   check_error("unknown flag", &result, "unsupported flag");
 }
 
@@ -58,21 +59,21 @@ static void check_unreadable(const char *test, const char *path,
                              const char *error, int more_flags) {
   for (int flags = 0; flags <= FLAGS_MAX; ++flags) {
     struct lookup result;
-    struct backtrace_state *file_state;
+    struct stacktrail_state *file_state;
 
     memset(&result, 0, sizeof result);
-    file_state = backtrace_create_state(path, flags | more_flags,
-                                        lookup_on_error, &result);
+    file_state = stacktrail_create_state(path, flags | more_flags,
+                                         lookup_on_error, &result);
     if (file_state == NULL) {
       check_that("create a state", 0);
       continue;
     }
-    (void)backtrace_pcinfo(file_state, 1, lookup_on_frame, lookup_on_error,
-                           &result);
+    (void)stacktrail_pcinfo(file_state, 1, lookup_on_frame, lookup_on_error,
+                            &result);
     check_error(test, &result, error);
     memset(&result, 0, sizeof result);
-    (void)backtrace_syminfo(file_state, 1, lookup_on_symbol, lookup_on_error,
-                            &result);
+    (void)stacktrail_syminfo(file_state, 1, lookup_on_symbol, lookup_on_error,
+                             &result);
     check_error("second lookup", &result, "failed to read executable");
   }
 }
@@ -80,44 +81,44 @@ static void check_unreadable(const char *test, const char *path,
 // A state for a single file never stands for the running program.
 static void test_file_only(const char *path) {
   for (int flags = 0; flags <= FLAGS_MAX; ++flags) {
-    const int file_flags = flags | BACKTRACE_FLAG_FILE_ONLY;
+    const int file_flags = flags | STACKTRAIL_FLAG_FILE_ONLY;
     struct lookup result;
-    struct backtrace_state *file_state;
+    struct stacktrail_state *file_state;
 
     memset(&result, 0, sizeof result);
     check_that("no state for a file without a name",
-               backtrace_create_state(NULL, file_flags, lookup_on_error,
-                                      &result) == NULL);
+               stacktrail_create_state(NULL, file_flags, lookup_on_error,
+                                       &result) == NULL);
     check_error("file without a name", &result, "requires its name");
 
     memset(&result, 0, sizeof result);
     file_state =
-        backtrace_create_state(path, file_flags, lookup_on_error, &result);
+        stacktrail_create_state(path, file_flags, lookup_on_error, &result);
     if (file_state == NULL) {
       check_that("create a state for a file", 0);
       continue;
     }
     check_that("no stack trace for a file",
-               backtrace_full(file_state, 0, lookup_on_frame, lookup_on_error,
-                              &result) == 0);
+               stacktrail_full(file_state, 0, lookup_on_frame, lookup_on_error,
+                               &result) == 0);
     check_error("stack trace for a file", &result, "no stack trace");
   }
   check_unreadable("missing file and no other", path, path,
-                   BACKTRACE_FLAG_FILE_ONLY);
+                   STACKTRAIL_FLAG_FILE_ONLY);
 }
 
 // Create, use and free many states; the address space must not grow with them.
 static void test_free(const char *program) {
   struct lookup result;
-  struct backtrace_state *file_state;
+  struct stacktrail_state *file_state;
 
   memset(&result, 0, sizeof result);
-  backtrace_free_state(NULL, lookup_on_error, &result);
+  stacktrail_free_state(NULL, lookup_on_error, &result);
   check_that("free no state", result.errors == 0);
-  file_state = backtrace_create_state(program, 0, lookup_on_error, &result);
-  backtrace_free_state(file_state, lookup_on_error, &result);
+  file_state = stacktrail_create_state(program, 0, lookup_on_error, &result);
+  stacktrail_free_state(file_state, lookup_on_error, &result);
   check_error("free the state of a program", &result, "single file");
-  backtrace_free_state(file_state, NULL, NULL);
+  stacktrail_free_state(file_state, NULL, NULL);
 
   for (int flags = 0; flags <= FLAGS_MAX; ++flags) {
     enum { WARM_UP = 5, STATES = 200 };
@@ -126,11 +127,11 @@ static void test_free(const char *program) {
 
     for (int i = 0; i < STATES; ++i) {
       memset(&result, 0, sizeof result);
-      file_state = backtrace_create_state(
-          program, flags | BACKTRACE_FLAG_FILE_ONLY, lookup_on_error, &result);
-      (void)backtrace_pcinfo(file_state, 1, lookup_on_frame, lookup_on_error,
-                             &result);
-      backtrace_free_state(file_state, lookup_on_error, &result);
+      file_state = stacktrail_create_state(
+          program, flags | STACKTRAIL_FLAG_FILE_ONLY, lookup_on_error, &result);
+      (void)stacktrail_pcinfo(file_state, 1, lookup_on_frame, lookup_on_error,
+                              &result);
+      stacktrail_free_state(file_state, lookup_on_error, &result);
       after = pages_in_use();
       if (i == WARM_UP) {
         before = after;
@@ -160,8 +161,8 @@ static void test_files(const char *path) {
   check_unreadable("empty file", path, "file too short", 0);
 #endif
   check_unreadable("empty file only", path, "file too short",
-                   BACKTRACE_FLAG_FILE_ONLY);
-  if (!LIBBACKTRACE_IS(DOS_PATHS)) {
+                   STACKTRAIL_FLAG_FILE_ONLY);
+  if (!LIBSTACKTRAIL_IS(DOS_PATHS)) {
     // Windows reports a path below a file as a missing one.
     (void)snprintf(below, sizeof below, "%s/file", path);
     check_unreadable("path below a file", below, below, 0);

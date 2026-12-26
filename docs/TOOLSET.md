@@ -24,7 +24,7 @@ adds the others.
 | Alpine (musl) | x86-64, i386 | 3.23.8, musl 1.2.5 | ELF | Without the tests that need dwz, which Alpine 3.23 has no package of |
 | Windows, MSYS2 UCRT64 | x86-64 | Windows Server 2025 (10.0.26100) | PE/COFF | Debug files found by `.gnu_debuglink` are not supported |
 | Windows, MSYS2 CLANGARM64 | arm64 | Windows 11 (10.0.26200) | PE/COFF | As above |
-| macOS | arm64 | 15.8.3 | Mach-O | All tests passed. GitHub often has no free runner, so not every commit is tested; the [runs on `master`](https://github.com/dirkjink/libbacktrace/actions/workflows/build.yml?query=branch%3Amaster) show which ones |
+| macOS | arm64 | 15.8.3 | Mach-O | All tests passed. GitHub often has no free runner, so not every commit is tested; the [runs on `master`](https://github.com/dirkjink/stacktrail/actions/workflows/build.yml?query=branch%3Amaster) show which ones |
 
 Not tested: the BSDs, targets with FDPIC, and big-endian hosts. There is code for
 them, and the tests read small big-endian debug information on Linux, but no
@@ -87,7 +87,7 @@ CI uses were run.
 ## Tools of the unit tests {#test-tools}
 
 Without one of these, the tests that need it are left out, and the
-configuration names it. With `LIBBACKTRACE_REQUIRE_ALL_TESTS=ON`, a missing one
+configuration names it. With `LIBSTACKTRAIL_REQUIRE_ALL_TESTS=ON`, a missing one
 is an error. The library itself needs none of them.
 
 | Tool | For | Tested |
@@ -105,12 +105,12 @@ The development files of zlib, zstd and liblzma belong to this list too: the tes
 of the decompressors compare with these libraries. They must be those of the target,
 for example `zlib1g-dev:i386` for a 32-bit build.
 
-The tests `libbacktrace.foreign_program.test.*` build one small program for
+The tests `libstacktrail.foreign_program.test.*` build one small program for
 Linux (x86-64, arm64, RISC-V, 32-bit x86 and Arm), macOS (x86-64, arm64) and
 Windows (x86-64, arm64, 32-bit x86), and look all of its addresses up. Each system
 gets it with debug information, as a release without, and as a release after
 `strip`: the lookups must find lines, only function names, and nothing. The expected
-output is in `libbacktrace/tests/data/foreign-program/`. So changes
+output is in `libstacktrail/tests/data/foreign-program/`. So changes
 to the readers of Mach-O and PE/COFF can be tested on Linux. The program needs no
 libraries of these systems. On Ubuntu 24.04:
 
@@ -121,20 +121,20 @@ sudo apt-get install clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64
 Clang before 19 writes unusable line tables in DWARF 5 for Windows; with it, the
 Windows programs have DWARF 4 only.
 
-The tests `libbacktrace.object_testfiles.test.*` look addresses up in files that
+The tests `libstacktrail.object_testfiles.test.*` look addresses up in files that
 other tools built: the programs, libraries and debug files of
 [object-testfiles](https://github.com/gimli-rs/object-testfiles). That repository
 has no license, so its files are not part of this one. The tests are left out
 unless a clone is named, by the environment variable or the CMake option
-`LIBBACKTRACE_OBJECT_TESTFILES_DIR`:
+`LIBSTACKTRAIL_OBJECT_TESTFILES_DIR`:
 
 ```sh
 git clone https://github.com/gimli-rs/object-testfiles.git <dir>
 git -C <dir> checkout 45bbe3a8a29928fb220942dcf4b56e48622bac6a
-LIBBACKTRACE_OBJECT_TESTFILES_DIR=<dir> cmake --workflow --preset ci
+LIBSTACKTRAIL_OBJECT_TESTFILES_DIR=<dir> cmake --workflow --preset ci
 ```
 
-The expected output is in `libbacktrace/tests/data/object-testfiles/`, one file
+The expected output is in `libstacktrail/tests/data/object-testfiles/`, one file
 for each input. The tests need a 64-bit little-endian target other than macOS
 and Windows. CI runs them with the commit above.
 
@@ -146,7 +146,7 @@ tools are pinned by hash in `.github/docs-requirements.txt` and
 
 | Tool | Supported | Tested | Notes |
 | --- | --- | --- | --- |
-| Doxygen | 1.9.8 or newer | 1.9.8 | `libbacktrace/cmake/libbacktrace-api-docs.cmake` asks for it |
+| Doxygen | 1.9.8 or newer | 1.9.8 | `libstacktrail/cmake/libstacktrail-api-docs.cmake` asks for it |
 | gcovr | the pinned version | 8.9 | |
 | Zensical | the pinned version | 0.1.7 | Builds and publishes the site |
 | MkDocs Material | the pinned version | 9.8.3 | Builds the same `mkdocs.yml` as a check only |

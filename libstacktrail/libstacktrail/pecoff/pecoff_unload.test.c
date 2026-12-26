@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -39,7 +39,7 @@ int main(void) {
       GetModuleHandleA("kernel32.dll"), "GetTickCount");
 
   for (int round = 0; round < 3; ++round) {
-    HMODULE plugin = load(LIBBACKTRACE_TEST_PLUGIN);
+    HMODULE plugin = load(LIBSTACKTRAIL_TEST_PLUGIN);
     HMODULE module;
     plugin_finds_function plugin_finds;
     FARPROC function = GetProcAddress(plugin, "plugin_finds");
@@ -55,16 +55,16 @@ int main(void) {
     // again: it must not be forgotten either.
     (void)plugin_finds(1, system_function, "");
     (void)plugin_finds(1, system_function, "");
-    module = load(LIBBACKTRACE_TEST_DLL);
+    module = load(LIBSTACKTRAIL_TEST_DLL);
     address = (uintptr_t)GetProcAddress(module, "loaded_module_function");
     check_that("the plugin finds a DLL that was loaded later",
                plugin_finds(0, address, "loaded_module_function"));
 
     check_that("the plugin is unloaded",
                FreeLibrary(plugin) &&
-                   GetModuleHandleA(LIBBACKTRACE_TEST_PLUGIN) == NULL);
+                   GetModuleHandleA(LIBSTACKTRAIL_TEST_PLUGIN) == NULL);
     check_that("another DLL is unloaded", FreeLibrary(module));
-    module = load(LIBBACKTRACE_TEST_DLL);
+    module = load(LIBSTACKTRAIL_TEST_DLL);
     check_that("another DLL is loaded and unloaded", FreeLibrary(module));
   }
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;

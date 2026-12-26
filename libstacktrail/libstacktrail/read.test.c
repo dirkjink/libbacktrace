@@ -2,11 +2,11 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <errno.h>
 #include <stdint.h>
@@ -38,20 +38,20 @@ static ssize_t partial_read(int descriptor, void *buffer, size_t size) {
 #define read partial_read
 // The same code with the function replaced.
 // NOLINTNEXTLINE(bugprone-suspicious-include)
-#include <libbacktrace/read.c>
+#include <libstacktrail/read.c>
 #undef read
 
 static void test_view(const char *test, int descriptor, off_t offset,
                       uint64_t size, const char *error) {
   struct lookup result;
-  struct backtrace_state *file_state;
-  struct backtrace_view view;
+  struct stacktrail_state *file_state;
+  struct stacktrail_view view;
   int right = 1;
 
   memset(&result, 0, sizeof result);
-  file_state = backtrace_create_state(NULL, 0, lookup_on_error, &result);
-  if (!backtrace_get_view(file_state, descriptor, offset, size, lookup_on_error,
-                          &result, &view)) {
+  file_state = stacktrail_create_state(NULL, 0, lookup_on_error, &result);
+  if (!stacktrail_get_view(file_state, descriptor, offset, size,
+                           lookup_on_error, &result, &view)) {
     check_error(test, &result, error == NULL ? "no error expected" : error);
     return;
   }
@@ -59,7 +59,7 @@ static void test_view(const char *test, int descriptor, off_t offset,
     right &= ((const unsigned char *)view.data)[i] == (uint64_t)offset + i;
   }
   check_that(test, right && error == NULL && result.errors == 0);
-  backtrace_release_view(file_state, &view, lookup_on_error, &result);
+  stacktrail_release_view(file_state, &view, lookup_on_error, &result);
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
@@ -81,7 +81,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   }
   object_file_path(path, sizeof path, argv[0]);
   object_file_write(&file, path);
-  descriptor = backtrace_open(path, lookup_on_error, &errors, &does_not_exist);
+  descriptor = stacktrail_open(path, lookup_on_error, &errors, &does_not_exist);
   check_that("open the file", descriptor >= 0);
 
   test_view("whole file", descriptor, 0, FILE_SIZE, NULL);

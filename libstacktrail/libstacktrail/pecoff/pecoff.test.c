@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/testing/dwarf_unit.h>
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/testing/dwarf_unit.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -16,7 +16,7 @@
 
 // Without the flag for a single file, the library reads the files that Windows
 // has loaded, and not the given one.
-enum { FILE_FLAGS_MIN = BACKTRACE_FLAG_FILE_ONLY };
+enum { FILE_FLAGS_MIN = STACKTRAIL_FLAG_FILE_ONLY };
 
 // The running program, at the address where it is loaded.
 static void test_running_program(const char *argv0,
@@ -198,7 +198,7 @@ static void test_files(const char *path) {
   }
 }
 
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
 
 static void test_damage(const char *path) {
   for (int is_64 = 0; is_64 <= 1; ++is_64) {
@@ -227,7 +227,7 @@ static void test_unused_string_table(const char *path) {
              object_file_kept_blocks(&file, path, IMAGE_BASE + SECTION) == 1);
 }
 
-#endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
+#endif  // defined(LIBSTACKTRAIL_TEST_FAILING_ALLOC)
 
 // The name of a DWARF section, cut off after the 8 bytes of a section header.
 static void test_similar_section_name(const char *path) {
@@ -344,7 +344,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   object_file_put_text(&file, "\177ELF", 256);
   result = object_file_syminfo(&file, path, start);
   check_error("foreign file", &result, "not COFF");
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
   test_damage(path);
   test_unused_string_table(path);
 #endif

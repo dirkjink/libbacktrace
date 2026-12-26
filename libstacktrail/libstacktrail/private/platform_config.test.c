@@ -2,18 +2,18 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/private/platform_config.h>
+#include <libstacktrail/private/platform_config.h>
 
-// The values expected come from cmake/libbacktrace-unit-tests.cmake, from
+// The values expected come from cmake/libstacktrail-unit-tests.cmake, from
 // CMake's own view of the toolchain. Read in #if, as code reads them; the
 // same file with a flag name that does not exist must not compile.
-#if LIBBACKTRACE_IS(LIBBACKTRACE_TEST_EXPECTED_ORDER)
+#if LIBSTACKTRAIL_IS(LIBSTACKTRAIL_TEST_EXPECTED_ORDER)
 enum { EXPECTED_ORDER_IS_SET = 1 };
 #else
 enum { EXPECTED_ORDER_IS_SET = 0 };
 #endif
 
-#if LIBBACKTRACE_IS(DOS_PATHS) == LIBBACKTRACE_TEST_EXPECTED_DOS_PATHS
+#if LIBSTACKTRAIL_IS(DOS_PATHS) == LIBSTACKTRAIL_TEST_EXPECTED_DOS_PATHS
 enum { DOS_PATHS_MATCH = 1 };
 #else
 enum { DOS_PATHS_MATCH = 0 };
@@ -28,11 +28,12 @@ int main(void) {
   // Why it matters: the flags choose how debug information is decompressed
   //   and how file names are joined. A wrong one gives wrong file names, or
   //   garbage, without a message.
-  const int orders = LIBBACKTRACE_IS(ORDER_LITTLE) + LIBBACKTRACE_IS(ORDER_BIG);
-  const int processors = LIBBACKTRACE_IS(CPU_X86_64) +
-                         LIBBACKTRACE_IS(CPU_X86) + LIBBACKTRACE_IS(CPU_ARM64) +
-                         LIBBACKTRACE_IS(CPU_ARM) + LIBBACKTRACE_IS(CPU_PPC64) +
-                         LIBBACKTRACE_IS(CPU_PPC);
+  const int orders =
+      LIBSTACKTRAIL_IS(ORDER_LITTLE) + LIBSTACKTRAIL_IS(ORDER_BIG);
+  const int processors =
+      LIBSTACKTRAIL_IS(CPU_X86_64) + LIBSTACKTRAIL_IS(CPU_X86) +
+      LIBSTACKTRAIL_IS(CPU_ARM64) + LIBSTACKTRAIL_IS(CPU_ARM) +
+      LIBSTACKTRAIL_IS(CPU_PPC64) + LIBSTACKTRAIL_IS(CPU_PPC);
   return EXPECTED_ORDER_IS_SET && DOS_PATHS_MATCH && orders == 1 &&
                  processors <= 1
              ? 0

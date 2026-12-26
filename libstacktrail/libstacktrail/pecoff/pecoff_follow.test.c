@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/testing/instrumented_alloc.h>
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/testing/instrumented_alloc.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -12,10 +12,10 @@
 #include <string.h>
 #include <windows.h>
 
-static struct backtrace_state *follow_state;
+static struct stacktrail_state *follow_state;
 
 static HMODULE load(void) {
-  HMODULE module = LoadLibraryA(LIBBACKTRACE_TEST_DLL);
+  HMODULE module = LoadLibraryA(LIBSTACKTRAIL_TEST_DLL);
 
   if (module == NULL) {
     fprintf(stderr, "LoadLibrary: error %lu\n", GetLastError());
@@ -28,8 +28,8 @@ static struct lookup look_up(uintptr_t address) {
   struct lookup result;
 
   memset(&result, 0, sizeof result);
-  (void)backtrace_syminfo(follow_state, address, lookup_on_symbol,
-                          lookup_on_error, &result);
+  (void)stacktrail_syminfo(follow_state, address, lookup_on_symbol,
+                           lookup_on_error, &result);
   return result;
 }
 
@@ -56,8 +56,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   char other_path[1024];
 
   memset(&result, 0, sizeof result);
-  follow_state = backtrace_create_state(argv[0], BACKTRACE_FLAG_THREADED,
-                                        lookup_on_error, &result);
+  follow_state = stacktrail_create_state(argv[0], STACKTRAIL_FLAG_THREADED,
+                                         lookup_on_error, &result);
   result = look_up(system_function);
   check_that("first lookup", result.calls == 1);
 
@@ -93,7 +93,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // The one that is still loaded was noted first, and overwritten.
   (void)snprintf(other_path, sizeof other_path, "%s.other.dll", argv[0]);
   check_that("copy the DLL",
-             CopyFileA(LIBBACKTRACE_TEST_DLL, other_path, FALSE));
+             CopyFileA(LIBSTACKTRAIL_TEST_DLL, other_path, FALSE));
   other = LoadLibraryA(other_path);
   check_that("load the copy", other != NULL);
   for (int i = 0; i < 300; ++i) {

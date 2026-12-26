@@ -10,9 +10,9 @@
 //     #1 0x401300 in symbol+0x1c
 //     #2 0x401400 in ???
 
-#include <libbacktrace/backtrace.h>
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
 
 #include <inttypes.h>
 #include <limits.h>
@@ -24,9 +24,9 @@
 // Passed to callbacks.
 
 struct print_data {
-  // See backtrace_init_own_data.
-  struct backtrace_moredata own;
-  struct backtrace_state *state;
+  // See stacktrail_init_own_data.
+  struct stacktrail_moredata own;
+  struct stacktrail_state *state;
   FILE *f;
   // The number of the next frame.
   int index;
@@ -40,7 +40,7 @@ static void error_callback(void *data, const char *msg, int errnum) {
   if (pdata->state->filename != NULL) {
     fprintf(stderr, "%s: ", pdata->state->filename);
   }
-  fprintf(stderr, "libbacktrace: %s", msg);
+  fprintf(stderr, "libstacktrail: %s", msg);
   if (errnum > 0) {
     fprintf(stderr, ": %s", strerror(errnum));
   }
@@ -64,7 +64,7 @@ static void print_symbol(struct print_data *pdata, uintptr_t pc,
 static void print_syminfo_callback(void *data, uintptr_t pc,
                                    const char *symname, uintptr_t symval,
                                    uintptr_t symsize ATTRIBUTE_UNUSED) {
-  print_symbol((struct print_data *)backtrace_own_data(data), pc, symname,
+  print_symbol((struct print_data *)stacktrail_own_data(data), pc, symname,
                symval);
 }
 
@@ -80,8 +80,8 @@ static int print_frame(struct print_data *pdata, uintptr_t pc,
   // Without a file name, any function name comes from the symbol table.
   // Look it up there to print the offset too.
   if (filename == NULL) {
-    backtrace_syminfo(pdata->state, pc, print_syminfo_callback, error_callback,
-                      pdata);
+    stacktrail_syminfo(pdata->state, pc, print_syminfo_callback, error_callback,
+                       pdata);
     return 0;
   }
 
@@ -93,21 +93,21 @@ static int print_frame(struct print_data *pdata, uintptr_t pc,
 
 static int print_callback(void *data, uintptr_t pc, const char *filename,
                           int lineno, const char *function) {
-  return print_frame((struct print_data *)backtrace_own_data(data), pc,
+  return print_frame((struct print_data *)stacktrail_own_data(data), pc,
                      filename, lineno, function);
 }
 
 // Print a backtrace.
 
-void __attribute__((noinline)) backtrace_print(struct backtrace_state *state,
-                                               int skip, FILE *f) {
+void __attribute__((noinline)) stacktrail_print(struct stacktrail_state *state,
+                                                int skip, FILE *f) {
   struct print_data data;
 
-  backtrace_init_own_data(&data.own);
+  stacktrail_init_own_data(&data.own);
   data.state = state;
   data.f = f;
   data.index = 0;
   // Skip the frame of this function too.
-  backtrace_full(state, skip < INT_MAX ? skip + 1 : skip, print_callback,
-                 error_callback, (void *)&data);
+  stacktrail_full(state, skip < INT_MAX ? skip + 1 : skip, print_callback,
+                  error_callback, (void *)&data);
 }

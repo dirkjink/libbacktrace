@@ -2,12 +2,12 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <libbacktrace/private/config.h>
-#include <libbacktrace/private/internal.h>
-#include <libbacktrace/private/platform_config.h>
-#include <libbacktrace/testing/dwarf_unit.h>
-#include <libbacktrace/testing/object_file.h>
-#include <libbacktrace/testing/testlib.h>
+#include <libstacktrail/private/config.h>
+#include <libstacktrail/private/internal.h>
+#include <libstacktrail/private/platform_config.h>
+#include <libstacktrail/testing/dwarf_unit.h>
+#include <libstacktrail/testing/object_file.h>
+#include <libstacktrail/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -25,7 +25,7 @@
 #  endif
 #endif
 
-#if BACKTRACE_ELF_SIZE == 64
+#if STACKTRAIL_ELF_SIZE == 64
 enum { IS_64 = 1 };
 #else
 enum { IS_64 = 0 };
@@ -78,12 +78,12 @@ static uintptr_t module_address;
 
 // The library is built with this name instead of dl_iterate_phdr(), so that
 // it reads the files of the test and not the test program and its libraries.
-extern int libbacktrace_test_modules(int (*callback)(struct dl_phdr_info *,
-                                                     size_t, void *),
-                                     void *data);
-int libbacktrace_test_modules(int (*callback)(struct dl_phdr_info *, size_t,
-                                              void *),
-                              void *data) {
+extern int libstacktrail_test_modules(int (*callback)(struct dl_phdr_info *,
+                                                      size_t, void *),
+                                      void *data);
+int libstacktrail_test_modules(int (*callback)(struct dl_phdr_info *, size_t,
+                                               void *),
+                               void *data) {
   struct dl_phdr_info info;
   int status;
 
@@ -123,7 +123,7 @@ static void begin_file(struct elf_file *elf, uint32_t machine) {
   memset(elf, 0, sizeof *elf);
   object_file_put_text(&elf->file, "\177ELF", 4);
   object_file_put(&elf->file, IS_64 ? 2 : 1, 1);
-  object_file_put(&elf->file, LIBBACKTRACE_IS(ORDER_BIG) ? 2 : 1, 1);
+  object_file_put(&elf->file, LIBSTACKTRAIL_IS(ORDER_BIG) ? 2 : 1, 1);
   object_file_put(&elf->file, 1, 1);
   object_file_pad(&elf->file, 16);
   object_file_put(&elf->file, 2, 2);  // ET_EXEC
@@ -290,18 +290,18 @@ static void test_lines(const char *path) {
 }
 
 // Let the reader add FILE to THREAD_STATE and return its lookup function.
-static fileline initialize(struct backtrace_state *thread_state,
+static fileline initialize(struct stacktrail_state *thread_state,
                            const struct object_file *file, const char *path,
                            struct lookup *result) {
   fileline fileline_fn = NULL;
   int descriptor;
 
   object_file_write(file, path);
-  descriptor = backtrace_open(path, lookup_on_error, result, NULL);
+  descriptor = stacktrail_open(path, lookup_on_error, result, NULL);
   check_that("initialize a state",
              descriptor >= 0 &&
-                 backtrace_initialize(thread_state, path, descriptor,
-                                      lookup_on_error, result, &fileline_fn));
+                 stacktrail_initialize(thread_state, path, descriptor,
+                                       lookup_on_error, result, &fileline_fn));
   object_file_remove(path);
   return fileline_fn;
 }
@@ -311,12 +311,12 @@ static fileline initialize(struct backtrace_state *thread_state,
 static void test_late_thread(const char *path) {
   const struct object_file symbols = symbols_file();
   const struct object_file debug = debug_file();
-  struct backtrace_state *thread_state;
+  struct stacktrail_state *thread_state;
   struct lookup result;
   fileline late;
 
   memset(&result, 0, sizeof result);
-  thread_state = backtrace_create_state(path, 0, lookup_on_error, &result);
+  thread_state = stacktrail_create_state(path, 0, lookup_on_error, &result);
   if (thread_state == NULL) {
     check_that("create a state", 0);
     return;
@@ -324,8 +324,8 @@ static void test_late_thread(const char *path) {
   late = initialize(thread_state, &symbols, path, &result);
   thread_state->fileline_fn = initialize(thread_state, &debug, path, &result);
   thread_state->fileline_fn = late;
-  (void)backtrace_pcinfo(thread_state, TEXT + 4, lookup_on_frame,
-                         lookup_on_error, &result);
+  (void)stacktrail_pcinfo(thread_state, TEXT + 4, lookup_on_frame,
+                          lookup_on_error, &result);
   check_plain_line("line numbers that another thread found", &result);
 }
 
@@ -404,7 +404,7 @@ static void test_compressed(const char *path) {
   }
 }
 
-#if !LIBBACKTRACE_IS(DOS_PATHS)
+#if !LIBSTACKTRAIL_IS(DOS_PATHS)
 
 // The number that object_file_set() has written.
 static size_t get_number(const struct object_file *file, size_t offset,
@@ -412,7 +412,7 @@ static size_t get_number(const struct object_file *file, size_t offset,
   size_t value = 0;
 
   for (size_t i = 0; i < width; ++i) {
-    const size_t at = LIBBACKTRACE_IS(ORDER_BIG) ? i : width - 1 - i;
+    const size_t at = LIBSTACKTRAIL_IS(ORDER_BIG) ? i : width - 1 - i;
     value = value << 8 | file->data[offset + at];
   }
   return value;
@@ -456,7 +456,7 @@ static void test_distant_sections(const char *path) {
   }
 }
 
-#endif  // !LIBBACKTRACE_IS(DOS_PATHS)
+#endif  // !LIBSTACKTRAIL_IS(DOS_PATHS)
 
 // A compressed section that the reader cannot use counts as empty: the
 // program has no debug information then, and nothing else happens.
@@ -607,7 +607,7 @@ static void test_file_only(const char *path, int flags) {
   module_path = name;
   module_address = 0x100000;
 #endif
-  object_file_set_flags(flags | BACKTRACE_FLAG_FILE_ONLY);
+  object_file_set_flags(flags | STACKTRAIL_FLAG_FILE_ONLY);
   check_second("single position-independent file", &program, path);
   result = object_file_syminfo(&program, path, 0x100000 + TEXT + 0x48);
   check_symbol("not at the address of the program", &result, NULL, 0);
@@ -681,7 +681,7 @@ static void test_errors(const char *path) {
     result = object_file_pcinfo(&changed, path, TEXT + 4);
     check_that("debug section behind the end of the file",
                result.calls == 0 && result.errors == 1);
-#if BACKTRACE_ELF_SIZE == 64
+#if STACKTRAIL_ELF_SIZE == 64
     // The largest sizes that the end of a section allows.
     for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
       const size_t offset = last - (i * SECTION_SIZE);
@@ -891,7 +891,7 @@ static void test_debuglink(const char *path) {
   program = link_file(".gnu_debuglink", PROGBITS, &link);
   result = object_file_pcinfo(&program, path, TEXT + 4);
   check_error("debug file with another checksum", &result, "no debug info");
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
   // Without a checksum, which would refuse every damaged file.
   object_file_set(&link, link.size - 4, 0, 4);
   program = link_file(".gnu_debuglink", PROGBITS, &link);
@@ -989,7 +989,7 @@ static void test_debugaltlink(const char *path) {
   file = end_file(&elf);
   (void)snprintf(alternate_path, sizeof alternate_path, "%s.alt", path);
   object_file_write(&file, alternate_path);
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
   const struct object_file common = file;
 #endif
 
@@ -1003,7 +1003,7 @@ static void test_debugaltlink(const char *path) {
   file = end_file(&elf);
   result = object_file_pcinfo(&file, path, TEXT + 0x24);
   check_inlined_line("names in another file", &result);
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
   object_file_fail_allocations(&file, path, TEXT + 0x24, 0);
   object_file_damage(&file, path, TEXT + 0x24);
   object_file_damage_other(&common, alternate_path, &file, path, TEXT + 0x24);
@@ -1110,9 +1110,9 @@ static void test_nested_symbols(const char *path) {
 // with nothing in it.
 static void add_minidebug(struct elf_file *elf,
                           const struct object_file *symbols) {
-  struct object_file xz = {.swap = LIBBACKTRACE_IS(ORDER_BIG)};
-  struct object_file index = {.swap = LIBBACKTRACE_IS(ORDER_BIG)};
-  struct object_file part = {.swap = LIBBACKTRACE_IS(ORDER_BIG)};
+  struct object_file xz = {.swap = LIBSTACKTRAIL_IS(ORDER_BIG)};
+  struct object_file index = {.swap = LIBSTACKTRAIL_IS(ORDER_BIG)};
+  struct object_file part = {.swap = LIBSTACKTRAIL_IS(ORDER_BIG)};
   // Of the block without its padding: header, chunk, end marker.
   const size_t unpadded = symbols == NULL ? 0 : 12 + 3 + symbols->size + 1;
 
@@ -1169,7 +1169,7 @@ static void test_minidebug(const char *path) {
   add_minidebug(&elf, &symbols);
   program = end_file(&elf);
   check_second("symbols in .gnu_debugdata", &program, path);
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
   object_file_fail_allocations(&program, path, TEXT + 0x18, 1);
   object_file_damage(&program, path, TEXT + 0x18);
 #endif
@@ -1192,7 +1192,7 @@ static void test_minidebug(const char *path) {
   check_plain_line("DWARF next to an empty .gnu_debugdata", &result);
 }
 
-#ifdef LIBBACKTRACE_TEST_BUILD_ID_DIR
+#ifdef LIBSTACKTRAIL_TEST_BUILD_ID_DIR
 
 static void test_build_id(const char *path) {
   static const char hex[] = "6c667465737405";  // "elftest" and 5, without "e".
@@ -1205,15 +1205,15 @@ static void test_build_id(const char *path) {
 
   put_build_id(&note, 5);
   program = link_file(".note.gnu.build-id", NOTE, &note);
-  make_directory(LIBBACKTRACE_TEST_BUILD_ID_DIR);
+  make_directory(LIBSTACKTRAIL_TEST_BUILD_ID_DIR);
   (void)snprintf(directory, sizeof directory, "%s/%02x",
-                 LIBBACKTRACE_TEST_BUILD_ID_DIR, 'e');
+                 LIBSTACKTRAIL_TEST_BUILD_ID_DIR, 'e');
   make_directory(directory);
   (void)snprintf(debug_path, sizeof debug_path, "%s/%s.debug", directory, hex);
   object_file_write(&debug, debug_path);
   result = object_file_pcinfo(&program, path, TEXT + 4);
   check_plain_line("debug file with the build ID", &result);
-#  ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#  ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
   object_file_fail_allocations(&program, path, TEXT + 0x24, 0);
 #  endif
   object_file_remove(debug_path);
@@ -1221,9 +1221,9 @@ static void test_build_id(const char *path) {
   check_error("no debug file with the build ID", &result, "no debug info");
 }
 
-#endif  // defined(LIBBACKTRACE_TEST_BUILD_ID_DIR)
+#endif  // defined(LIBSTACKTRAIL_TEST_BUILD_ID_DIR)
 
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
 
 // Two units, of which the second covers a part of the first. A byte of SECTION
 // at OFFSET is wrong, unless SECTION is DEBUG_MAX.  Before version 5, the line
@@ -1318,7 +1318,7 @@ static void test_damage(const char *path) {
   object_file_damage(&program, path, TEXT);
 }
 
-#endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
+#endif  // defined(LIBSTACKTRAIL_TEST_FAILING_ALLOC)
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the reader of ELF files on small executables that the
@@ -1350,7 +1350,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     check_unusable_dwarf(path);
     test_compressed(path);
     test_unusable_compression(path);
-#if !LIBBACKTRACE_IS(DOS_PATHS)
+#if !LIBSTACKTRAIL_IS(DOS_PATHS)
     test_distant_sections(path);
 #endif
   }
@@ -1375,10 +1375,10 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   test_debug_file_without_dwarf(path);
   test_debugaltlink(path);
   test_minidebug(path);
-#ifdef LIBBACKTRACE_TEST_BUILD_ID_DIR
+#ifdef LIBSTACKTRAIL_TEST_BUILD_ID_DIR
   test_build_id(path);
 #endif
-#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+#ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
   test_damage(path);
   for (int flags = 0; flags <= FILE_FLAGS_MAX; ++flags) {
     object_file_set_flags(flags);

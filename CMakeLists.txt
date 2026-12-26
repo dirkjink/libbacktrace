@@ -14,12 +14,12 @@ endif()
 # rule REL-2). The package keeps its own version in its project() call. Both
 # languages, because the presets set the flags of both; a package enables
 # only the ones it uses.
-project(backtrace-workspace VERSION 1.0.0 LANGUAGES C CXX)
+project(stacktrail-workspace VERSION 1.0.0 LANGUAGES C CXX)
 
 include(CTest)
 
 # The package enables its tests by default only when top-level; in the
 # workspace we want them.
-set(LIBBACKTRACE_BUILD_TESTS ON)
+set(LIBSTACKTRAIL_BUILD_TESTS ON)
 
-add_subdirectory(libbacktrace)
+add_subdirectory(libstacktrail)

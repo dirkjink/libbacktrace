@@ -181,7 +181,7 @@ None.
   - **Reversibility** — Text only. The cost of waiting grows with the first release, when the README becomes a promise to users.
   - **Result** — **Fixed.** The README was corrected together with question 12. The toolset page now links to the CI runs for macOS, and says that the fuzz targets run every night.
 
-- [ ] **5.** [`./CMakePresets.policy.json:25-28`, `./vcpkg.json`, `./.github/actions/setup-vcpkg/`] Medium, confidence high, Over-engineering, Dependencies & Build Topology
+- [x] **5.** [`./CMakePresets.policy.json:25-28`, `./vcpkg.json`, `./.github/actions/setup-vcpkg/`] Medium, confidence high, Over-engineering, Dependencies & Build Topology
   - **Short description** — The project has no dependencies, yet every preset needs a package manager. Contributors must install vcpkg, and nearly every CI job sets it up.
   - **Actual structure** — All presets inherit the vcpkg toolchain and need `VCPKG_ROOT`. Two composite actions fetch, cache and save vcpkg. The manifest contains only name, version and license.
   - **Solved problem / justification** — Decision 0001 follows the template "in full", and the release SBOM and the vulnerability scan are derived from the vcpkg installation. That justifies the manifest, one SBOM step and perhaps the scan, but not the toolchain in every preset. The template itself allows a project without vcpkg and has a fixture for it, `valid-no-vcpkg`. The test libraries come from the system, not from vcpkg.
@@ -189,7 +189,7 @@ None.
   - **Evidence** — `./README.md:77-81` says that the presets need vcpkg "although the library has no dependencies"; the step times come from the GitHub API; the template's rules at `docs/decisions/0001-nested-workspaces.md`, section on conditional markers.
   - **Proportionate alternative** — Take the toolchain out of the base preset and keep vcpkg only where the SBOM is made, or make the SBOM without it. The price is a documented difference from the template in the policy file.
   - **Reversibility** — Easy in both directions; it could return with the first dependency.
-  - **Result** — **Not changed.** Rule PRE-9 of the template demands the vcpkg toolchain in the base preset, and the way to switch vcpkg off would also remove the SBOM and the vulnerability scan, which the project wants. A change belongs into the template.
+  - **Result** — **Not changed, intended.** The finding asked only whether the library itself has dependencies. It is meant mostly for medium and large projects, where a package manager is standard; vcpkg, the SBOM and the vulnerability scan fit that environment, and most contributors have vcpkg already. Rule PRE-9 of the template also demands the toolchain in the base preset. What remains open is another matter: the presets do not help those who use the library, for which there is no vcpkg port, and the port `libbacktrace` of vcpkg builds the upstream library.
 
 ### 🟢 Low
 

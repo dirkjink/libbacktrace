@@ -8,7 +8,6 @@
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
-#include <libbacktrace/private/platform_config.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -27,38 +26,8 @@
 #  include <mach-o/dyld.h>
 #endif
 
-#if LIBBACKTRACE_IS(OS_HPUX)
-#  include <dl.h>
-#endif
-
 #ifndef HAVE_GETEXECNAME
 #  define getexecname() NULL
-#endif
-
-#if LIBBACKTRACE_IS(OS_HPUX)
-static char *hpux_get_executable_path(struct backtrace_state *state,
-                                      backtrace_error_callback error_callback,
-                                      void *data) {
-  struct shl_descriptor *desc;
-  size_t len = sizeof(struct shl_descriptor);
-
-  desc = backtrace_alloc(state, len, error_callback, data);
-  if (desc == NULL) {
-    return NULL;
-  }
-
-  if (shl_get_r(0, desc) == -1) {
-    backtrace_free(state, desc, len, error_callback, data);
-    return NULL;
-  }
-
-  return desc->filename;
-}
-
-#else
-
-#  define hpux_get_executable_path(state, error_callback, data) NULL
-
 #endif
 
 #if !defined(HAVE_KERN_PROC_ARGS) && !defined(HAVE_KERN_PROC)
@@ -250,7 +219,7 @@ static int fileline_initialize(struct backtrace_state *state,
   called_error_callback = 0;
   given_errno = ENOENT;
   // The other names are those of the running program.
-  for (pass = 0; pass < (state->file_only ? 1 : 11); ++pass) {
+  for (pass = 0; pass < (state->file_only ? 1 : 10); ++pass) {
     int does_not_exist;
 
     switch (pass) {
@@ -298,9 +267,6 @@ static int fileline_initialize(struct backtrace_state *state,
         break;
       case 9:
         filename = macho_get_executable_path(state, error_callback, data);
-        break;
-      case 10:
-        filename = hpux_get_executable_path(state, error_callback, data);
         break;
       default:
         abort();

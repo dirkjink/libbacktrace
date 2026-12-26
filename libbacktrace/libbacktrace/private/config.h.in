@@ -6,14 +6,10 @@
 
 #pragma once
 
-// ELF and XCOFF size: 32 or 64, or "unused" for the other formats. The tests
-// compile elf/elf.c and xcoff/xcoff.c for both sizes and set them on the
-// command line.
+// ELF size: 32 or 64, or "unused" for the other formats. The tests compile
+// elf/elf.c for both sizes and set it on the command line.
 #ifndef BACKTRACE_ELF_SIZE
 #define BACKTRACE_ELF_SIZE @libbacktrace_elf_size@
-#endif
-#ifndef BACKTRACE_XCOFF_SIZE
-#define BACKTRACE_XCOFF_SIZE @libbacktrace_xcoff_size@
 #endif
 
 // The __atomic and the older __sync builtins of the compiler.
@@ -37,6 +33,5 @@
 #cmakedefine HAVE_GETIPINFO 1
 #cmakedefine HAVE_KERN_PROC 1
 #cmakedefine HAVE_KERN_PROC_ARGS 1
-#cmakedefine HAVE_LOADQUERY 1
 #cmakedefine HAVE_LSTAT 1
 #cmakedefine HAVE_READLINK 1

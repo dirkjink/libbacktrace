@@ -28,6 +28,12 @@ endif()
 foreach(test IN ITEMS basics)
   add_executable(libbacktrace-tests.${test} ${test}/driver.c)
   target_link_libraries(libbacktrace-tests.${test} PRIVATE backtrace::backtrace)
+  # The oldest C standard that a program with the public headers may use
+  # (decision 0002).
+  set_target_properties(libbacktrace-tests.${test} PROPERTIES
+    C_STANDARD          99
+    C_STANDARD_REQUIRED ON
+    C_EXTENSIONS        OFF)
   # The test looks for its own debug information, whatever the build type.
   target_compile_options(libbacktrace-tests.${test} PRIVATE -g)
   if(APPLE)

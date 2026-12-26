@@ -114,7 +114,7 @@ Several kinds of tests share the work:
 
 One build of the library reads one file format. The tests build it several more
 times, once for each format, as `libbacktrace_format_<format>`. That is how the
-readers of macOS, Windows and AIX run on Linux.
+readers of macOS and Windows run on Linux.
 
 What a single test checks, and why, stands at the top of its `main()`. The page
 [test evidence](tests/test-evidence.md) lists this text for each test of the latest
@@ -132,7 +132,7 @@ symbol table (`minidebug`), or removes everything (`stripped`).
 
 ### Crafted files {#crafted}
 
-`elf/elf.test.c`, `macho/macho.test.c`, `pecoff/pecoff.test.c` and `xcoff/xcoff.test.c` write
+`elf/elf.test.c`, `macho/macho.test.c` and `pecoff/pecoff.test.c` write
 small files byte by byte and look addresses up in them. The helpers are in
 `libbacktrace/libbacktrace/testing/`: `object_file.h` for files and lookups,
 `dwarf_unit.h` for debug information.
@@ -250,7 +250,6 @@ system's compiler.
 | Windows | as above, in the shell UCRT64 or CLANGARM64 of [MSYS2](https://www.msys2.org/) |
 | musl | in a container, see below |
 | 32-bit x86 | `CFLAGS="-m32 -O2"` before the first `cmake`, with the package `gcc-multilib` |
-| AIX | not tested on a real system; the reader of XCOFF only with crafted files and those of other tools |
 
 ```sh
 docker run --rm -v "$PWD/libbacktrace:/src:ro" alpine:3.23 sh -e -c '
@@ -261,7 +260,7 @@ docker run --rm -v "$PWD/libbacktrace:/src:ro" alpine:3.23 sh -e -c '
 ```
 
 Files with the other byte order are not supported: a little-endian machine cannot read a
-program for AIX.
+program for a big-endian one.
 
 ### Threads {#threads}
 

@@ -30,8 +30,7 @@
 #endif
 
 // File names may contain backslashes and a drive letter.
-#if defined(_WIN32) || defined(__CYGWIN__) || defined(__MSDOS__) || \
-    defined(__OS2__)
+#if defined(_WIN32) || defined(__CYGWIN__)
 #  define LIBBACKTRACE_FLAG_DOS_PATHS() 1
 #else
 #  define LIBBACKTRACE_FLAG_DOS_PATHS() 0
@@ -43,12 +42,6 @@
 #  define LIBBACKTRACE_FLAG_ABI_FDPIC() 1
 #else
 #  define LIBBACKTRACE_FLAG_ABI_FDPIC() 0
-#endif
-
-#if defined(__hpux__)
-#  define LIBBACKTRACE_FLAG_OS_HPUX() 1
-#else
-#  define LIBBACKTRACE_FLAG_OS_HPUX() 0
 #endif
 
 // Windows programs with the file functions of a Unix system.

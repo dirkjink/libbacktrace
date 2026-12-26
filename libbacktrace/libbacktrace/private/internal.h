@@ -122,9 +122,6 @@ struct backtrace_state {
   fileline fileline_fn;
   // The data to pass to FILELINE_FN: the modules with DWARF.
   struct backtrace_list_entry *fileline_data;
-  // The modules with only the line numbers of XCOFF.  They are in a list of
-  // their own because their data has another type.
-  struct backtrace_list_entry *xcoff_fileline_data;
   // The function that returns symbol information.
   syminfo syminfo_fn;
   // The data to pass to SYMINFO_FN.

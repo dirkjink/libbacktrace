@@ -47,15 +47,6 @@ int libbacktrace_test_modules(int (*callback)(struct dl_phdr_info *, size_t,
 
 #endif  // defined(HAVE_DL_ITERATE_PHDR)
 
-// The XCOFF reader is built with this name instead of loadquery().
-extern int libbacktrace_test_loadquery(int flags, void *buffer,
-                                       unsigned int length);
-int libbacktrace_test_loadquery(int flags ATTRIBUTE_UNUSED,
-                                void *buffer ATTRIBUTE_UNUSED,
-                                unsigned int length ATTRIBUTE_UNUSED) {
-  return -1;
-}
-
 enum { TEXT_SIZE = 65536, LINE_SIZE = 1024 };
 
 struct text {

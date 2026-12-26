@@ -18,12 +18,26 @@
 #include <string.h>
 #include <sys/types.h>
 
-static int mmap_fails;
+// The number of requests that succeed before the others fail, or -1 for all.
+static int mmaps_left = -1;
 static int nr_mmaps;
 
-void set_mmap_fails(int fails) { mmap_fails = fails; }
+void set_mmap_fails(int fails) { mmaps_left = fails ? 0 : -1; }
+
+void set_mmap_fails_after(int count) { mmaps_left = count; }
 
 int get_nr_mmaps(void) { return nr_mmaps; }
+
+// Count a request, and return whether it fails.  Several threads can come here,
+// but not while the number of requests is limited.
+static int is_failing(void) {
+  (void)stacktrail_sync_fetch_and_add(&nr_mmaps, 1);
+  if (mmaps_left > 0) {
+    --mmaps_left;
+    return 0;
+  }
+  return mmaps_left == 0;
+}
 
 #ifdef USE_VIRTUAL_ALLOC
 
@@ -33,8 +47,7 @@ int get_nr_mmaps(void) { return nr_mmaps; }
 
 static void *failing_virtual_alloc(void *address, size_t size, DWORD type,
                                    DWORD protection) {
-  ++nr_mmaps;
-  return mmap_fails ? NULL : VirtualAlloc(address, size, type, protection);
+  return is_failing() ? NULL : VirtualAlloc(address, size, type, protection);
 }
 
 #  define VirtualAlloc failing_virtual_alloc
@@ -46,8 +59,7 @@ static void *failing_virtual_alloc(void *address, size_t size, DWORD type,
 
 static void *failing_mmap(void *addr, size_t length, int prot, int flags,
                           int fd, off_t offset) {
-  ++nr_mmaps;
-  if (mmap_fails) {
+  if (is_failing()) {
     errno = ENOMEM;
     return MAP_FAILED;
   }

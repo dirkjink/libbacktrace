@@ -50,4 +50,5 @@ doxygen_add_docs(libstacktrail_api_docs
     "${PROJECT_SOURCE_DIR}/docs/libstacktrail.dox"
     "${PROJECT_SOURCE_DIR}/libstacktrail"
     "${PROJECT_BINARY_DIR}/libstacktrail/stacktrail_supported.h"
+    "${PROJECT_BINARY_DIR}/libstacktrail/version.h"
     COMMENT "Generating the libstacktrail API reference with Doxygen")

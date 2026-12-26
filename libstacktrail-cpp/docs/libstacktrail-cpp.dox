@@ -21,7 +21,7 @@
 /// target_link_libraries(app PRIVATE stacktrail::stacktrail-cpp)
 /// \endcode
 ///
-/// Not for signal handlers: every function allocates memory. Use the C library
+/// Not for signal handlers: nearly every function can allocate memory. Use the C library
 /// there.
 ///
 /// The usage guide and the test evidence are on the

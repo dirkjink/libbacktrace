@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
+#include <libstacktrail/stacktrail.h>
 #include <libstacktrail/testing/instrumented_alloc.h>
 #include <libstacktrail/testing/object_file.h>
 #include <libstacktrail/testing/testlib.h>

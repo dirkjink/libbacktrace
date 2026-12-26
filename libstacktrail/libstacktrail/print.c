@@ -34,6 +34,10 @@ struct print_data {
   // Makes names readable, or NULL, and its argument.
   stacktrail_demangle_callback demangle;
   void *demangle_data;
+  // The function of a frame without a line, or NULL, and whether the symbol
+  // table has the frame, so that it was printed.
+  const char *function;
+  int is_printed;
 };
 
 static void init_print_data(struct print_data *pdata,
@@ -46,6 +50,8 @@ static void init_print_data(struct print_data *pdata,
   pdata->index = 0;
   pdata->demangle = demangle;
   pdata->demangle_data = demangle_data;
+  pdata->function = NULL;
+  pdata->is_printed = 0;
 }
 
 // NAME as it is printed.  NAME is not NULL.
@@ -110,6 +116,21 @@ static void print_syminfo_callback(void *data, uintptr_t pc,
                symval);
 }
 
+// The same for a frame with a file name but no line.  If the symbol table does
+// not know the function, or another one, as for an inlined one, print nothing.
+
+static void print_function_callback(void *data, uintptr_t pc,
+                                    const char *symname, uintptr_t symval,
+                                    uintptr_t symsize ATTRIBUTE_UNUSED) {
+  struct print_data *pdata = (struct print_data *)stacktrail_own_data(data);
+
+  if (symname != NULL &&
+      (pdata->function == NULL || strcmp(symname, pdata->function) == 0)) {
+    print_symbol(pdata, pc, symname, symval);
+    pdata->is_printed = 1;
+  }
+}
+
 // Print one level of a backtrace.
 
 static int print_frame(struct print_data *pdata, uintptr_t pc,
@@ -125,6 +146,17 @@ static int print_frame(struct print_data *pdata, uintptr_t pc,
     stacktrail_syminfo(pdata->state, pc, print_syminfo_callback, error_callback,
                        pdata);
     return 0;
+  }
+
+  // Without a line, the offset in the function says more than the file.
+  if (lineno == 0) {
+    pdata->function = function;
+    pdata->is_printed = 0;
+    (void)stacktrail_syminfo(pdata->state, pc, print_function_callback,
+                             stacktrail_ignore_error, pdata);
+    if (pdata->is_printed) {
+      return 0;
+    }
   }
 
   fprintf(pdata->f, "    #%d 0x%" PRIxPTR " in %s %s:%d\n", pdata->index, pc,

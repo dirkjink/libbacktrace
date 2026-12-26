@@ -553,7 +553,9 @@ struct line {
   int disc;
   // Index of the object in the original array read from the DWARF
   // section, before it has been sorted.  The index makes it possible
-  // to use Quicksort and maintain stability.
+  // to use Quicksort and maintain stability.  -1 marks the end of a
+  // sequence: no line is known from there on.  So it comes before the first
+  // line of a sequence that starts at the same PC.
   int idx;
 };
 
@@ -1520,7 +1522,7 @@ static int add_unit_addr(struct stacktrail_state *state, void *rdata,
   // Try to merge with the last entry.
   if (vec->count > 0) {
     p = (struct unit_addrs *)vec->vec.base + (vec->count - 1);
-    if ((lowpc == p->high || lowpc == p->high + 1) && u == p->u) {
+    if (lowpc == p->high && u == p->u) {
       if (highpc > p->high) {
         p->high = highpc;
       }
@@ -2887,7 +2889,7 @@ static int build_address_map(struct stacktrail_state *state,
   // No qsort for units required, already sorted.
 
   // The units hold shallow copies of the cached abbrevs; the abbrevs
-  // themselves are intentionally never freed after this point.
+  // themselves are intentionally kept as long as STATE.
   // Release just the cache bookkeeping vector.
   stacktrail_vector_free(state, &abbrevs_cache.vec, error_callback, data);
   return 1;
@@ -2946,6 +2948,30 @@ static int add_line(struct stacktrail_state *state,
   ln->lineno = lineno;
   ln->disc = disc;
   ln->idx = (int)vec->count;
+
+  ++vec->count;
+
+  return 1;
+}
+
+// Note in VEC that the lines of a sequence end at PC.  Returns 1 on success, 0
+// on failure.
+
+static int add_line_end(struct stacktrail_state *state,
+                        const struct dwarf_data *ddata, uintptr_t pc,
+                        stacktrail_error_callback error_callback, void *data,
+                        struct line_vector *vec) {
+  struct line *ln;
+
+  ln = ((struct line *)stacktrail_vector_grow(
+      state, &vec->vec, sizeof(struct line), error_callback, data));
+  if (ln == NULL) {
+    return 0;
+  }
+
+  memset(ln, 0, sizeof *ln);
+  ln->pc = stacktrail_add_base(pc, ddata->base_address);
+  ln->idx = -1;
 
   ++vec->count;
 
@@ -3496,6 +3522,7 @@ static int read_line_program(struct stacktrail_state *state,
   unsigned int disc;
   int have_address;
   int discarded;
+  size_t sequence_start;
 
   address = 0;
   op_index = 0;
@@ -3505,6 +3532,8 @@ static int read_line_program(struct stacktrail_state *state,
   // file.
   have_address = 0;
   discarded = 0;
+  // The number of lines before the current sequence.
+  sequence_start = vec->count;
   filename = hdr->filenames_count > 1 ? hdr->filenames[1].name : "";
   lineno = 1;
   disc = 0;
@@ -3534,8 +3563,14 @@ static int read_line_program(struct stacktrail_state *state,
       op = read_byte(line_buf);
       switch (op) {
         case DW_LNE_end_sequence:
-          // The high PC is not marked here: we already have that
-          // information from the compilation unit.
+          // The unit can go on behind the sequence, with code that has no
+          // lines.  The last line does not count for that.
+          if (vec->count > sequence_start &&
+              !add_line_end(state, ddata, address, line_buf->error_callback,
+                            line_buf->data, vec)) {
+            return 0;
+          }
+          sequence_start = vec->count;
           address = 0;
           op_index = 0;
           filename = hdr->filenames_count > 1 ? hdr->filenames[1].name : "";
@@ -3546,6 +3581,7 @@ static int read_line_program(struct stacktrail_state *state,
           break;
         case DW_LNE_set_address:
           address = read_address(line_buf, hdr->addrsize);
+          op_index = 0;
           if (!have_address) {
             have_address = 1;
             discarded = is_discarded_address(address, hdr->addrsize);
@@ -3952,7 +3988,7 @@ static int add_function_range(struct stacktrail_state *state, void *rdata,
 
   if (vec->count > 0) {
     p = (struct function_addrs *)vec->vec.base + (vec->count - 1);
-    if ((lowpc == p->high || lowpc == p->high + 1) && function == p->function) {
+    if (lowpc == p->high && function == p->function) {
       if (highpc > p->high) {
         p->high = highpc;
       }
@@ -4616,8 +4652,8 @@ static const char *dwarf_symname(struct stacktrail_state *state, uintptr_t pc) {
 
   stacktrail_init_own_data(&symdata.own);
   symdata.name = NULL;
-  syminfo_fn(state, pc, dwarf_symname_callback, stacktrail_ignore_error,
-             &symdata);
+  (void)syminfo_fn(state, pc, dwarf_symname_callback, stacktrail_ignore_error,
+                   &symdata);
   return symdata.name;
 }
 
@@ -4789,21 +4825,30 @@ static int dwarf_lookup_pc(struct stacktrail_state *state,
                                    dwarf_symname(state, pc), 0, 0);
   }
 
+  if (ln->idx >= 0) {
+    filename = ln->filename;
+    lineno = ln->lineno;
+    disc = (unsigned int)ln->disc;
+  } else {
+    // The PC is behind the end of a sequence, and no other one covers it.
+    if (!unit_abs_filename(state, u, &filename, error_callback, data)) {
+      *found = 0;
+      return 0;
+    }
+    lineno = 0;
+    disc = 0;
+  }
+
   // Search for function name within this unit.
 
   fmatch =
       find_function_addrs(pc, code->function_addrs, code->function_addrs_count);
   if (fmatch == NULL) {
-    return stacktrail_report_frame(state, callback, data, pc, ln->filename,
-                                   ln->lineno, dwarf_symname(state, pc),
-                                   (unsigned int)ln->disc, 0);
+    return stacktrail_report_frame(state, callback, data, pc, filename, lineno,
+                                   dwarf_symname(state, pc), disc, 0);
   }
 
   function = fmatch->function;
-
-  filename = ln->filename;
-  lineno = ln->lineno;
-  disc = (unsigned int)ln->disc;
 
   ret = report_inlined_functions(state, pc, function, callback, data, &filename,
                                  &lineno, &disc);

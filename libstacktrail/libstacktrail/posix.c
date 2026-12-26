@@ -167,7 +167,7 @@ struct module_path {
 };
 
 static void windows_release_path(struct stacktrail_state *state,
-                                 struct module_path *path,
+                                 const struct module_path *path,
                                  stacktrail_error_callback error_callback,
                                  void *data) {
   if (path->start != path->fixed) {

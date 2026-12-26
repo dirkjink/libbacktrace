@@ -27,6 +27,8 @@ set -eu
 target=$1
 source=$2
 output=$3
+# The root of the package, for #include <libstacktrail/...>.
+include=$source/../../..
 
 rm -rf "$output"
 mkdir -p "$output"
@@ -54,12 +56,12 @@ compile() {
 	shift
 	case $target in
 	gcc:*)
-		"$GCC" $common "$@" -nostdlib $static "-Wl,-e,$entry" \
+		"$GCC" $common "-I$include" "$@" -nostdlib $static "-Wl,-e,$entry" \
 			-o "$program" "$source/main.c" "$source/second.c"
 		;;
 	*-apple-*)
 		for file in main second; do
-			"$CLANG" "--target=$target" $common "$@" -c -o "$program.$file.o" "$source/$file.c"
+			"$CLANG" "--target=$target" $common "-I$include" "$@" -c -o "$program.$file.o" "$source/$file.c"
 		done
 		# The linker wants a system library that has this one symbol.
 		cat >"$output/libSystem.tbd" <<-EOF
@@ -77,7 +79,7 @@ compile() {
 			-o "$program" "$program.main.o" "$program.second.o" "$output/libSystem.tbd"
 		;;
 	*)
-		"$CLANG" "--target=$target" $common "$@" -nostdlib $static "--ld-path=$LLD/ld.lld" \
+		"$CLANG" "--target=$target" $common "-I$include" "$@" -nostdlib $static "--ld-path=$LLD/ld.lld" \
 			"-Wl,-e,$entry" -o "$program" "$source/main.c" "$source/second.c"
 		;;
 	esac

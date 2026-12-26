@@ -42,8 +42,8 @@ static const unsigned char build_id[17] = "0123456789abcdef";
 
 // Append the symbols "_first" at ADDRESS, "_second" 0x20 bytes later and an
 // undefined one in between, for the load command at COMMAND. "_end" follows
-// because the reader does not report the last symbol: nothing says where it
-// ends.
+// because the reader reports only the start of the last symbol: nothing says
+// where it ends.
 static void put_symbols(struct object_file *file, int is_64, size_t command) {
   static const struct {
     uint32_t name;
@@ -350,6 +350,10 @@ static void test_symbols(const char *path) {
                  ADDRESS + 0x20);
     result = object_file_syminfo(&file, path, ADDRESS - 1);
     check_symbol("before the first function", &result, NULL, 0);
+    result = object_file_syminfo(&file, path, ADDRESS + 0x30);
+    check_symbol("start of the last symbol", &result, "end", ADDRESS + 0x30);
+    result = object_file_syminfo(&file, path, ADDRESS + 0x31);
+    check_symbol("behind the start of the last symbol", &result, NULL, 0);
     result = object_file_pcinfo(&file, path, ADDRESS);
     check_frame("only the symbol without debug information", &result, 0, 1, "",
                 0, "first");

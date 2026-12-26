@@ -107,30 +107,37 @@ struct stacktrail_loaded *stacktrail_find_loaded(struct stacktrail_state *state,
        entry = stacktrail_list_load(state, &entry->next)) {
     struct stacktrail_loaded *loaded = ((struct module_segment *)entry)->loaded;
 
-    if (loaded != NULL && is_same(loaded, name, base)) {
+    if (loaded != NULL && is_same(loaded, name, base) &&
+        !stacktrail_atomic_load_int(&loaded->is_incomplete)) {
       return loaded;
     }
   }
   return NULL;
 }
 
-void stacktrail_replace_loaded(struct stacktrail_state *state,
-                               struct stacktrail_loaded *loaded,
+void stacktrail_replace_loaded(struct stacktrail_state *state, const char *name,
+                               uintptr_t base, struct stacktrail_loaded *loaded,
                                uintptr_t start, uintptr_t size) {
   struct stacktrail_list_entry *entry;
 
   for (entry = stacktrail_list_load(state, &state->modules); entry != NULL;
        entry = stacktrail_list_load(state, &entry->next)) {
     const struct module_segment *segment = (const struct module_segment *)entry;
+    struct stacktrail_loaded *const other = segment->loaded;
 
+    if (other == NULL || other == loaded || segment->start >= start + size ||
+        start >= segment->start + segment->size) {
+      continue;
+    }
     // Another thread can have recorded the same module.
-    if (segment->loaded != NULL && segment->start < start + size &&
-        start < segment->start + segment->size &&
-        !is_same(segment->loaded, loaded->name, loaded->base)) {
-      stacktrail_atomic_store_int(&segment->loaded->unloaded, 1);
+    if (!is_same(other, name, base) ||
+        (loaded != NULL && stacktrail_atomic_load_int(&other->is_incomplete))) {
+      stacktrail_atomic_store_int(&other->unloaded, 1);
     }
   }
-  stacktrail_atomic_store_int(&loaded->unloaded, 0);
+  if (loaded != NULL) {
+    stacktrail_atomic_store_int(&loaded->unloaded, 0);
+  }
 }
 
 void stacktrail_find_module(struct stacktrail_state *state, uintptr_t addr,

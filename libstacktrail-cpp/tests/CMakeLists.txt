@@ -21,6 +21,10 @@ if(NOT TARGET stacktrail::stacktrail-cpp)
 endif()
 find_package(Threads REQUIRED)
 
+# The library is not asked: the tests check what it says.
+option(LIBSTACKTRAIL_CPP_TESTS_SUPPORTED
+  "The tests expect that libstacktrail has an unwinder and reads the programs of this system" ON)
+
 # On macOS, the debug information is read from a dSYM file.
 if(APPLE)
   find_program(LIBSTACKTRAIL_CPP_DSYMUTIL dsymutil REQUIRED)
@@ -29,11 +33,11 @@ endif()
 # libstacktrail_cpp_add_functional_test(<directory> <standard> <name>)
 function(libstacktrail_cpp_add_functional_test directory standard name)
   add_executable(${name} ${directory}/driver.cpp)
-  target_link_libraries(${name} PRIVATE stacktrail::stacktrail-cpp Threads::Threads)
-  set_target_properties(${name} PROPERTIES
-    CXX_STANDARD          ${standard}
-    CXX_STANDARD_REQUIRED ON
-    CXX_EXTENSIONS        OFF)
+  target_link_libraries(${name} PRIVATE stacktrail::stacktrail-cpp)
+  target_compile_features(${name} PRIVATE cxx_std_${standard})
+  set_target_properties(${name} PROPERTIES CXX_EXTENSIONS OFF)
+  target_compile_definitions(${name} PRIVATE
+    LIBSTACKTRAIL_CPP_TEST_SUPPORTED=$<BOOL:${LIBSTACKTRAIL_CPP_TESTS_SUPPORTED}>)
   # The test looks for its own debug information, whatever the build type.
   target_compile_options(${name} PRIVATE -g)
   if(APPLE)
@@ -53,3 +57,4 @@ foreach(standard IN ITEMS 17 20 23)
   libstacktrail_cpp_add_functional_test(basics ${standard} libstacktrail-cpp-tests.basics.cxx${standard})
 endforeach()
 libstacktrail_cpp_add_functional_test(threads 17 libstacktrail-cpp-tests.threads)
+target_link_libraries(libstacktrail-cpp-tests.threads PRIVATE Threads::Threads)

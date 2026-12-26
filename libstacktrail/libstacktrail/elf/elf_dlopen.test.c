@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
+#include <libstacktrail/private/config.h>
 #include <libstacktrail/private/internal.h>
 #include <libstacktrail/stacktrail.h>
 #include <libstacktrail/testing/failing_mmap.h>
@@ -39,7 +40,7 @@ static void load(struct plugin *plugin) {
   plugin->address = (uintptr_t)dlsym(plugin->handle, plugin->function);
 }
 
-static void unload(struct plugin *plugin) {
+static void unload(const struct plugin *plugin) {
   check_that("dlclose", dlclose(plugin->handle) == 0);
 }
 
@@ -224,18 +225,138 @@ static void test_threads(const char *program) {
   check_that("no thread finds the names of another plugin", shared.wrong == 0);
 }
 
+// Let all requests for memory fail, also those that TEST_STATE could satisfy
+// with what it has kept.
+static void use_up_memory(struct stacktrail_state *test_state) {
+  set_mmap_fails(1);
+  for (size_t size = (size_t)1 << 24; size >= 8; size /= 2) {
+    while (stacktrail_alloc(test_state, size, NULL, NULL) != NULL) {
+    }
+  }
+}
+
 static void test_no_memory(const char *program, int flags) {
   struct stacktrail_state *const test_state = used_state(program, flags);
   struct lookup result;
 
   load(&first);
-  set_mmap_fails(1);
+  use_up_memory(test_state);
   result = lines_of(test_state, first.address);
   check_that("a lookup without memory", result.calls + result.errors == 1);
   set_mmap_fails(0);
   result = lines_of(test_state, first.address);
   check_that("the next one with memory", has_line(&result, &first));
   unload(&first);
+}
+
+// Whether RESULT names the function of PLUGIN.
+static int is_named(const struct lookup *result, const struct plugin *plugin) {
+  return result->calls > 0 &&
+         strcmp(result->frames[0].function, plugin->function) == 0;
+}
+
+// Load the second plugin after the first one, which was at ADDRESS and which
+// TEST_STATE has read only in part.  HAS_LINES says that it finds lines in what
+// is loaded later.
+static void check_successor(struct stacktrail_state *test_state,
+                            uintptr_t address, int has_lines) {
+  struct lookup result;
+
+  load(&other);
+  if (other.address != address) {
+    printf("the system chose another address\n");
+    unload(&other);
+    return;
+  }
+  use_up_memory(test_state);
+  result = lines_of(test_state, address);
+  check_that("no name of the first plugin without memory",
+             !is_named(&result, &first));
+  set_mmap_fails(0);
+  result = lines_of(test_state, address);
+  check_that("no name of the first plugin", !is_named(&result, &first));
+  if (has_lines) {
+    check_that("the line in the second plugin", has_line(&result, &other));
+  }
+  result = symbol_of(test_state, address);
+  check_that("no symbol of the first plugin",
+             strcmp(result.name, first.function) != 0);
+  unload(&other);
+}
+
+// A lookup reads a plugin with more memory each time, until there is enough.
+static void test_partly_read(const char *program, int flags) {
+  enum { STEP = 128, BLOCK = 1 << 16 };
+  int has_line_now = 0;
+
+  for (size_t size = 0; !has_line_now && size < BLOCK; size += STEP) {
+    struct stacktrail_state *const test_state = used_state(program, flags);
+    void *const block =
+        stacktrail_alloc(test_state, BLOCK, error_callback_create, NULL);
+    struct lookup result;
+    uintptr_t address;
+    int is_unit_lost;
+
+    if (block == NULL) {
+      exit(EXIT_FAILURE);
+    }
+    load(&first);
+    address = first.address;
+    use_up_memory(test_state);
+    // The state keeps it for the next requests.
+    stacktrail_free(test_state, block, size, error_callback_create, NULL);
+    result = lines_of(test_state, address);
+    has_line_now = has_line(&result, &first);
+    // The lookup itself had too little memory for the lines, and has said so.
+    // They are not read again, but the symbols are there.
+    is_unit_lost =
+        result.errors > 0 && strcmp(result.message, failing_mmap_name()) == 0;
+    set_mmap_fails(0);
+
+    // Half of the states never get enough memory for the first plugin.
+    if (size / STEP % 2 == 0) {
+      result = lines_of(test_state, address);
+      check_that("a plugin is read again",
+                 has_line(&result, &first) ||
+                     (is_unit_lost && is_named(&result, &first)));
+      result = symbol_of(test_state, address);
+      check_symbol("its symbol", &result, first.function, address);
+    }
+    unload(&first);
+    check_successor(test_state, address, 1);
+  }
+  check_that("a plugin is read with enough memory", has_line_now);
+}
+
+// The memory runs out at the start, while the plugin is read, which is the last
+// of the modules.
+static void test_partly_read_at_start(const char *program, int flags) {
+  // More than the plugin takes.
+  enum { REQUESTS_FOR_PLUGIN = 24 };
+  int requests;
+
+  load(&first);
+  requests = get_nr_mmaps();
+  (void)used_state(program, flags);
+  requests = get_nr_mmaps() - requests;
+  unload(&first);
+
+  for (int i = 0; i <= REQUESTS_FOR_PLUGIN && i <= requests; ++i) {
+    struct stacktrail_state *const test_state =
+        stacktrail_create_state(program, flags, error_callback_create, NULL);
+    uintptr_t address;
+
+    if (test_state == NULL) {
+      exit(EXIT_FAILURE);
+    }
+    load(&first);
+    address = first.address;
+    set_mmap_fails_after(requests - i);
+    (void)lines_of(test_state, address);
+    set_mmap_fails(0);
+    unload(&first);
+    check_successor(test_state, address, 0);
+  }
 }
 
 static void *look_up_in_thread(void *data) {
@@ -268,11 +389,13 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: plugins that are loaded with dlopen() after the first
   //   lookup of a state, for each combination of its flags: the first lookup in
   //   one, another plugin at the address of an unloaded one, also for several
-  //   threads at once, a lookup without
-  //   memory, and one while the dynamic linker holds its lock.
+  //   threads at once, a lookup without memory, one for which the memory runs
+  //   out at each point of reading a plugin, and one while the dynamic linker
+  //   holds its lock.
   // Success criteria: line, symbol and module are those of the plugin that is
   //   there now; a plugin that is known is not read again; without memory there
-  //   is no name, and the next lookup tries again; the test ends.
+  //   is no name, above all none of a plugin that was there before, and the
+  //   next lookup tries again; the test ends.
   // Why it matters: programs with plugins load them at any time. The name of
   //   another plugin would be worse than none, and a signal handler that waits
   //   for the dynamic linker can wait for ever.
@@ -283,6 +406,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     test_replaced(argv[0], flags, 0);
     test_replaced(argv[0], flags, 1);
     test_no_memory(argv[0], flags);
+    test_partly_read(argv[0], flags);
+    test_partly_read_at_start(argv[0], flags);
   }
 
   object_file_set_flags(STACKTRAIL_FLAG_THREADED);

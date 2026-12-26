@@ -117,6 +117,7 @@ set(libstacktrail_object_file_sources
   ${PROJECT_SOURCE_DIR}/libstacktrail/testing/dwarf_unit.c
   ${PROJECT_SOURCE_DIR}/libstacktrail/testing/object_file.c)
 
+libstacktrail_add_unit_test(libstacktrail/sort.test.c)
 foreach(variant IN ITEMS "" alloc)
   if(variant)
     set(library VARIANT ${variant} LIBRARY libstacktrail_${variant})
@@ -126,7 +127,6 @@ foreach(variant IN ITEMS "" alloc)
   libstacktrail_add_unit_test(libstacktrail/dwarf.test.c ${library})
   libstacktrail_add_unit_test(libstacktrail/mmap.test.c ${library}
     SOURCES ${libstacktrail_object_file_sources})
-  libstacktrail_add_unit_test(libstacktrail/sort.test.c ${library})
   libstacktrail_add_unit_test(libstacktrail/view.test.c ${library}
     SOURCES ${libstacktrail_object_file_sources})
   # Without a file format, the library does not open the file.
@@ -449,8 +449,22 @@ add_test(NAME libstacktrail.private.platform_config.unsupported-compiler
     "-DEXPECTED=unsupported compiler"
     ${libstacktrail_compile_check_script})
 
+# What is tested: the header with MSVC or with Clang for MSVC, simulated by
+#   the macro _MSC_VER. __GNUC__ stays defined, as Clang can do there.
+# Success criteria: platform_config.test.c does not compile, with the
+#   header's own message "MSVC is not supported".
+# Why it matters: such a program would have no backtraces, since its debug
+#   information is in PDB files. The message says which compiler to use.
+add_test(NAME libstacktrail.private.platform_config.msvc
+  COMMAND ${libstacktrail_compile_check}
+    "-DOPTIONS=-D_MSC_VER=1940 -DLIBSTACKTRAIL_TEST_EXPECTED_ORDER=${libstacktrail_expected_order} -DLIBSTACKTRAIL_TEST_EXPECTED_DOS_PATHS=${libstacktrail_expected_dos_paths}"
+    -DSOURCE=${libstacktrail_platform_config}.test.c
+    "-DEXPECTED=MSVC is not supported"
+    ${libstacktrail_compile_check_script})
+
 set_tests_properties(libstacktrail.private.platform_config.unknown-flag
   libstacktrail.private.platform_config.not-included libstacktrail.private.platform_config.unsupported-compiler
+  libstacktrail.private.platform_config.msvc
   PROPERTIES ${libstacktrail_test_properties})
 
 # --- The program's own debug information ------------------------------------------------
@@ -578,6 +592,7 @@ if(APPLE AND libstacktrail_platform STREQUAL "macho" AND CMAKE_C_COMPILER_ID STR
   add_library(libstacktrail_universal_module SHARED libstacktrail/testing/universal_module.c)
   set_target_properties(libstacktrail_universal_module PROPERTIES
     OSX_ARCHITECTURES "${libstacktrail_architectures}")
+  target_include_directories(libstacktrail_universal_module PRIVATE ${PROJECT_SOURCE_DIR})
   libstacktrail_add_unit_test(libstacktrail/macho/macho_universal.test.c
     SOURCES ${libstacktrail_object_file_sources}
     DEFINITIONS LIBSTACKTRAIL_TEST_MODULE="$<TARGET_FILE:libstacktrail_universal_module>")

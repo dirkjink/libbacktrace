@@ -4,6 +4,7 @@
 
 #include <libstacktrail/private/config.h>
 #include <libstacktrail/private/internal.h>
+#include <libstacktrail/stacktrail.h>
 #include <libstacktrail/stacktrail_supported.h>
 #include <libstacktrail/testing/object_file.h>
 #include <libstacktrail/testing/testlib.h>
@@ -13,18 +14,20 @@
 
 // Functions of which only the addresses count.
 
-static void report_name(
+static int report_name(
     struct stacktrail_state *state ATTRIBUTE_UNUSED, uintptr_t address,
     stacktrail_syminfo_callback callback,
     stacktrail_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
   callback(data, address, "name", address, 1);
+  return 1;
 }
 
-static void report_no_name(
+static int report_no_name(
     struct stacktrail_state *state ATTRIBUTE_UNUSED, uintptr_t address,
     stacktrail_syminfo_callback callback,
     stacktrail_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
   callback(data, address, NULL, 0, 0);
+  return 1;
 }
 
 static int own_line(struct stacktrail_state *state ATTRIBUTE_UNUSED,

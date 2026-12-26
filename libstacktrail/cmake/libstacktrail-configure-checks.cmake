@@ -105,7 +105,7 @@ check_symbol_exists(getpagesize "unistd.h" HAVE_DECL_GETPAGESIZE)
 check_symbol_exists(lstat "sys/stat.h" HAVE_LSTAT)
 check_symbol_exists(readlink "unistd.h" HAVE_READLINK)
 check_symbol_exists(getexecname "stdlib.h" HAVE_GETEXECNAME)
-check_symbol_exists(_pgmptr "stdlib.h" HAVE_DECL__PGMPTR)
+check_symbol_exists(_pgmptr "stdlib.h" HAVE_DECL_PGMPTR)
 foreach(name IN ITEMS KERN_PROC KERN_PROC_ARGS)
   check_c_source_compiles("
     #include <sys/types.h>

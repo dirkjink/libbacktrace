@@ -243,6 +243,10 @@ static void put_ranges_v4(struct builder *b, uint64_t low, uint64_t size) {
     object_file_put(ranges, low - offset, width);
   }
   object_file_put(ranges, offset, width);
+  if (b->options->with_gap && size == b->options->size) {
+    object_file_put(ranges, offset + UNIT_GAP, width);
+    object_file_put(ranges, offset + UNIT_GAP + 1, width);
+  }
   object_file_put(ranges, offset + size, width);
   object_file_put(ranges, 0, width);
   object_file_put(ranges, 0, width);
@@ -547,7 +551,12 @@ static void put_line_table(struct builder *b) {
   }
   if (operations(options) > 1) {
     object_file_put(line, 2, 1);
-    put_uleb(line, 1);
+    put_uleb(line, options->with_second_address ? 2 : 1);
+  }
+  if (options->with_second_address) {
+    put_set_address(b, options->start + options->first_line);
+    object_file_put(line, 2, 1);
+    put_uleb(line, 2);
   }
   put_row(b, 1, 0, 9);  // line 10
   for (int i = 1; i < options->first_rows; ++i) {
@@ -564,8 +573,16 @@ static void put_line_table(struct builder *b) {
     put_uleb(line, sizeof define);
     object_file_put_bytes(line, define, sizeof define);
   }
-  put_row(b, options->with_defined_file ? 3 : 1, 0x10, 8);  // line 13
-  put_advance(b, (unsigned)options->size - 0x30 - options->first_line);
+  if (options->with_two_sequences) {
+    put_advance(b, 0x10);
+    put_end_sequence(line);
+    put_set_address(b, options->start + options->first_line + 0x30);
+    put_row(b, 1, 0, 12);  // line 13
+  } else {
+    put_row(b, options->with_defined_file ? 3 : 1, 0x10, 8);  // line 13
+  }
+  put_advance(b, (unsigned)options->size - 0x30 - options->first_line -
+                     options->unlined_size);
   put_end_sequence(line);
   end_length(b, line, start);
 }

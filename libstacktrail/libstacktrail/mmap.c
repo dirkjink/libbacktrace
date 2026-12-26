@@ -125,8 +125,8 @@ struct stacktrail_freelist_struct {
 
 // Free memory allocated by stacktrail_alloc.
 
-static void stacktrail_free_locked(struct stacktrail_state *state, void *addr,
-                                   size_t size) {
+static void free_locked(struct stacktrail_state *state, void *addr,
+                        size_t size) {
   // Just leak small blocks.  We don't have to be perfect.  Don't put
   // more than 16 entries on the free list, to avoid wasting time
   // searching when allocating a block.  If we have more than 16
@@ -242,7 +242,7 @@ void *stacktrail_alloc(struct stacktrail_state *state, size_t size,
       // is more than 8 bytes.
       size = (size + 7) & ~(size_t)7;
       if (size < p->size) {
-        stacktrail_free_locked(state, (char *)p + size, p->size - size);
+        free_locked(state, (char *)p + size, p->size - size);
       }
 
       ret = (void *)p;
@@ -334,7 +334,7 @@ void stacktrail_free(struct stacktrail_state *state, void *mem, size_t size,
   }
 
   if (locked) {
-    stacktrail_free_locked(state, mem, size);
+    free_locked(state, mem, size);
 
     if (state->threaded) {
       stacktrail_sync_lock_release(&state->lock_alloc);
@@ -394,8 +394,7 @@ int stacktrail_reserve(struct stacktrail_state *state, size_t size,
   while (state->threaded &&
          stacktrail_sync_lock_test_and_set(&state->lock_alloc, 1) != 0) {
   }
-  stacktrail_free_locked(state, (char *)page + BLOCK_HEAD_SIZE,
-                         asksize - BLOCK_HEAD_SIZE);
+  free_locked(state, (char *)page + BLOCK_HEAD_SIZE, asksize - BLOCK_HEAD_SIZE);
   if (state->threaded) {
     stacktrail_sync_lock_release(&state->lock_alloc);
   }
@@ -471,6 +470,12 @@ int stacktrail_vector_release(struct stacktrail_state *state,
   size_t size;
   size_t alc;
   size_t aligned;
+
+  // An empty vector has no memory, and not even 0 may be added to NULL.
+  if (vec->base == NULL) {
+    vec->alc = 0;
+    return 1;
+  }
 
   // Make sure that the block that we free is aligned on an 8-byte
   // boundary.

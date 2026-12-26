@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <libstacktrail/private/config.h>
 #include <libstacktrail/private/platform_config.h>
 #include <libstacktrail/stacktrail.h>
 
@@ -43,11 +44,12 @@ typedef int (*fileline)(struct stacktrail_state *state, uintptr_t pc,
                         stacktrail_error_callback error_callback, void *data);
 
 // The type of the function that collects symbol information.  This is
-// like stacktrail_syminfo.
+// like stacktrail_syminfo: it returns 1 if it has called CALLBACK, and 0 after
+// an error.
 
-typedef void (*syminfo)(struct stacktrail_state *state, uintptr_t pc,
-                        stacktrail_syminfo_callback callback,
-                        stacktrail_error_callback error_callback, void *data);
+typedef int (*syminfo)(struct stacktrail_state *state, uintptr_t pc,
+                       stacktrail_syminfo_callback callback,
+                       stacktrail_error_callback error_callback, void *data);
 
 // The first member of every entry in the lists of the state below, so that a
 // pointer to the entry is also a pointer to this structure.
@@ -263,7 +265,7 @@ extern void *stacktrail_vector_grow(struct stacktrail_state *state,
                                     void *data);
 
 // Finish the current allocation on VEC.  Prepare to start a new
-// allocation.  The finished allocation will never be freed.  Returns
+// allocation.  The finished allocation stays valid as long as STATE.  Returns
 // a pointer to the base of the finished entries, or NULL on
 // failure.
 
@@ -324,6 +326,9 @@ struct stacktrail_loaded {
   // Whether another module was found at its address.  Accessed with
   // stacktrail_atomic_*.
   int unloaded;
+  // Whether memory was missing while it was read, so that names can be missing.
+  // Accessed with stacktrail_atomic_*.
+  int is_incomplete;
 };
 
 // Return the module that was recorded for ADDR and is not known to be unloaded,
@@ -332,15 +337,19 @@ struct stacktrail_loaded {
 extern struct stacktrail_loaded *stacktrail_loaded_at(
     struct stacktrail_state *state, uintptr_t addr);
 
-// Return the module with NAME at BASE, which can be unloaded, or NULL.
+// Return the module with NAME at BASE, which can be unloaded, or NULL.  One
+// that is incomplete does not count.
 
 extern struct stacktrail_loaded *stacktrail_find_loaded(
     struct stacktrail_state *state, const char *name, uintptr_t base);
 
-// LOADED is now at the SIZE bytes from START: it is loaded, and other modules
-// there are not.
+// The module with NAME at BASE is now at the SIZE bytes from START, so other
+// modules there are not loaded any more.  LOADED is what was read of it, which
+// counts from now on instead of an incomplete copy, or NULL if there was no
+// memory.
 
 extern void stacktrail_replace_loaded(struct stacktrail_state *state,
+                                      const char *name, uintptr_t base,
                                       struct stacktrail_loaded *loaded,
                                       uintptr_t start, uintptr_t size);
 

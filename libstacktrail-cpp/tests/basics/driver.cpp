@@ -7,6 +7,7 @@
 #include <libstacktrail-cpp/version.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -38,20 +39,20 @@ struct traces {
   result.whole = stacktrail::stacktrace::current();
   result.without_first = stacktrail::stacktrace::current(1);
   result.two = stacktrail::stacktrace::current(0, 2);
-  asm volatile("");
+  asm("");
   return result;
 }
 
 [[gnu::always_inline]] inline traces inlined() {
   traces result{capture()};
-  asm volatile("");
+  asm("");
   return result;
 }
 
 constexpr std::uint_least32_t outer_line{__LINE__ + 2};
 [[gnu::noinline]] traces outer() {
   traces result{inlined()};
-  asm volatile("");
+  asm("");
   return result;
 }
 
@@ -63,9 +64,9 @@ namespace {
 
 bool check(bool condition, const char* what) {
   if (!condition) {
-    (void)std::fputs("failed: ", stderr);
-    (void)std::fputs(what, stderr);
-    (void)std::fputs("\n", stderr);
+    static_cast<void>(std::fputs("failed: ", stderr));
+    static_cast<void>(std::fputs(what, stderr));
+    static_cast<void>(std::fputs("\n", stderr));
   }
   return condition;
 }
@@ -119,19 +120,26 @@ bool check_text(const stacktrail::stacktrace& trace) {
   stream << trace;
   std::ostringstream entry_stream;
   entry_stream << trace.at(0);
-  const std::size_t second{text.find("\n    #1 0x")};
-  const std::size_t third{text.find("\n    #2 0x")};
+  constexpr std::size_t number_length{9};
+  // The first three lines.
+  std::istringstream lines{text};
+  std::string first;
+  std::string second;
+  std::string third;
+  std::getline(lines, first);
+  std::getline(lines, second);
+  std::getline(lines, third);
   return check(stream.str() == text, "operator<< of a trace") &&
          check(entry_stream.str() == to_string(trace.at(0)),
                "operator<< of an entry") &&
-         check(text.find("    #0 " + to_string(trace.at(0)) + '\n') ==
-                   std::size_t{0},
+         check(first == "    #0 " + to_string(trace.at(0)) &&
+                   contains(first, " in app::capture()"),
                "first line") &&
-         check(second != std::string::npos && third != std::string::npos,
-               "numbers") &&
-         check(contains(text.substr(second, third - second), "app::inlined()"),
+         check(contains(second.substr(0, number_length), "    #1 0x") &&
+                   contains(second, " in app::inlined()"),
                "line of the inlined function") &&
-         check(contains(text.substr(third), "app::outer()"),
+         check(contains(third.substr(0, number_length), "    #2 0x") &&
+                   contains(third, " in app::outer()"),
                "line of its caller");
 }
 
@@ -151,8 +159,8 @@ bool check_module(const stacktrail::stacktrace& trace) {
 bool check_new_standards(const stacktrail::stacktrace& trace) {
   // What is tested: <=> and std::format, where the standard library has them.
   // Success criteria: a trace is equal to itself, and greater than an empty
-  // one;
-  //   an entry is padded like a string; a trace has the text of to_string().
+  //   one; an entry is padded like a string; a trace has the text of
+  //   to_string().
   // Why it matters: these parts of the header are compiled only here.
 #ifdef __cpp_lib_three_way_comparison
   if (!check((trace <=> trace) == 0 &&
@@ -173,18 +181,39 @@ bool check_new_standards(const stacktrail::stacktrace& trace) {
   return !trace.empty();
 }
 
+std::atomic<int>& error_count() noexcept {
+  static std::atomic<int> count{0};
+  return count;
+}
+
+void count_error([[maybe_unused]] const char* message,
+                 [[maybe_unused]] int error_number) noexcept {
+  ++error_count();
+}
+
 }  // namespace
 
 int main() {
-  // What is tested: the depth of the traces, and the version header.
-  // Success criteria: a trace begins with the function that calls current(),
-  // also
-  //   in an optimized program; skip leaves out the first entry, and max_depth
-  //   limits the number; the version string has the three numbers.
+  // What is tested: is_supported(), the depth of the traces, and the version
+  //   header.
+  // Success criteria: is_supported() says what the build expects; a trace
+  //   begins with the function that calls current(), also in an optimized
+  //   program; skip leaves out the first entry, and max_depth limits the
+  //   number; the version string has the three numbers. Without an unwinder,
+  //   the traces are empty and the error handler learns why.
   // Why it matters: one frame too many shows a function of the library, one too
   //   few hides the function that the trace is about.
+  if (!check(
+          stacktrail::is_supported() == (LIBSTACKTRAIL_CPP_TEST_SUPPORTED != 0),
+          "is_supported(), see LIBSTACKTRAIL_CPP_TESTS_SUPPORTED")) {
+    return 1;
+  }
+  static_cast<void>(stacktrail::set_error_handler(&count_error));
   const app::traces traces{app::outer()};
   const stacktrail::stacktrace& whole{traces.whole};
+  if (!stacktrail::is_supported() && whole.empty()) {
+    return check(error_count() > 0, "error without an unwinder") ? 0 : 1;
+  }
   if (!check(whole.size() >= 3 && traces.two.size() == 2 &&
                  traces.without_first.size() + 1 == whole.size(),
              "number of entries") ||
@@ -205,7 +234,7 @@ int main() {
   const bool passed{check_lookup(whole) && check_text(whole) &&
                     check_module(whole) && check_new_standards(whole)};
   if (!passed) {
-    (void)std::fputs(to_string(whole).c_str(), stderr);
+    static_cast<void>(std::fputs(to_string(whole).c_str(), stderr));
   }
   return passed ? 0 : 1;
 }

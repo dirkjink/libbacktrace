@@ -13,12 +13,13 @@ says why it was renamed.
 | [Usage guide](usage.md) | how to link the library, print backtraces and handle crashes, with examples |
 | [Testing guide](testing.md) | how to run the tests, what they cover, and how to add one |
 | [Toolset](TOOLSET.md) | the supported and tested versions of platforms, compilers and tools |
-| [API reference](https://dirkjink.github.io/stacktrail/api/libstacktrail/) | generated with Doxygen from the public headers |
+| [API reference](https://dirkjink.github.io/stacktrail/api/libstacktrail/) | generated with Doxygen from the public headers; for C++ see [libstacktrail-cpp](https://dirkjink.github.io/stacktrail/api/libstacktrail-cpp/) |
 | [Test evidence](tests/test-evidence.md) | every test of the latest run on `master`, with its rationale |
 | [Coverage report](https://dirkjink.github.io/stacktrail/coverage/) | line and branch coverage of the library's code |
 | [Conventions](project/CONVENTION.md) | the most important conventions on one page, each with its rule IDs |
 | [Decision 0001](decisions/0001-adopt-cmake-canonical.md) | why the project follows the template, and where it differs |
 | [Decision 0003](decisions/0003-rename-to-stacktrail.md) | why the library is no longer called libbacktrace |
+| [Decision 0004](decisions/0004-library-for-cpp.md) | why there is a second library for C++, and how it differs from `std::stacktrace` |
 | [Upstream fixes](upstream/upstream-fixes.md) | the bug fixes added to upstream, and the assessment of its open [pull requests](upstream/pull-requests.md) and [issues](upstream/issues.md) |
 | [Security policy](project/SECURITY.md) | how to report a vulnerability; security measures in place |
 | [Specification](https://dirkjink.github.io/cmake-canonical/spec/) and [guide](https://dirkjink.github.io/cmake-canonical/guide/) | the rules of the template and their explanation |

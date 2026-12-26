@@ -439,7 +439,48 @@ stacktrail_reserve(state, 1024 * 1024, on_error, NULL);
 
 ## C++ programs
 
-The header works in C++ as it is. Function names arrive mangled, for example
+A second library, `libstacktrail-cpp`, has the interface of `std::stacktrace` from
+C++23, for programs in C++17 and newer. It demangles the names and needs no state:
+
+```cpp
+#include <libstacktrail-cpp/stacktrace.hpp>
+
+#include <iostream>
+
+void load(int id) {
+  std::cerr << "cannot load " << id << '\n' << stacktrail::stacktrace::current();
+}
+```
+
+```cmake
+find_package(libstacktrail-cpp 0.1 CONFIG REQUIRED)
+target_link_libraries(app PRIVATE stacktrail::stacktrail-cpp)
+```
+
+Install `libstacktrail` first, then `libstacktrail-cpp` in the same way. Without CMake, link
+`-lstacktrail-cpp -lstacktrail`, in this order. A program moves over from
+`std::stacktrace` by changing the header and the namespace.
+
+| To | Use |
+| --- | --- |
+| capture a trace, which reads no debug information | `stacktrace::current()`, with a number of frames to skip and a largest depth if needed |
+| print it | `<<`, `to_string()` or, from C++20 on, `std::format()` |
+| look at one entry | `description()`, `source_file()`, `source_line()` |
+| also see the functions that were inlined there | `frames()` |
+| find the module, for [another run](#save-addresses-for-another-run) | `find_module()` |
+| learn why a name is missing | `set_error_handler()`, before the first lookup |
+
+`static` functions compiled by GCC appear without namespace and parameters, because GCC
+leaves them out of the debug information. Each lookup reads the debug information
+again: to get the name, the file and the line of an entry, call `frames()` once.
+
+Do not use this library in a signal handler, because it allocates memory. Save the
+addresses with `stacktrail_simple()` there, and turn them into entries later with
+`stacktrace_entry::from_native_handle()`.
+
+### The C library in C++
+
+The header `<libstacktrail/stacktrail.h>` works in C++ as it is. Function names arrive mangled, for example
 `_ZN1n1W3runIiEEvT_`. The library has no demangler, but
 `stacktrail_print_demangled()` prints what your callback makes of a name. The C++
 runtime can do that:

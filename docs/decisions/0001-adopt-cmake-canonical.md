@@ -39,6 +39,7 @@ layout checker stay in the template; the checker itself is used here.
 | --- | --- | --- |
 | CMK-6 | The library requests C17 as `PRIVATE`, not `PUBLIC` | Programs may use C99, see [decision 0002](0002-platforms-and-consumers.md). |
 | CODE-1 | C17 instead of C23 | The library is used where compilers are older; the code needs nothing newer. |
+| CODE-1, CODE-13, CODE-14 | `libstacktrail-cpp` is C++17, has the namespace `stacktrail` and types in `lower_case` | It has the interface of `std::stacktrace`, for programs that cannot use C++23, see [decision 0004](0004-library-for-cpp.md). |
 | CODE-8 | No tool checks that a file includes what it uses; reviews do | misc-include-cleaner is off (see QA-6): which header is needed depends on the platform, and the check sees one of them. The rule itself applies. |
 | CODE-20 | Internal types, enumerators and macros have no common prefix | They are the vocabulary of the upstream code, and never clash with a program when linking. |
 | CODE-33 | No `nullptr`. Truth values are `int`, also in new code, not `bool`; only `libstacktrail/fuzz/regression_main.c` uses `bool` from `<stdbool.h>` | Both keywords need C23 (see CODE-1). The public functions must not change, and the internal ones and the tests follow them, so that the code has one form. `regression_main.c` is a copy from the standard and stays close to it. |

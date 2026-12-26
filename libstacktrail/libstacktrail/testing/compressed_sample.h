@@ -34,6 +34,11 @@ typedef int (*damaged_sample_function)(struct stacktrail_state *state,
                                        size_t size, size_t index,
                                        unsigned char mask);
 
+// Returns a larger text and sets *SIZE to its length, or returns NULL if none
+// is there.  The caller frees it.  LIBSTACKTRAIL_TEST_DATA_DIR is where it is
+// looked for.
+extern unsigned char *read_large_sample(size_t *size);
+
 // Tests each of the COUNT samples cut off at every length, and with each byte
 // changed.
 extern void test_damaged_samples(struct stacktrail_state *state,

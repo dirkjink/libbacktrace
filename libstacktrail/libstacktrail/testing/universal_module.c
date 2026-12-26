@@ -6,7 +6,9 @@
 // macho/macho_universal.test.c loads. The function is at another address in
 // each of them.
 
-#if defined(__arm64e__) || defined(__x86_64h__)
+#include <libstacktrail/private/platform_config.h>
+
+#if LIBSTACKTRAIL_IS(CPU_VARIANT)
 extern void universal_module_filler(void);
 void universal_module_filler(void) { __asm__ volatile(".space 0x1000"); }
 #endif

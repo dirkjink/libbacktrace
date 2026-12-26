@@ -285,11 +285,12 @@ static size_t macho_command_size(uint32_t cmd);
 // A dummy callback function used when we can't find a symbol
 // table.
 
-static void macho_nosyms(struct stacktrail_state *state ATTRIBUTE_UNUSED,
-                         uintptr_t addr ATTRIBUTE_UNUSED,
-                         stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
-                         stacktrail_error_callback error_callback, void *data) {
+static int macho_nosyms(struct stacktrail_state *state ATTRIBUTE_UNUSED,
+                        uintptr_t addr ATTRIBUTE_UNUSED,
+                        stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
+                        stacktrail_error_callback error_callback, void *data) {
   error_callback(data, "no symbol table in Mach-O executable", -1);
+  return 0;
 }
 
 // A callback function used when we can't find any debug info.
@@ -456,7 +457,8 @@ static int macho_symbol_search(const void *vkey, const void *ventry) {
     return -1;
   }
   if ((entry + 1)->name[0] == '\0' && (entry + 1)->address == UINTPTR_MAX) {
-    return -1;
+    // Nothing says where the last symbol ends, so only its start is certain.
+    return addr == entry->address ? 0 : -1;
   }
   if (addr >= (entry + 1)->address) {
     return 1;
@@ -643,7 +645,7 @@ fail:
 
 // Return the symbol name and value for an ADDR.
 
-static void macho_syminfo(
+static int macho_syminfo(
     struct stacktrail_state *state, uintptr_t addr,
     stacktrail_syminfo_callback callback,
     stacktrail_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
@@ -670,6 +672,7 @@ static void macho_syminfo(
     stacktrail_report_symbol(state, callback, data, addr, sym->name,
                              sym->address, 0);
   }
+  return 1;
 }
 
 // Return whether the Mach-O file at OFFSET has the UUID MATCH_UUID.  An error

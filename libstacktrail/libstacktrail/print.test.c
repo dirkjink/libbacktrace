@@ -118,37 +118,82 @@ static int high_line(struct stacktrail_state *test_state,
 }
 
 // The same address with a symbol, which starts at 0x10.
-static void high_symbol(
+static int high_symbol(
     struct stacktrail_state *test_state, uintptr_t address ATTRIBUTE_UNUSED,
     stacktrail_syminfo_callback callback,
     stacktrail_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
   struct stacktrail_moredata more = more_for(data);
   callback(test_state->moredata ? &more : data, high_address, "low", 0x10,
            high_address);
+  return 1;
 }
 
-static void one_symbol(
-    struct stacktrail_state *test_state, uintptr_t address,
-    stacktrail_syminfo_callback callback,
-    stacktrail_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
-  struct stacktrail_moredata more = more_for(data);
-  callback(test_state->moredata ? &more : data, address, "a_symbol",
-           address - 0x12, 0x100);
-}
-
-static void no_symbol(struct stacktrail_state *test_state, uintptr_t address,
+static int one_symbol(struct stacktrail_state *test_state, uintptr_t address,
                       stacktrail_syminfo_callback callback,
                       stacktrail_error_callback error_callback ATTRIBUTE_UNUSED,
                       void *data) {
   struct stacktrail_moredata more = more_for(data);
-  callback(test_state->moredata ? &more : data, address, NULL, 0, 0);
+  callback(test_state->moredata ? &more : data, address, "a_symbol",
+           address - 0x12, 0x100);
+  return 1;
 }
 
-static void symbol_error(struct stacktrail_state *test_state ATTRIBUTE_UNUSED,
-                         uintptr_t address ATTRIBUTE_UNUSED,
-                         stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
-                         stacktrail_error_callback error_callback, void *data) {
+static int no_symbol(struct stacktrail_state *test_state, uintptr_t address,
+                     stacktrail_syminfo_callback callback,
+                     stacktrail_error_callback error_callback ATTRIBUTE_UNUSED,
+                     void *data) {
+  struct stacktrail_moredata more = more_for(data);
+  callback(test_state->moredata ? &more : data, address, NULL, 0, 0);
+  return 1;
+}
+
+static int symbol_error(struct stacktrail_state *test_state ATTRIBUTE_UNUSED,
+                        uintptr_t address ATTRIBUTE_UNUSED,
+                        stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
+                        stacktrail_error_callback error_callback, void *data) {
   error_callback(data, "expected message of the test", 2);
+  return 0;
+}
+
+// A reader that knows the file and maybe the function, but no line.
+static const char *function_without_line;
+
+static int no_line_in_file(
+    struct stacktrail_state *test_state, uintptr_t pc,
+    stacktrail_full_callback callback,
+    stacktrail_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
+  struct stacktrail_moredata more = more_for(data);
+  return callback(test_state->moredata ? &more : data, pc, "a_file.c", 0,
+                  function_without_line);
+}
+
+// The readers of TEST_STATE are replaced afterwards.
+static void test_line_0(struct stacktrail_state *test_state) {
+  static const struct {
+    const char *test;
+    const char *function;
+    syminfo symbols;
+    const char *expected;
+  } cases[] = {
+      {"no line, but the symbol", "a_symbol", one_symbol,
+       " in a_symbol+0x12 ("},
+      {"no line and no function", NULL, one_symbol, " in a_symbol+0x12 ("},
+      {"no line of an inlined function", "inlined", one_symbol,
+       " in inlined a_file.c:0\n"},
+      {"no line and no symbol", "a_symbol", no_symbol,
+       " in a_symbol a_file.c:0\n"},
+      {"no line and an error", NULL, symbol_error, " in ??? a_file.c:0\n"}};
+  static char text[65536];
+
+  test_state->fileline_fn = no_line_in_file;
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+    function_without_line = cases[i].function;
+    test_state->syminfo_fn = cases[i].symbols;
+    (void)print_to_text(test_state, 0, text, sizeof text);
+    check_that(cases[i].test, strncmp(text, "    #0 0x", 9) == 0 &&
+                                  strstr(text, cases[i].expected) != NULL &&
+                                  strstr(text, "\n    #1 0x") != NULL);
+  }
 }
 
 // Print the names with a demangler. The readers of TEST_STATE are replaced
@@ -217,6 +262,7 @@ static void test_flags(const char *program, int flags) {
 
   // The state is initialized now; replace the readers.
   test_demangled(test_state);
+  test_line_0(test_state);
   test_state->fileline_fn = no_line;
   test_state->syminfo_fn = one_symbol;
   (void)print_to_text(test_state, 0, text, sizeof text);
@@ -257,13 +303,14 @@ static void test_flags(const char *program, int flags) {
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: stacktrail_print(), and stacktrail_print_demangled() with
   //   a demangler and without one, with the debug information of this program,
-  //   and with addresses of which only a symbol, or nothing, is known, for each
-  //   combination of the flags of the state.
+  //   and with addresses of which only a symbol, a file without a line, or
+  //   nothing, is known, for each combination of the flags of the state.
   // Success criteria: each frame is one line with its number; the innermost
   //   one has the name of its function and this file, and is missing if it is
   //   skipped; the end marker of the stack is not printed; a symbol is printed
-  //   with the offset of the address, both in full; an unknown address with
-  //   question marks; both with the module, if the address is in one; the
+  //   with the offset of the address, both in full, also instead of a file
+  //   without a line, unless the function is another one; an unknown address
+  //   with question marks; both with the module, if the address is in one; the
   //   demangler gets every name, and what it returns is printed, or the name
   //   itself if that is NULL; an error goes to the standard error output and
   //   not into the file.

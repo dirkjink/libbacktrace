@@ -4,6 +4,7 @@
 
 #include <libstacktrail/private/config.h>
 #include <libstacktrail/private/internal.h>
+#include <libstacktrail/private/platform_config.h>
 #include <libstacktrail/stacktrail.h>
 #include <libstacktrail/testing/dwarf_unit.h>
 #include <libstacktrail/testing/object_file.h>

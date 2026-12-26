@@ -12,7 +12,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 #ifdef HAVE_ZSTD
 #  include <zstd.h>
@@ -338,61 +337,12 @@ static void test_large(struct stacktrail_state *state ATTRIBUTE_UNUSED) {
   size_t chunk_size;
   unsigned char *uncompressed_buf;
   size_t r;
-  static const char *const names[] = {
-      "isaac_newton_opticks.txt",
-      "../libgo/go/testdata/isaac_newton_opticks.txt",
-  };
 
-  orig_buf = NULL;
-  orig_bufsize = 0;
   uncompressed_buf = NULL;
   compressed_buf = NULL;
 
-  for (i = 0; i < sizeof names / sizeof names[0]; ++i) {
-    size_t len;
-    char *namebuf;
-    FILE *e;
-    struct stat st;
-    char *rbuf;
-    size_t got;
-
-    len = strlen(LIBSTACKTRAIL_TEST_DATA_DIR) + strlen(names[i]) + 2;
-    namebuf = malloc(len);
-    if (namebuf == NULL) {
-      perror("malloc");
-      goto fail;
-    }
-    snprintf(namebuf, len, "%s/%s", LIBSTACKTRAIL_TEST_DATA_DIR, names[i]);
-    e = fopen(namebuf, "r");
-    free(namebuf);
-    if (e == NULL) {
-      continue;
-    }
-    if (fstat(fileno(e), &st) < 0) {
-      perror("fstat");
-      fclose(e);
-      continue;
-    }
-    // The file is one of the test data.
-    // NOLINTNEXTLINE(clang-analyzer-optin.taint.TaintedAlloc)
-    rbuf = malloc((size_t)st.st_size);
-    if (rbuf == NULL) {
-      perror("malloc");
-      fclose(e);
-      goto fail;
-    }
-    got = fread(rbuf, 1, (size_t)st.st_size, e);
-    fclose(e);
-    if (got > 0) {
-      orig_buf = (unsigned char *)rbuf;
-      orig_bufsize = got;
-      break;
-    }
-    free(rbuf);
-  }
-
+  orig_buf = read_large_sample(&orig_bufsize);
   if (orig_buf == NULL) {
-    // We couldn't find an input file.
     printf("UNSUPPORTED: zstd large\n");
     return;
   }

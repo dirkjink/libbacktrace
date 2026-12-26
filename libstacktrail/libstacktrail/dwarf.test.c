@@ -246,11 +246,11 @@ static int test_file_names(int version, const char *comp_dir,
 
 // A syminfo function that knows one symbol.
 
-static void fake_syminfo(struct stacktrail_state *fake_state, uintptr_t pc,
-                         stacktrail_syminfo_callback callback,
-                         stacktrail_error_callback fake_error_callback
-                             ATTRIBUTE_UNUSED,
-                         void *data) {
+static int fake_syminfo(struct stacktrail_state *fake_state, uintptr_t pc,
+                        stacktrail_syminfo_callback callback,
+                        stacktrail_error_callback fake_error_callback
+                            ATTRIBUTE_UNUSED,
+                        void *data) {
   struct stacktrail_moredata md;
 
   if (fake_state->moredata) {
@@ -264,16 +264,18 @@ static void fake_syminfo(struct stacktrail_state *fake_state, uintptr_t pc,
   } else {
     callback(data, pc, NULL, 0, 0);
   }
+  return 1;
 }
 
 // A syminfo function for a program without a symbol table.
 
-static void fake_nosyms(struct stacktrail_state *fake_state ATTRIBUTE_UNUSED,
-                        uintptr_t pc ATTRIBUTE_UNUSED,
-                        stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
-                        stacktrail_error_callback fake_error_callback,
-                        void *data) {
+static int fake_nosyms(struct stacktrail_state *fake_state ATTRIBUTE_UNUSED,
+                       uintptr_t pc ATTRIBUTE_UNUSED,
+                       stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
+                       stacktrail_error_callback fake_error_callback,
+                       void *data) {
   fake_error_callback(data, "no symbol table", -1);
+  return 0;
 }
 
 // Callback for test_symbol_fallback: save a copy of the function name.

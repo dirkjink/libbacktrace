@@ -8,7 +8,9 @@
 #include <libstacktrail/testing/testlib.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 size_t sample_length(const struct compressed_sample *sample) {
   return sample->uncompressed_len != 0 ? sample->uncompressed_len
@@ -36,6 +38,51 @@ int sample_matches(const struct compressed_sample *sample,
     }
   }
   return 0;
+}
+
+static unsigned char *read_sample_file(const char *path, size_t *size) {
+  FILE *const file = fopen(path, "r");
+  struct stat status;
+  unsigned char *data = NULL;
+
+  if (file == NULL) {
+    return NULL;
+  }
+  if (fstat(fileno(file), &status) < 0) {
+    perror("fstat");
+  } else {
+    // The file is one of the test data.
+    // NOLINTNEXTLINE(clang-analyzer-optin.taint.TaintedAlloc)
+    data = malloc((size_t)status.st_size);
+    if (data == NULL) {
+      perror("malloc");
+    } else {
+      *size = fread(data, 1, (size_t)status.st_size, file);
+      if (*size == 0) {
+        free(data);
+        data = NULL;
+      }
+    }
+  }
+  (void)fclose(file);
+  return data;
+}
+
+unsigned char *read_large_sample(size_t *size) {
+  static const char *const paths[] = {
+      LIBSTACKTRAIL_TEST_DATA_DIR "/isaac_newton_opticks.txt",
+      LIBSTACKTRAIL_TEST_DATA_DIR
+      "/../libgo/go/testdata/isaac_newton_opticks.txt",
+  };
+
+  for (size_t i = 0; i < sizeof paths / sizeof paths[0]; ++i) {
+    unsigned char *const data = read_sample_file(paths[i], size);
+
+    if (data != NULL) {
+      return data;
+    }
+  }
+  return NULL;
 }
 
 void test_damaged_samples(struct stacktrail_state *state,

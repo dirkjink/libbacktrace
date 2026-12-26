@@ -117,6 +117,7 @@ set(libstacktrail_object_file_sources
   ${PROJECT_SOURCE_DIR}/libstacktrail/testing/dwarf_unit.c
   ${PROJECT_SOURCE_DIR}/libstacktrail/testing/object_file.c)
 
+libstacktrail_add_unit_test(libstacktrail/sort.test.c)
 foreach(variant IN ITEMS "" alloc)
   if(variant)
     set(library VARIANT ${variant} LIBRARY libstacktrail_${variant})
@@ -126,7 +127,6 @@ foreach(variant IN ITEMS "" alloc)
   libstacktrail_add_unit_test(libstacktrail/dwarf.test.c ${library})
   libstacktrail_add_unit_test(libstacktrail/mmap.test.c ${library}
     SOURCES ${libstacktrail_object_file_sources})
-  libstacktrail_add_unit_test(libstacktrail/sort.test.c ${library})
   libstacktrail_add_unit_test(libstacktrail/view.test.c ${library}
     SOURCES ${libstacktrail_object_file_sources})
   # Without a file format, the library does not open the file.
@@ -578,6 +578,7 @@ if(APPLE AND libstacktrail_platform STREQUAL "macho" AND CMAKE_C_COMPILER_ID STR
   add_library(libstacktrail_universal_module SHARED libstacktrail/testing/universal_module.c)
   set_target_properties(libstacktrail_universal_module PROPERTIES
     OSX_ARCHITECTURES "${libstacktrail_architectures}")
+  target_include_directories(libstacktrail_universal_module PRIVATE ${PROJECT_SOURCE_DIR})
   libstacktrail_add_unit_test(libstacktrail/macho/macho_universal.test.c
     SOURCES ${libstacktrail_object_file_sources}
     DEFINITIONS LIBSTACKTRAIL_TEST_MODULE="$<TARGET_FILE:libstacktrail_universal_module>")

@@ -9,6 +9,7 @@
 #include <libstacktrail/private/internal.h>
 #include <libstacktrail/stacktrail.h>
 
+#include <stdint.h>
 #include <string.h>
 #include <sys/types.h>
 

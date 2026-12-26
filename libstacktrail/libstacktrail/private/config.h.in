@@ -25,7 +25,7 @@
 // Functions and variables. HAVE_DECL_* is always defined, to 0 or 1.
 #cmakedefine01 HAVE_DECL_GETPAGESIZE
 #cmakedefine01 HAVE_DECL_STRNLEN
-#cmakedefine01 HAVE_DECL__PGMPTR
+#cmakedefine01 HAVE_DECL_PGMPTR
 #cmakedefine HAVE_DL_FIND_OBJECT 1
 #cmakedefine HAVE_DL_ITERATE_PHDR 1
 #cmakedefine HAVE_FCNTL 1

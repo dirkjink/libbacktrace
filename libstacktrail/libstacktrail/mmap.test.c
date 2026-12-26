@@ -96,6 +96,17 @@ static void test_vector(struct stacktrail_state *test_state) {
                                        error_callback_create, NULL) == 1);
 }
 
+// One that never grew has no memory.
+static void test_empty_vector(struct stacktrail_state *test_state) {
+  struct stacktrail_vector vector;
+
+  memset(&vector, 0, sizeof vector);
+  check_that("release an empty vector",
+             stacktrail_vector_release(test_state, &vector,
+                                       error_callback_create, NULL) == 1 &&
+                 vector.base == NULL && vector.size == 0 && vector.alc == 0);
+}
+
 static void on_error(void *data, const char *msg ATTRIBUTE_UNUSED, int errnum) {
   int *errors = data;
   *errors += errnum > 0 ? 1 : 100;
@@ -118,7 +129,8 @@ static void test_no_memory(struct stacktrail_state *test_state) {
 int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   // What is tested: the allocator of the library, with and without support
   //   for threads: blocks from one byte to 1 MiB, one that the system
-  //   cannot give, and vectors that grow, are finished and are released.
+  //   cannot give, and vectors that grow, are finished and are released, also
+  //   an empty one.
   // Success criteria: the blocks are aligned and keep what is written to
   //   them, also when memory is used a second time; a failure is reported once
   //   and does not disturb later calls; a vector keeps its content while it
@@ -131,6 +143,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
     if (test_state == NULL) {
       return EXIT_FAILURE;
     }
+    test_empty_vector(test_state);
     test_no_memory(test_state);
     test_blocks(test_state);
     test_large_block(test_state);

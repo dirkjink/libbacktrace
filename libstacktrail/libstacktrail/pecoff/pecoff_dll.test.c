@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include <libstacktrail/private/config.h>
+#include <libstacktrail/stacktrail.h>
 #include <libstacktrail/testing/object_file.h>
 #include <libstacktrail/testing/testlib.h>
 

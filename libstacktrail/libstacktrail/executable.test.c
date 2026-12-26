@@ -174,21 +174,22 @@ static void test_search(int threaded) {
   is_forbidden = 0;
 }
 
-static void failing_syminfo(
+static int failing_syminfo(
     struct stacktrail_state *file_state ATTRIBUTE_UNUSED,
     uintptr_t pc ATTRIBUTE_UNUSED,
     stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
     stacktrail_error_callback error_callback, void *data) {
   error_callback(data, "symbol lookup failed", 0);
+  return 0;
 }
 
-static void no_symbols(struct stacktrail_state *file_state ATTRIBUTE_UNUSED,
-                       uintptr_t pc ATTRIBUTE_UNUSED,
-                       stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
-                       stacktrail_error_callback error_callback
-                           ATTRIBUTE_UNUSED,
-                       void *data ATTRIBUTE_UNUSED) {
+static int no_symbols(struct stacktrail_state *file_state ATTRIBUTE_UNUSED,
+                      uintptr_t pc ATTRIBUTE_UNUSED,
+                      stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
+                      stacktrail_error_callback error_callback ATTRIBUTE_UNUSED,
+                      void *data ATTRIBUTE_UNUSED) {
   check_that("the function for no symbols is not called", 0);
+  return 0;
 }
 
 static void test_symbol_errors(int threaded) {

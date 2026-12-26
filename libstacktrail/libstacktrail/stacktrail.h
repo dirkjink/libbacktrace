@@ -54,7 +54,8 @@ typedef void (*stacktrail_error_callback)(void *data, const char *msg,
 enum stacktrail_flags {
   /// The state may be accessed by multiple threads simultaneously.
   STACKTRAIL_FLAG_THREADED = 1,
-  /// The callbacks get a struct stacktrail_moredata.
+  /// A \ref stacktrail_full_callback and a \ref stacktrail_syminfo_callback get
+  /// a struct stacktrail_moredata; the other callbacks are as without the flag.
   STACKTRAIL_FLAG_MOREDATA = 2,
   /// Only the given file is read, not the modules of the running program.
   STACKTRAIL_FLAG_FILE_ONLY = 4
@@ -224,7 +225,8 @@ LIBSTACKTRAIL_EXPORT extern int stacktrail_simple(
 /// marker of the stack is left out. Use stacktrail_full() for another format.
 ///
 /// Any error messages are printed to stderr. This function requires debug info
-/// for the executable, and a state without the FILE_ONLY flag.
+/// for the executable, and a state without the FILE_ONLY flag. It does not
+/// report that writing to \p file has failed: check that with ferror().
 /// \param state The state from stacktrail_create_state().
 /// \param skip The number of frames to skip, as in stacktrail_full().
 /// \param file The file to print to.

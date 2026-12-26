@@ -88,6 +88,8 @@ enum {
   ADVANCE_FIXED_PC,
 };
 
+enum { UNIT_GAP = 0x7f };
+
 struct unit_options {
   int version;
   int is_dwarf64;
@@ -127,6 +129,16 @@ struct unit_options {
   // is not at the first operation.
   unsigned instruction_length;
   unsigned operations;
+  // The line program sets the address again inside an instruction, which
+  // begins a new one.  For more than 2 operations.
+  int with_second_address;
+  // Line 13 is in a sequence of its own.
+  int with_two_sequences;
+  // The lines end this many bytes before the end.
+  unsigned unlined_size;
+  // The ranges that are as long as the unit leave out one byte at UNIT_GAP.
+  // For the range lists of version 4.
+  int with_gap;
 };
 
 struct dwarf_unit_sections {

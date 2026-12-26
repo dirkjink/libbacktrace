@@ -6,6 +6,7 @@
 
 #include <libstacktrail/private/config.h>
 #include <libstacktrail/private/platform_config.h>
+#include <libstacktrail/stacktrail.h>
 #include <libstacktrail/testing/instrumented_alloc.h>
 #include <libstacktrail/testing/testlib.h>
 
@@ -218,8 +219,12 @@ struct lookup path_syminfo(const char *path, uintptr_t address) {
   memset(&result, 0, sizeof result);
   file_state = create_state(path, &result);
   if (file_state != NULL) {
-    (void)stacktrail_syminfo(file_state, address, lookup_on_symbol,
-                             lookup_on_error, &result);
+    const int is_known = stacktrail_syminfo(
+        file_state, address, lookup_on_symbol, lookup_on_error, &result);
+
+    if (is_known != (result.calls == 1)) {
+      check_that("stacktrail_syminfo returns whether it called back", 0);
+    }
   }
   free_state(file_state);
   return result;

@@ -24,12 +24,13 @@ static int unknown_fileline(
 
 // A trivial routine that always fails to find symbol data.
 
-static void unknown_syminfo(
+static int unknown_syminfo(
     struct stacktrail_state *state ATTRIBUTE_UNUSED,
     uintptr_t addr ATTRIBUTE_UNUSED,
     stacktrail_syminfo_callback callback ATTRIBUTE_UNUSED,
     stacktrail_error_callback error_callback, void *data) {
   error_callback(data, "no symbol table: unknown executable format", -1);
+  return 0;
 }
 
 // No modules are known.

@@ -139,6 +139,8 @@ static void test_advances(void) {
                        "version %d, opcode %d, length %u, %u operations",
                        version, advance, lengths[i], operations[i]);
         check_unit(test, &options, 0);
+        options.with_second_address = operations[i] > 1;
+        check_unit("an address begins a new instruction", &options, 0);
       }
     }
   }
@@ -417,11 +419,12 @@ static void test_missing_lines(void) {
               13, "outer");
 }
 
-static void symbol_of_unit(
+static int symbol_of_unit(
     struct stacktrail_state *dwarf_state ATTRIBUTE_UNUSED, uintptr_t address,
     stacktrail_syminfo_callback callback,
     stacktrail_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
   callback(data, address, "symbol", START, 0x100);
+  return 1;
 }
 
 // Units that lack a part, in a program with a symbol table.
@@ -500,6 +503,56 @@ static void test_unusable_units(void) {
             result.errors == 1 && strstr(result.message, message) != NULL);
       }
     }
+  }
+}
+
+// Behind the last line of a sequence, inside the unit and its function.
+static void test_end_of_lines(void) {
+  static struct dwarf_unit_sections sections;
+
+  for (int version = 2; version <= 5; ++version) {
+    struct unit_options options = plain_unit(version, START);
+    struct lookup result;
+
+    options.with_two_sequences = 1;
+    check_unit("sequence at the end of another one", &options, 0);
+
+    memset(&sections, 0, sizeof sections);
+    options.unlined_size = 0x40;
+    (void)add_unit(&sections, &options);
+    result = look_up(&sections, NULL, 0, START + 0xbf);
+    check_frame("the last address with a line", &result, 0, 1, "/build/unit.c",
+                13, "outer");
+    result = look_up(&sections, NULL, 0, START + 0xc0);
+    check_frame("no line behind a sequence", &result, 0, 1, "/build/unit.c", 0,
+                "outer");
+  }
+}
+
+// One byte between two ranges belongs to neither of them.
+static void test_gap(void) {
+  static const int ranges[] = {RANGES_V4, RANGES_UNIT_BASE};
+  static struct dwarf_unit_sections sections;
+
+  for (size_t i = 0; i < sizeof ranges / sizeof ranges[0]; ++i) {
+    struct unit_options options = plain_unit(4, START);
+    struct lookup result;
+
+    options.ranges = ranges[i];
+    options.with_gap = 1;
+    check_unit("two ranges", &options, 0);
+    memset(&sections, 0, sizeof sections);
+    (void)add_unit(&sections, &options);
+    result = look_up(&sections, NULL, 0, START + UNIT_GAP);
+    if (ranges[i] == RANGES_UNIT_BASE) {
+      check_frame("gap in a unit", &result, 0, 1, "", 0, "");
+    } else {
+      check_frame("gap in a function", &result, 0, 1, "/build/unit.c", 13, "");
+    }
+    result = look_up(&sections, NULL, 0, START + UNIT_GAP - 1);
+    check_frame("before the gap", &result, 0, 1, "/build/unit.c", 13, "outer");
+    result = look_up(&sections, NULL, 0, START + UNIT_GAP + 1);
+    check_frame("behind the gap", &result, 0, 1, "/build/unit.c", 13, "outer");
   }
 }
 
@@ -829,14 +882,16 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   //   of 1, 2 and 3 bytes, numbers and references that lead nowhere, every form
   //   of a string, an address, a reference and a range list, names in another
   //   file, units inside each other, units that cannot be read next to one
-  //   that can, and the flags of the state. Then the same
-  //   units, also those in the other file, cut off or changed at each byte,
-  //   and, in the variant "alloc", with each allocation failing in turn.
+  //   that can, the end of a sequence of lines, a gap between two ranges, and
+  //   the flags of the state. Then the same units, also those in the other
+  //   file, cut off or changed at each byte, and, in the variant "alloc", with
+  //   each allocation failing in turn.
   // Success criteria: every lookup gives the file, line and function that the
-  //   unit describes, inlined functions included; a unit that
-  //   cannot be read is reported and does not hide the others; damaged units
-  //   end without a crash; a failing allocation is reported, and does not take
-  //   away what another thread has read.
+  //   unit describes, inlined functions included; where the lines end and in
+  //   the gap, there is none; a unit that cannot be read is reported and does
+  //   not hide the others; damaged units end without a crash; a failing
+  //   allocation is reported, and does not take away what another thread has
+  //   read.
   // Why it matters: a compiler produces few of these forms, so the
   //   backtrace of a real program does not cover them.
 #ifdef LIBSTACKTRAIL_TEST_FAILING_ALLOC
@@ -861,6 +916,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   test_symbol_names();
   test_unusable_units();
   test_defined_file();
+  test_end_of_lines();
+  test_gap();
   test_flags();
   test_decl_line();
   test_damage();

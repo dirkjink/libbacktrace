@@ -68,6 +68,13 @@
 #else
 #  define LIBSTACKTRAIL_FLAG_CPU_ARM64() 0
 #endif
+// The second variant of the processor that a Mach-O file can contain.  The flag
+// of the processor is 1 as well.
+#if defined(__arm64e__) || defined(__x86_64h__)
+#  define LIBSTACKTRAIL_FLAG_CPU_VARIANT() 1
+#else
+#  define LIBSTACKTRAIL_FLAG_CPU_VARIANT() 0
+#endif
 #if defined(__arm__)
 #  define LIBSTACKTRAIL_FLAG_CPU_ARM() 1
 #else

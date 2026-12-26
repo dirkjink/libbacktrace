@@ -129,15 +129,15 @@ static char *macho_get_executable_path(struct stacktrail_state *state,
 
 #endif  // !defined (HAVE_MACH_O_DYLD_H)
 
-#if HAVE_DECL__PGMPTR
+#if HAVE_DECL_PGMPTR
 
 #  define windows_executable_filename() _pgmptr
 
-#else  // !HAVE_DECL__PGMPTR
+#else  // !HAVE_DECL_PGMPTR
 
 #  define windows_executable_filename() NULL
 
-#endif  // !HAVE_DECL__PGMPTR
+#endif  // !HAVE_DECL_PGMPTR
 
 fileline stacktrail_publish(struct stacktrail_state *state, int found_sym,
                             syminfo syms, syminfo nosyms, fileline own,
@@ -354,9 +354,8 @@ int stacktrail_syminfo(struct stacktrail_state *state, uintptr_t addr,
     return 0;
   }
 
-  stacktrail_load_syminfo_fn(state)(state, addr, callback, error_callback,
-                                    data);
-  return 1;
+  return stacktrail_load_syminfo_fn(state)(state, addr, callback,
+                                           error_callback, data);
 }
 
 // Given an address, find the module that it is in.
@@ -440,7 +439,7 @@ int stacktrail_symbol_fileline(struct stacktrail_state *state, uintptr_t pc,
   sdata.error_callback = error_callback;
   sdata.data = data;
   sdata.ret = 0;
-  syminfo_fn(state, pc, symbol_fileline_callback, symbol_fileline_error,
-             &sdata);
+  (void)syminfo_fn(state, pc, symbol_fileline_callback, symbol_fileline_error,
+                   &sdata);
   return sdata.ret;
 }

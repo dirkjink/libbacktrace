@@ -162,6 +162,45 @@ static void test_whole_pages(const char *program, int flags) {
   set_mmap_fails(0);
 }
 
+// The free list has room for 16 blocks. If it is full of large ones, a small
+// reserve would not get into it.
+static void test_full_list(const char *program, int flags) {
+  // A block is larger than the page of a small reserve, and too small to go
+  // back to the system.
+  enum { BLOCKS = 16, BLOCK = 32 * 1024, SMALL = 1000 };
+  static uint64_t blocks[2][BLOCKS][BLOCK / sizeof(uint64_t)];
+  struct stacktrail_state *const test_state = new_state(program, flags);
+  const int is_threaded = flags != 0;
+  int count;
+  int passed = 1;
+
+  for (size_t i = 0; i < BLOCKS; ++i) {
+    stacktrail_free(test_state, blocks[is_threaded][i], BLOCK, NULL, NULL);
+  }
+  count = get_nr_mmaps();
+  check_that(
+      "a small reserve with a full list",
+      stacktrail_reserve(test_state, SMALL, error_callback_create, NULL) == 1 &&
+          get_nr_mmaps() == count);
+
+  set_mmap_fails(1);
+  for (size_t i = 0; i < BLOCKS; ++i) {
+    passed &= stacktrail_alloc(test_state, BLOCK, NULL, NULL) != NULL;
+    if (i == 0) {
+      // Now the list has room, so the reserve must come from the system.
+      set_mmap_fails(0);
+      check_that("a small reserve with room in the list",
+                 stacktrail_reserve(test_state, SMALL, error_callback_create,
+                                    NULL) == 1 &&
+                     get_nr_mmaps() > count);
+      set_mmap_fails(1);
+    }
+  }
+  check_that("the blocks of the list and the reserve are there",
+             passed && stacktrail_alloc(test_state, SMALL, NULL, NULL) != NULL);
+  set_mmap_fails(0);
+}
+
 static void test_errors(const char *program, int flags) {
   struct stacktrail_state *const test_state = new_state(program, flags);
   struct lookup result;
@@ -204,6 +243,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // Success criteria: with a reserve, the backtrace has lines and asks the
   //   system for nothing; a request that does not fit goes to the system, and
   //   the rest of the reserve stays usable; blocks that are freed stay in it.
+  //   If there is no room for a reserve because 16 larger blocks are free, no
+  //   memory is requested that would be lost.
   //   Without a reserve, what was read before still has lines, and the rest has
   //   names from the symbol table.
   // Why it matters: a program that runs out of memory is one that needs its
@@ -218,6 +259,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     test_reserve(argv[0], flags[i]);
     test_large_blocks(argv[0], flags[i]);
     test_whole_pages(argv[0], flags[i]);
+    test_full_list(argv[0], flags[i]);
     test_errors(argv[0], flags[i]);
   }
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;

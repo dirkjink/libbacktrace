@@ -9,6 +9,8 @@
 #include <libbacktrace/testing/object_file.h>
 #include <libbacktrace/testing/testlib.h>
 
+#include <inttypes.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -141,40 +143,45 @@ static void test_flags(const char *program, int flags) {
   printf("flags %d\n", flags);
   (void)print_to_text(test_state, 0, text, sizeof text);
   check_that("the innermost function",
-             strncmp(text, "0x", 2) == 0 &&
-                 strstr(text, " print_to_text\n\t") != NULL);
+             strncmp(text, "    #0 0x", 9) == 0 &&
+                 strstr(text, " in print_to_text ") != NULL);
   check_that("its file", strstr(text, "print.test.c:") != NULL);
-  check_that("the function main", strstr(text, " main\n\t") != NULL);
+  check_that("the function main", strstr(text, " in main ") != NULL);
+  check_that("the frames are counted", strstr(text, "\n    #1 0x") != NULL);
+  (void)snprintf(expected, sizeof expected, "0x%" PRIxPTR " ", UINTPTR_MAX);
+  check_that("no end marker of the stack", strstr(text, expected) == NULL);
   (void)print_to_text(test_state, 1, text, sizeof text);
   check_that("the innermost function is skipped",
-             strstr(text, " print_to_text\n") == NULL &&
-                 strstr(text, " main\n\t") != NULL);
+             strncmp(text, "    #0 0x", 9) == 0 &&
+                 strstr(text, " in print_to_text ") == NULL &&
+                 strstr(text, " in main ") != NULL);
 
   // The state is initialized now; replace the readers.
   test_state->fileline_fn = no_line;
   test_state->syminfo_fn = one_symbol;
   (void)print_to_text(test_state, 0, text, sizeof text);
   check_that("an address with a symbol",
-             strstr(text, " ???\n\ta_symbol+0x12:0\n") != NULL);
+             strstr(text, " in a_symbol+0x12\n") != NULL);
   memset(high, 'f', sizeof high - 1);
   high[sizeof high - 1] = '\0';
   high[sizeof high - 2] = '0';
   test_state->syminfo_fn = high_symbol;
   (void)print_to_text(test_state, 0, text, sizeof text);
   // The offset is 0x10 less.
-  (void)snprintf(expected, sizeof expected, "0x%s ???\n\tlow+0x%.*se0:0\n",
+  (void)snprintf(expected, sizeof expected, "    #0 0x%s in low+0x%.*se0\n",
                  high, (int)sizeof high - 3, high);
   check_that("all digits of an address and an offset",
              strncmp(text, expected, strlen(expected)) == 0);
   test_state->fileline_fn = high_line;
   (void)print_to_text(test_state, 0, text, sizeof text);
-  (void)snprintf(expected, sizeof expected, "0x%s high\n\thigh.c:7\n", high);
+  (void)snprintf(expected, sizeof expected, "    #0 0x%s in high high.c:7\n",
+                 high);
   check_that("all digits of an address with a line",
              strncmp(text, expected, strlen(expected)) == 0);
   test_state->fileline_fn = no_line;
   test_state->syminfo_fn = no_symbol;
   (void)print_to_text(test_state, 0, text, sizeof text);
-  check_that("an unknown address", strstr(text, " ???\n\t???:0\n") != NULL);
+  check_that("an unknown address", strstr(text, " in ???\n") != NULL);
   test_state->syminfo_fn = symbol_error;
   check_that("an error does not go into the file",
              print_to_text(test_state, 0, text, sizeof text) == 0);
@@ -188,10 +195,12 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: backtrace_print() with the debug information of this
   //   program, and with addresses of which only a symbol, or nothing, is
   //   known, for each combination of the flags of the state.
-  // Success criteria: the innermost frame has the name of its function and
-  //   this file, and is missing if it is skipped; a symbol is printed with
-  //   the offset of the address, both in full; an unknown address with question
-  //   marks; an error goes to the standard error output and not into the file.
+  // Success criteria: each frame is one line with its number; the innermost
+  //   one has the name of its function and this file, and is missing if it is
+  //   skipped; the end marker of the stack is not printed; a symbol is printed
+  //   with the offset of the address, both in full; an unknown address with
+  //   question marks; an error goes to the standard error output and not into
+  //   the file.
   // Why it matters: backtrace_print() is the shortest way to a backtrace,
   //   and what a user sends with an error report.
   for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {

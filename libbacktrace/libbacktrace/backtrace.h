@@ -173,6 +173,11 @@ LIBBACKTRACE_EXPORT extern int backtrace_simple(
 
 /// \brief Prints the current backtrace in a user readable format to a file.
 ///
+/// Each frame is one line, like those of the sanitizers of GCC and Clang: its
+/// number, its address, and the function with file and line. Without a line it
+/// has the symbol and the offset in it, and without a symbol "???". The end
+/// marker of the stack is left out. Use backtrace_full() for another format.
+///
 /// Any error messages are printed to stderr. This function requires debug info
 /// for the executable, and a state without the FILE_ONLY flag.
 /// \param state The state from backtrace_create_state().

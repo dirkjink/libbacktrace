@@ -68,14 +68,17 @@ int main(void) {
 The output starts like this:
 
 ```text
-0x5ca2819c13ee work
-	/home/user/app/main.c:12
-0x5ca2819c13ee main
-	/home/user/app/main.c:19
+    #0 0x5ca2819c13ee in work /home/user/app/main.c:12
+    #1 0x5ca2819c13ee in main /home/user/app/main.c:19
 ```
 
 Both frames have the same address because the compiler inlined `work()` into
 `main()`. The debug information still describes both.
+
+The format is that of the sanitizers of GCC and Clang. A frame without a line
+has its symbol and the offset in it, such as `in work+0x1c`, and one without a
+symbol `in ???`. For another format, see
+[Format the frames yourself](#format-the-frames-yourself).
 
 The rules for the state:
 
@@ -596,7 +599,7 @@ neither run nor looked up for this page; see the manual of the tool.
 
 | Symptom | Cause and remedy |
 | --- | --- |
-| Function names, but `???:0` or `:0` for the position | The code was compiled without `-g`. |
+| Function names, but no file and line (or line 0 in your callback) | The code was compiled without `-g`. |
 | Only `???` for your own functions | The program was stripped completely. Use `strip -g`, or keep a [debug file](#ship-without-debug-information). |
 | File and line, but inlined functions can be missing | The program was compiled with `-gsplit-dwarf`. The library does not read `.dwo` files and takes the names from the symbol table; compile without that option. |
 | `???` for a library opened with `dlopen()` | On ELF systems and macOS, the library sees only the modules that were loaded when it first read debug information; on Windows, a state sees later ones only with the flag THREADED. Open plugins before the first backtrace if you can. |

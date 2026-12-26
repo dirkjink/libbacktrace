@@ -35,7 +35,29 @@ target_link_libraries(app PRIVATE backtrace::backtrace)
 
 ```c
 #include <libbacktrace/backtrace.h>
+
+static void work(struct backtrace_state *state) {
+  backtrace_print(state, 0, stderr);
+}
+
+int main(void) {
+  work(backtrace_create_state(NULL, BACKTRACE_FLAG_THREADED, NULL, NULL));
+  return 0;
+}
 ```
+
+`backtrace_print()` writes one line per frame, in the format of the sanitizers of GCC and Clang (such as
+AddressSanitizer). Compiled with `-g`, the program prints:
+
+```text
+    #0 0x5e7b4f2134c0 in work /home/user/main.c:4
+    #1 0x5e7b4f2134ec in main /home/user/main.c:8
+    #2 0x7028c462a1c9 in __libc_start_call_main ../sysdeps/nptl/libc_start_call_main.h:58
+    #3 0x7028c462a28a in __libc_start_main_impl ../csu/libc-start.c:360
+    #4 0x5e7b4f2133d4 in _start+0x24
+```
+
+The last frame has no debug information, so it shows the symbol and the offset in it.
 
 The [usage guide](docs/usage.md) shows how to print backtraces, handle crashes and ship without debug information.
 
@@ -59,6 +81,7 @@ The [testing guide](docs/testing.md) explains the tests: how to run them, what t
 - The include path is `<libbacktrace/backtrace.h>`, not `<backtrace.h>`, and `backtrace-supported.h` is now
   `<libbacktrace/backtrace_supported.h>`. There are no headers at the old paths.
 - The functions, their parameters and the library's name (`-lbacktrace`) are unchanged.
+- `backtrace_print()` writes one numbered line per frame, like the sanitizers of GCC and Clang, not two lines.
 
 ## About the library
 

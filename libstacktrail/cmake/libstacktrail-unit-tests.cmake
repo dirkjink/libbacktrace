@@ -499,6 +499,8 @@ libstacktrail_add_unit_test(libstacktrail/print.test.c SOURCES ${libstacktrail_o
 if(NOT STACKTRAIL_USES_MALLOC)
   libstacktrail_add_unit_test(libstacktrail/reserve.test.c LIBRARY libstacktrail_failing_mmap
     SOURCES ${libstacktrail_object_file_sources})
+  libstacktrail_add_unit_test(libstacktrail/retry.test.c LIBRARY libstacktrail_failing_mmap
+    SOURCES ${libstacktrail_object_file_sources})
 endif()
 libstacktrail_add_unit_test(libstacktrail/publish.test.c SOURCES ${libstacktrail_object_file_sources})
 if(HAVE_GETIPINFO AND NOT WIN32 AND NOT CYGWIN)

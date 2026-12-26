@@ -135,6 +135,9 @@ callback and returns `NULL`. The macros in the last column are described in
 | `stacktrail_syminfo()` | symbol name, start and size for one address | symbol table |
 | `stacktrail_module()` | program or shared library of one address, and the address in its file | nothing |
 
+Without enough memory, a lookup reports an error and finds less, for example only the
+name of the function. The next one tries again.
+
 Where debug information is missing, the first three and `stacktrail_pcinfo()`
 fall back to the symbol table: you get the function name, but no file or line.
 The same goes for a function that incomplete debug information leaves out.

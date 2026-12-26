@@ -59,6 +59,7 @@ The [testing guide](docs/testing.md) explains the tests: how to run them, what t
 - The include path is `<libbacktrace/backtrace.h>`, not `<backtrace.h>`, and `backtrace-supported.h` is now
   `<libbacktrace/backtrace_supported.h>`. There are no headers at the old paths.
 - The functions, their parameters and the library's name (`-lbacktrace`) are unchanged.
+- `backtrace_print()` writes one numbered line per frame, like the sanitizers of GCC and Clang, not two lines.
 
 ## About the library
 

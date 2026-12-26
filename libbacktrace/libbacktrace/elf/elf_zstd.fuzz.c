@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include <libbacktrace/private/config.h>
+#include <libbacktrace/private/elf_decompress.h>
 #include <libbacktrace/private/internal.h>
 #include <libbacktrace/testing/fuzz_alloc.h>
 
@@ -17,7 +18,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 // The name is fixed by libFuzzer.
 // NOLINTNEXTLINE(readability-identifier-naming)
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
-  // What is tested: the zstd decompressor of elf.c with arbitrary bytes. The
+  // What is tested: the zstd decompressor of elf_decompress.c with arbitrary
+  // bytes. The
   //   first two bytes are the size of the output, which the section header
   //   gives in an ELF file.
   // Success criteria: it ends, and reads and writes inside its buffers.

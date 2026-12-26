@@ -88,7 +88,8 @@ symbol `in ???`. For another format, see
 The rules for the state:
 
 - **Create it once** and keep it for the life of the program. It cannot be
-  freed, so a new state for every backtrace leaks memory.
+  freed, so a new state for every backtrace leaks memory. Only the state of
+  [another file](#look-into-another-file) can be freed.
 - **Pass `NULL` as the file name.** The library then finds the running
   executable itself. A name of your own must stay valid as long as the state; to
   read a file that does not run, see [Look into another file](#look-into-another-file).
@@ -432,10 +433,15 @@ void print_line(const char *path, uintptr_t address) {
   if (file != NULL) {
     backtrace_pcinfo(file, address, on_frame, on_error, &trace);
     backtrace_syminfo(file, address, on_symbol, on_error, NULL);
+    backtrace_free_state(file, on_error, NULL);
   }
 }
 ```
 
+- **Free the state** with `backtrace_free_state()` when you are done with the
+  file. The names that the callbacks got are invalid then; copy what you still
+  need. The state of the running program cannot be freed, and the function
+  reports an error for it.
 - **The addresses are those in the file**, as `nm` and `addr2line` show them. For
   Windows programs they include the preferred image base. Programs and shared
   objects can be read alike, but not the members of an archive (`.a`).
@@ -450,9 +456,6 @@ void print_line(const char *path, uintptr_t address) {
   library reads the first part for its own processor. For a running program it
   reads the part that is loaded, for example arm64e rather than arm64.
 
-A state cannot be freed. A tool that opens very many files needs more memory
-with each one.
-
 ## Check for support at compile time
 
 `<libbacktrace/backtrace_supported.h>` describes the library as it was built. Each
@@ -461,7 +464,7 @@ macro is 1 or 0:
 | Macro | 1 means | 0 means |
 | --- | --- | --- |
 | `BACKTRACE_SUPPORTED` | backtraces should work on this target | the compiler has no unwinder, or the library was built for another object file format |
-| `BACKTRACE_SUPPORTS_THREADS` | `BACKTRACE_FLAG_THREADED` is allowed | the compiler has no atomic functions |
+| `BACKTRACE_SUPPORTS_THREADS` | `BACKTRACE_FLAG_THREADED` is allowed | never 0 |
 | `BACKTRACE_SUPPORTS_MOREDATA` | `BACKTRACE_FLAG_MOREDATA` is allowed | never 0 |
 | `BACKTRACE_SUPPORTS_FILE_ONLY` | `BACKTRACE_FLAG_FILE_ONLY` is allowed | the target uses the FDPIC ABI |
 | `BACKTRACE_SUPPORTS_DATA` | `backtrace_syminfo()` also finds variables | it finds functions only: Windows |
@@ -606,6 +609,7 @@ neither run nor looked up for this page; see the manual of the tool.
 | `???` for a library opened with `dlopen()` | On ELF systems and macOS, the library sees only the modules that were loaded when it first read debug information; on Windows, a state sees later ones only with the flag THREADED. Open plugins before the first backtrace if you can. |
 | `???` for a plugin on macOS, and the error "executable file is not an executable" | The plugin is a [Mach-O bundle](#ship-without-debug-information), which the library does not read. Build it with `clang -dynamiclib` if you can. |
 | Error callback with `errnum` -1 | There is no usable debug information or symbol table. If `errnum` is greater than 0, it is an `errno` value. |
+| An error such as "unrecognized DWARF version", but other functions have lines | A part of the program was built by a compiler whose debug information the library cannot read. Only this part has no lines. |
 | Every call reports "failed to read executable information" | The first attempt failed, and the state remembers that. The error of the first call names the cause. |
 | A function is missing | The compiler turned its last call into a jump. Compile with `-fno-optimize-sibling-calls` to see it. |
 | The trace ends too early | A function has no unwind tables. Compile C code with `-funwind-tables` where that is not the default. |

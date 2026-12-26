@@ -19,63 +19,21 @@
 #define ATTRIBUTE_MALLOC __attribute__((__malloc__))
 #define ATTRIBUTE_FALLTHROUGH __attribute__((__fallthrough__))
 
-#ifdef HAVE_SYNC_FUNCTIONS
+// The atomic builtins of the compiler, which the configuration requires.
 
-#  define backtrace_sync_bool_compare_and_swap(p, old, value) \
-    __sync_bool_compare_and_swap((p), (old), (value))
-#  define backtrace_sync_lock_test_and_set(p, value) \
-    __sync_lock_test_and_set((p), (value))
-#  define backtrace_sync_lock_release(p) __sync_lock_release((p))
-
-#else  // !defined (HAVE_SYNC_FUNCTIONS)
-
-// These should never be called if the sync functions are not available.
-
-#  define backtrace_sync_bool_compare_and_swap(p, old, value) (abort(), 1)
-#  define backtrace_sync_lock_test_and_set(p, value) (abort(), 0)
-#  define backtrace_sync_lock_release(p) abort()
-
-#endif  // !defined (HAVE_SYNC_FUNCTIONS)
-
-#ifdef HAVE_ATOMIC_FUNCTIONS
-
-// We have the atomic builtin functions.
-
-#  define backtrace_atomic_load_pointer(p) \
-    __atomic_load_n((p), __ATOMIC_ACQUIRE)
-#  define backtrace_atomic_load_int(p) __atomic_load_n((p), __ATOMIC_ACQUIRE)
-#  define backtrace_atomic_store_pointer(p, v) \
-    __atomic_store_n((p), (v), __ATOMIC_RELEASE)
-#  define backtrace_atomic_store_size_t(p, v) \
-    __atomic_store_n((p), (v), __ATOMIC_RELEASE)
-#  define backtrace_atomic_store_int(p, v) \
-    __atomic_store_n((p), (v), __ATOMIC_RELEASE)
-
-#else  // !defined (HAVE_ATOMIC_FUNCTIONS)
-#  ifdef HAVE_SYNC_FUNCTIONS
-
-// We have the sync functions but not the atomic functions.  Define
-// the atomic ones in terms of the sync ones.
-
-extern void *backtrace_atomic_load_pointer(void *);
-extern int backtrace_atomic_load_int(int *);
-extern void backtrace_atomic_store_pointer(void *, void *);
-extern void backtrace_atomic_store_size_t(size_t *, size_t);
-extern void backtrace_atomic_store_int(int *, int);
-
-#  else  // !defined (HAVE_SYNC_FUNCTIONS)
-
-// We have neither the sync nor the atomic functions.  These will
-// never be called.
-
-#    define backtrace_atomic_load_pointer(p) (abort(), (void *)NULL)
-#    define backtrace_atomic_load_int(p) (abort(), 0)
-#    define backtrace_atomic_store_pointer(p, v) abort()
-#    define backtrace_atomic_store_size_t(p, v) abort()
-#    define backtrace_atomic_store_int(p, v) abort()
-
-#  endif  // !defined (HAVE_SYNC_FUNCTIONS)
-#endif    // !defined (HAVE_ATOMIC_FUNCTIONS)
+#define backtrace_sync_bool_compare_and_swap(p, old, value) \
+  __sync_bool_compare_and_swap((p), (old), (value))
+#define backtrace_sync_lock_test_and_set(p, value) \
+  __sync_lock_test_and_set((p), (value))
+#define backtrace_sync_lock_release(p) __sync_lock_release((p))
+#define backtrace_sync_fetch_and_add(p, value) \
+  __sync_fetch_and_add((p), (value))
+#define backtrace_atomic_load_pointer(p) __atomic_load_n((p), __ATOMIC_ACQUIRE)
+#define backtrace_atomic_load_int(p) __atomic_load_n((p), __ATOMIC_ACQUIRE)
+#define backtrace_atomic_store_pointer(p, v) \
+  __atomic_store_n((p), (v), __ATOMIC_RELEASE)
+#define backtrace_atomic_store_int(p, v) \
+  __atomic_store_n((p), (v), __ATOMIC_RELEASE)
 
 // The type of the function that collects file/line information.  This
 // is like backtrace_pcinfo.
@@ -134,11 +92,15 @@ struct backtrace_state {
   int lock_alloc;
   // The freelist when using mmap.
   struct backtrace_freelist_struct *freelist;
+  // What backtrace_free_state has to release.  Only a state with FILE_ONLY
+  // records it: any other state stays until the program ends.  The memory from
+  // mmap or from malloc, this structure included, and the views of files.
+  struct backtrace_block *blocks;
+  struct backtrace_view_record *views;
 };
 
 // Access to the members of STATE without a lock, for states with and without
-// threads.  Without threads, the atomic operations must not be used: they may
-// not exist.
+// threads.
 
 static inline fileline backtrace_load_fileline_fn(
     struct backtrace_state *state) {
@@ -231,6 +193,10 @@ extern void backtrace_release_view(struct backtrace_state *state,
                                    backtrace_error_callback error_callback,
                                    void *data);
 
+// Release all views of STATE, which has the flag FILE_ONLY.
+
+extern void backtrace_release_all_views(struct backtrace_state *state);
+
 // Close a file opened by backtrace_open.  Returns 1 on success, 0 on
 // error.
 
@@ -255,6 +221,10 @@ extern void *backtrace_alloc(struct backtrace_state *state, size_t size,
 extern void backtrace_free(struct backtrace_state *state, void *mem,
                            size_t size, backtrace_error_callback error_callback,
                            void *data);
+
+// Free all memory of STATE, which has the flag FILE_ONLY, and STATE itself.
+
+extern void backtrace_free_all(struct backtrace_state *state);
 
 // A growable vector of some struct.  This is used for more efficient
 // allocation when we don't know the final size of some group of data
@@ -444,38 +414,42 @@ extern int backtrace_symbol_fileline(struct backtrace_state *state,
                                      backtrace_error_callback error_callback,
                                      void *data);
 
+// Current expected backtrace_moredata version.
+#define BACKTRACE_MOREDATA_VERSION (4)
+
+// Call CALLBACK for a frame or a symbol.  DATA is what the user passed; if
+// STATE has the flag MOREDATA, CALLBACK gets it in a struct backtrace_moredata.
+// Every result reaches a callback this way.  DISC is the discriminator and
+// DECL_LINENO the line of the declaration, both 0 if not known.
+
+extern int backtrace_report_frame(const struct backtrace_state *state,
+                                  backtrace_full_callback callback, void *data,
+                                  uintptr_t pc, const char *filename,
+                                  int lineno, const char *function,
+                                  unsigned int disc, int decl_lineno);
+
+extern void backtrace_report_symbol(const struct backtrace_state *state,
+                                    backtrace_syminfo_callback callback,
+                                    void *data, uintptr_t pc,
+                                    const char *symname, uintptr_t symval,
+                                    uintptr_t symsize);
+
+// The start of the data that the library passes to a callback of its own.  Set
+// up by backtrace_init_own_data, it looks like a struct backtrace_moredata that
+// refers to itself.  So backtrace_own_data finds the data with and without the
+// flag MOREDATA.
+
+static inline void backtrace_init_own_data(struct backtrace_moredata *own) {
+  *own = (struct backtrace_moredata){
+      .backtrace_version = BACKTRACE_MOREDATA_VERSION, .backtrace_data = own};
+}
+
+static inline void *backtrace_own_data(void *data) {
+  return ((struct backtrace_moredata *)data)->backtrace_data;
+}
+
 // An error callback that does nothing.  The public functions use it when
 // the caller passes NULL, so that the code behind them can call the
 // error callback without a check.
 
 extern void backtrace_ignore_error(void *data, const char *msg, int errnum);
-
-// A test-only hook for elf_uncompress_zdebug.
-
-extern int backtrace_uncompress_zdebug(struct backtrace_state *state,
-                                       const unsigned char *compressed,
-                                       size_t compressed_size,
-                                       backtrace_error_callback error_callback,
-                                       void *data, unsigned char **uncompressed,
-                                       size_t *uncompressed_size);
-
-// A test-only hook for elf_zstd_decompress.
-
-extern int backtrace_uncompress_zstd(struct backtrace_state *state,
-                                     const unsigned char *compressed,
-                                     size_t compressed_size,
-                                     backtrace_error_callback error_callback,
-                                     void *data, unsigned char *uncompressed,
-                                     size_t uncompressed_size);
-
-// A test-only hook for elf_uncompress_lzma.
-
-extern int backtrace_uncompress_lzma(struct backtrace_state *state,
-                                     const unsigned char *compressed,
-                                     size_t compressed_size,
-                                     backtrace_error_callback error_callback,
-                                     void *data, unsigned char **uncompressed,
-                                     size_t *uncompressed_size);
-
-// Current expected backtrace_moredata version.
-#define BACKTRACE_MOREDATA_VERSION (4)

@@ -10,6 +10,8 @@
 #include <libbacktrace/private/internal.h>
 
 #include <errno.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <sys/types.h>
 
@@ -18,15 +20,127 @@
 // backtrace functions may not be safely invoked from a signal
 // handler.
 
+// The head of a block of a state with FILE_ONLY, whose blocks are in a list.
+// The content follows it.
+
+struct backtrace_block {
+  struct backtrace_block *next;
+  struct backtrace_block *previous;
+  max_align_t content[];
+};
+
+static struct backtrace_block *head_of(void *mem) {
+  return (struct backtrace_block *)((char *)mem -
+                                    offsetof(struct backtrace_block, content));
+}
+
+// Several threads can use the list.  They hold the lock only for a moment, and
+// malloc waits in the same way.
+
+static void lock_blocks(struct backtrace_state *state) {
+  while (state->threaded &&
+         backtrace_sync_lock_test_and_set(&state->lock_alloc, 1) != 0) {
+  }
+}
+
+static void unlock_blocks(struct backtrace_state *state) {
+  if (state->threaded) {
+    backtrace_sync_lock_release(&state->lock_alloc);
+  }
+}
+
+static void link_block(struct backtrace_state *state,
+                       struct backtrace_block *block) {
+  lock_blocks(state);
+  block->previous = NULL;
+  block->next = state->blocks;
+  if (block->next != NULL) {
+    block->next->previous = block;
+  }
+  state->blocks = block;
+  unlock_blocks(state);
+}
+
+static void unlink_block(struct backtrace_state *state,
+                         struct backtrace_block *block) {
+  lock_blocks(state);
+  if (block->previous != NULL) {
+    block->previous->next = block->next;
+  } else {
+    state->blocks = block->next;
+  }
+  if (block->next != NULL) {
+    block->next->previous = block->previous;
+  }
+  unlock_blocks(state);
+}
+
+// The functions of the C library, for a block of STATE.
+
+static void *block_realloc(struct backtrace_state *state, void *mem,
+                           size_t size) {
+  struct backtrace_block *old;
+  struct backtrace_block *block;
+
+  if (!state->file_only) {
+    return realloc(mem, size);
+  }
+  if (size > SIZE_MAX - sizeof *block) {
+    errno = ENOMEM;
+    return NULL;
+  }
+  old = NULL;
+  if (mem != NULL) {
+    old = head_of(mem);
+    unlink_block(state, old);
+  }
+  block = realloc(old, sizeof *block + size);
+  if (block == NULL) {
+    // The old block is still valid.
+    if (old != NULL) {
+      link_block(state, old);
+    }
+    return NULL;
+  }
+  link_block(state, block);
+  return block->content;
+}
+
+static void *block_alloc(struct backtrace_state *state, size_t size) {
+  struct backtrace_block *block;
+
+  if (!state->file_only) {
+    return malloc(size);
+  }
+  if (size > SIZE_MAX - sizeof *block) {
+    errno = ENOMEM;
+    return NULL;
+  }
+  block = malloc(sizeof *block + size);
+  if (block == NULL) {
+    return NULL;
+  }
+  link_block(state, block);
+  return block->content;
+}
+
+static void block_free(struct backtrace_state *state, void *mem) {
+  if (!state->file_only) {
+    free(mem);
+  } else if (mem != NULL) {
+    unlink_block(state, head_of(mem));
+    free(head_of(mem));
+  }
+}
+
 // Allocate memory like malloc.  If ERROR_CALLBACK is NULL, don't
 // report an error.
 
-void *backtrace_alloc(struct backtrace_state *state ATTRIBUTE_UNUSED,
-                      size_t size, backtrace_error_callback error_callback,
-                      void *data) {
+void *backtrace_alloc(struct backtrace_state *state, size_t size,
+                      backtrace_error_callback error_callback, void *data) {
   void *ret;
 
-  ret = malloc(size);
+  ret = block_alloc(state, size);
   if (ret == NULL) {
     if (error_callback) {
       error_callback(data, "malloc", errno);
@@ -37,16 +151,16 @@ void *backtrace_alloc(struct backtrace_state *state ATTRIBUTE_UNUSED,
 
 // Free memory.
 
-void backtrace_free(struct backtrace_state *state ATTRIBUTE_UNUSED, void *mem,
+void backtrace_free(struct backtrace_state *state, void *mem,
                     size_t size ATTRIBUTE_UNUSED,
                     backtrace_error_callback error_callback ATTRIBUTE_UNUSED,
                     void *data ATTRIBUTE_UNUSED) {
-  free(mem);
+  block_free(state, mem);
 }
 
 // Grow VEC by SIZE bytes.
 
-void *backtrace_vector_grow(struct backtrace_state *state ATTRIBUTE_UNUSED,
+void *backtrace_vector_grow(struct backtrace_state *state,
                             struct backtrace_vector *vec, size_t size,
                             backtrace_error_callback error_callback,
                             void *data) {
@@ -68,7 +182,7 @@ void *backtrace_vector_grow(struct backtrace_state *state ATTRIBUTE_UNUSED,
       alc = vec->size + size;
     }
 
-    base = realloc(vec->base, alc);
+    base = block_realloc(state, vec->base, alc);
     if (base == NULL) {
       error_callback(data, "realloc", errno);
       return NULL;
@@ -107,7 +221,7 @@ void *backtrace_vector_finish(struct backtrace_state *state,
 
 // Release any extra space allocated for VEC.
 
-int backtrace_vector_release(struct backtrace_state *state ATTRIBUTE_UNUSED,
+int backtrace_vector_release(struct backtrace_state *state,
                              struct backtrace_vector *vec,
                              backtrace_error_callback error_callback,
                              void *data) {
@@ -118,12 +232,12 @@ int backtrace_vector_release(struct backtrace_state *state ATTRIBUTE_UNUSED,
   if (vec->size == 0) {
     // As of C17, realloc with size 0 is marked as an obsolescent feature, use
     // free instead.
-    free(vec->base);
+    block_free(state, vec->base);
     vec->base = NULL;
     return 1;
   }
 
-  base = realloc(vec->base, vec->size);
+  base = block_realloc(state, vec->base, vec->size);
   if (base == NULL) {
     // The old block is still valid and stays with VEC.
     error_callback(data, "realloc", errno);
@@ -132,4 +246,16 @@ int backtrace_vector_release(struct backtrace_state *state ATTRIBUTE_UNUSED,
   vec->base = base;
 
   return 1;
+}
+
+// Free all memory of STATE.  STATE is in one of the blocks.
+
+void backtrace_free_all(struct backtrace_state *state) {
+  struct backtrace_block *block;
+  struct backtrace_block *next;
+
+  for (block = state->blocks; block != NULL; block = next) {
+    next = block->next;
+    free(block);
+  }
 }

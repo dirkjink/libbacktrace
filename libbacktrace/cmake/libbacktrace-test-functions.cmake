@@ -53,21 +53,45 @@ function(libbacktrace_test_name variable source)
 endfunction()
 
 # --- Variants of the library --------------------------------------------------------
-# libbacktrace_add_variant(<name> <source>...): the static library
-# libbacktrace_<name> from the common sources and the given ones, relative to
-# the package root.
-function(libbacktrace_add_variant name)
-  set(sources ${libbacktrace_common_sources} ${ARGN})
-  list(TRANSFORM sources PREPEND ${PROJECT_SOURCE_DIR}/)
-  add_library(libbacktrace_${name} STATIC ${sources})
-  target_include_directories(libbacktrace_${name} PUBLIC ${PROJECT_SOURCE_DIR} ${PROJECT_BINARY_DIR})
-  target_compile_features(libbacktrace_${name} PRIVATE c_std_17)
-  target_compile_definitions(libbacktrace_${name}
+# libbacktrace_configure_variant(<target>): what all of them are compiled with.
+function(libbacktrace_configure_variant target)
+  target_include_directories(${target} PUBLIC ${PROJECT_SOURCE_DIR} ${PROJECT_BINARY_DIR})
+  target_compile_features(${target} PRIVATE c_std_17)
+  target_compile_definitions(${target}
     PUBLIC LIBBACKTRACE_STATIC_DEFINE
     PRIVATE ${libbacktrace_feature_macros})
   if(LIBBACKTRACE_HAVE_UNWIND_TABLES)
-    target_compile_options(libbacktrace_${name} PRIVATE -funwind-tables)
+    target_compile_options(${target} PRIVATE -funwind-tables)
   endif()
+endfunction()
+
+# libbacktrace_add_variant(<name> <source>...): the static library
+# libbacktrace_<name> from the common sources and the given ones, relative to
+# the package root; elf/elf.c brings its decompressors. Definitions that are added to it count for elf/elf.c only;
+# every other source is compiled once for all variants.
+function(libbacktrace_add_variant name)
+  set(variant_sources ${libbacktrace_common_sources} ${ARGN})
+  if("libbacktrace/elf/elf.c" IN_LIST variant_sources)
+    list(APPEND variant_sources libbacktrace/elf/elf_decompress.c)
+  endif()
+  set(sources)
+  foreach(source IN LISTS variant_sources)
+    if(source STREQUAL "libbacktrace/elf/elf.c")
+      list(APPEND sources ${PROJECT_SOURCE_DIR}/${source})
+      continue()
+    endif()
+    string(MAKE_C_IDENTIFIER "${source}" objects)
+    string(REGEX REPLACE "^libbacktrace_(.*)_c$" "libbacktrace_objects_\\1" objects "${objects}")
+    if(NOT TARGET ${objects})
+      add_library(${objects} OBJECT ${PROJECT_SOURCE_DIR}/${source})
+      libbacktrace_configure_variant(${objects})
+    endif()
+    list(APPEND sources $<TARGET_OBJECTS:${objects}>)
+  endforeach()
+  add_library(libbacktrace_${name} STATIC ${sources})
+  libbacktrace_configure_variant(libbacktrace_${name})
+  # Without a source of its own, CMake does not know the language.
+  set_target_properties(libbacktrace_${name} PROPERTIES LINKER_LANGUAGE C)
 endfunction()
 
 # --- Unit tests ---------------------------------------------------------------------
@@ -132,18 +156,23 @@ function(libbacktrace_add_processed_test target kind)
 endfunction()
 
 # --- Fuzz targets -------------------------------------------------------------------
-# libbacktrace_add_fuzz_target(<source>), see cmake/libbacktrace-fuzz-targets.cmake.
+# libbacktrace_add_fuzz_target(<source> [LIBRARY <target>] [SOURCES <source>...]),
+# see cmake/libbacktrace-fuzz-targets.cmake.
 function(libbacktrace_add_fuzz_target source)
+  cmake_parse_arguments(PARSE_ARGV 1 arg "" "LIBRARY" "SOURCES")
+  if(NOT arg_LIBRARY)
+    set(arg_LIBRARY libbacktrace_fuzz)
+  endif()
   libbacktrace_test_name(name ${source})
   if(LIBBACKTRACE_FUZZING)
-    add_executable(${name} ${source})
+    add_executable(${name} ${source} ${arg_SOURCES})
     target_link_options(${name} PRIVATE -fsanitize=fuzzer)
   else()
-    add_executable(${name} ${source} ${PROJECT_SOURCE_DIR}/fuzz/regression_main.c)
+    add_executable(${name} ${source} ${arg_SOURCES} ${PROJECT_SOURCE_DIR}/fuzz/regression_main.c)
     add_test(NAME ${name} COMMAND ${name} ${PROJECT_SOURCE_DIR}/fuzz/corpus/${name})
     set_tests_properties(${name} PROPERTIES ${libbacktrace_test_properties})
   endif()
-  target_link_libraries(${name} PRIVATE libbacktrace_fuzz)
+  target_link_libraries(${name} PRIVATE ${arg_LIBRARY})
   target_compile_features(${name} PRIVATE c_std_17)
   target_compile_definitions(${name} PRIVATE ${libbacktrace_feature_macros})
 endfunction()

@@ -175,17 +175,53 @@ void make_directory(const char *path) {
   }
 }
 
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+// The blocks in use before the last state was created, and before it was freed.
+static uint64_t blocks_before;
+static uint64_t blocks_with_state;
+#endif
+
+static struct backtrace_state *create_state(const char *path,
+                                            struct lookup *result) {
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  blocks_before = get_nr_live_allocs();
+#endif
+  return backtrace_create_state(path, state_flags, lookup_on_error, result);
+}
+
+// Free FILE_STATE if that is possible. So every test of a file also tests that
+// nothing is left of it.
+static void free_state(struct backtrace_state *file_state) {
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+  blocks_with_state = get_nr_live_allocs();
+#endif
+  if ((state_flags & BACKTRACE_FLAG_FILE_ONLY) != 0) {
+    struct lookup result;
+
+    memset(&result, 0, sizeof result);
+    backtrace_free_state(file_state, lookup_on_error, &result);
+    if (result.errors != 0) {
+      check_that("free a state", 0);
+    }
+#ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
+    if (get_nr_live_allocs() != blocks_before) {
+      check_that("no memory is left of a state", 0);
+    }
+#endif
+  }
+}
+
 struct lookup path_syminfo(const char *path, uintptr_t address) {
   struct lookup result;
   struct backtrace_state *file_state;
 
   memset(&result, 0, sizeof result);
-  file_state =
-      backtrace_create_state(path, state_flags, lookup_on_error, &result);
+  file_state = create_state(path, &result);
   if (file_state != NULL) {
     (void)backtrace_syminfo(file_state, address, lookup_on_symbol,
                             lookup_on_error, &result);
   }
+  free_state(file_state);
   return result;
 }
 
@@ -194,12 +230,12 @@ struct lookup path_pcinfo(const char *path, uintptr_t address) {
   struct backtrace_state *file_state;
 
   memset(&result, 0, sizeof result);
-  file_state =
-      backtrace_create_state(path, state_flags, lookup_on_error, &result);
+  file_state = create_state(path, &result);
   if (file_state != NULL) {
     (void)backtrace_pcinfo(file_state, address, lookup_on_frame,
                            lookup_on_error, &result);
   }
+  free_state(file_state);
   return result;
 }
 
@@ -232,8 +268,7 @@ static void look_up_damaged(const struct object_file *file,
 
   memset(&result, 0, sizeof result);
   object_file_write(file, file_path);
-  file_state =
-      backtrace_create_state(path, state_flags, lookup_on_error, &result);
+  file_state = create_state(path, &result);
   if (file_state != NULL) {
     (void)backtrace_syminfo(file_state, address, lookup_on_symbol,
                             lookup_on_error, &result);
@@ -242,6 +277,7 @@ static void look_up_damaged(const struct object_file *file,
     (void)backtrace_pcinfo(file_state, address, lookup_on_frame,
                            lookup_on_error, &result);
   }
+  free_state(file_state);
 }
 
 static void damage(const struct object_file *file, const char *file_path,
@@ -377,10 +413,8 @@ void object_file_fail_allocations(const struct object_file *file,
 
 uint64_t object_file_kept_blocks(const struct object_file *file,
                                  const char *path, uintptr_t address) {
-  const uint64_t before = get_nr_live_allocs();
-
   (void)object_file_pcinfo(file, path, address);
-  return get_nr_live_allocs() - before;
+  return blocks_with_state - blocks_before;
 }
 
 int object_file_keeps_only(const struct object_file *file, const char *path,

@@ -114,3 +114,5 @@ void fuzz_release_all(void) {
     tracked_free(blocks->content);
   }
 }
+
+int fuzz_has_blocks(void) { return blocks != NULL; }

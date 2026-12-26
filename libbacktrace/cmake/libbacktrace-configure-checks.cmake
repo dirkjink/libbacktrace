@@ -55,15 +55,12 @@ check_c_source_compiles("
     (void)__sync_bool_compare_and_swap(&i, i, i);
     (void)__sync_lock_test_and_set(&i, 1);
     __sync_lock_release(&i);
-    return 0;
-  }" HAVE_SYNC_FUNCTIONS)
-check_c_source_compiles("
-  int i;
-  int main(void) {
-    (void)__atomic_load_n(&i, __ATOMIC_ACQUIRE);
     __atomic_store_n(&i, 1, __ATOMIC_RELEASE);
-    return 0;
-  }" HAVE_ATOMIC_FUNCTIONS)
+    return __atomic_load_n(&i, __ATOMIC_ACQUIRE);
+  }" LIBBACKTRACE_HAVE_ATOMIC_BUILTINS)
+if(NOT LIBBACKTRACE_HAVE_ATOMIC_BUILTINS)
+  message(FATAL_ERROR "libbacktrace needs a compiler with the builtins __sync_* and __atomic_*")
+endif()
 
 # --- Reading files and allocating memory ------------------------------------------
 check_symbol_exists(mmap "sys/mman.h" LIBBACKTRACE_HAVE_MMAP)
@@ -130,11 +127,7 @@ if(libbacktrace_alloc_sources STREQUAL "libbacktrace/alloc.c")
 else()
   set(BACKTRACE_USES_MALLOC 0)
 endif()
-if(HAVE_SYNC_FUNCTIONS)
-  set(BACKTRACE_SUPPORTS_THREADS 1)
-else()
-  set(BACKTRACE_SUPPORTS_THREADS 0)
-endif()
+set(BACKTRACE_SUPPORTS_THREADS 1)
 if(libbacktrace_platform STREQUAL "pecoff")
   set(BACKTRACE_SUPPORTS_DATA 0)
 else()

@@ -151,6 +151,17 @@ static int failing_fileline(
   return 0;
 }
 
+// The first error of a program with a unit that cannot be read, and the frame.
+static int partly_failing_fileline(struct backtrace_state *flags_state,
+                                   uintptr_t pc,
+                                   backtrace_full_callback callback,
+                                   backtrace_error_callback error_callback,
+                                   void *data) {
+  error_callback(data, "unrecognized DWARF version", -1);
+  return backtrace_report_frame(flags_state, callback, data, pc, "file.c", 1,
+                                "function", 0, 0);
+}
+
 // The errors of a backtrace with SKIP in which no frame has a line.
 static __attribute__((noinline)) int count_errors(
     struct backtrace_state *flags_state, int skip) {
@@ -185,6 +196,25 @@ static void check_errors(int flags) {
   all = count_errors(flags_state, 0);
   skipped = count_errors(flags_state, 1);
   check_that("an error is not skipped", all > 1 && skipped == all);
+
+  // A part of the debug information cannot be read: the frame counts, and not
+  // the error.
+  flags_state->fileline_fn = partly_failing_fileline;
+  for (int skip = 0; skip <= 2; ++skip) {
+    struct lookup result;
+
+    memset(&result, 0, sizeof result);
+    (void)backtrace_full(flags_state, skip,
+                         (flags & BACKTRACE_FLAG_MOREDATA) != 0
+                             ? on_moredata_frame
+                             : lookup_on_frame,
+                         lookup_on_error, &result);
+    if (skip == 0) {
+      all = result.calls;
+    }
+    check_that("an error before a frame does not count as another frame",
+               all > 2 && result.calls == all - skip);
+  }
 }
 
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC

@@ -505,8 +505,6 @@ static void coff_syminfo(
     backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
   struct backtrace_list_entry *entry;
   struct coff_symbol *sym = NULL;
-  void *mdata;
-  struct backtrace_moredata md;
 
   (void)coff_update(state);
 
@@ -523,19 +521,11 @@ static void coff_syminfo(
     }
   }
 
-  if (!state->moredata) {
-    mdata = data;
-  } else {
-    memset(&md, 0, sizeof md);
-    md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-    md.backtrace_data = data;
-    mdata = (void *)&md;
-  }
-
   if (sym == NULL) {
-    callback(mdata, addr, NULL, 0, 0);
+    backtrace_report_symbol(state, callback, data, addr, NULL, 0, 0);
   } else {
-    callback(mdata, addr, sym->name, sym->address, 0);
+    backtrace_report_symbol(state, callback, data, addr, sym->name,
+                            sym->address, 0);
   }
 }
 
@@ -1079,8 +1069,8 @@ static int coff_update(struct backtrace_state *state) {
   if (follower == NULL) {
     return 0;
   }
-  first = __sync_fetch_and_add(&follower->number_read, 0);
-  end = __sync_fetch_and_add(&follower->number_loaded, 0);
+  first = backtrace_atomic_load_int(&follower->number_read);
+  end = backtrace_atomic_load_int(&follower->number_loaded);
   if (first == end) {
     return 0;
   }
@@ -1095,7 +1085,7 @@ static int coff_update(struct backtrace_state *state) {
     }
   }
   // Some handles were overwritten, maybe while they were read.
-  if (__sync_fetch_and_add(&follower->number_loaded, 0) - first >
+  if (backtrace_atomic_load_int(&follower->number_loaded) - first >
       COFF_LOADED_MAX) {
     coff_add_modules(state, follower, 0, backtrace_ignore_error, NULL,
                      &fileline_fn, &found_sym);
@@ -1106,7 +1096,7 @@ static int coff_update(struct backtrace_state *state) {
 
   // Another thread may have read more.
   do {
-    read = __sync_fetch_and_add(&follower->number_read, 0);
+    read = backtrace_atomic_load_int(&follower->number_read);
   } while ((int)(end - read) > 0 && !backtrace_sync_bool_compare_and_swap(
                                         &follower->number_read, read, end));
   return found_sym;
@@ -1142,7 +1132,7 @@ static VOID CALLBACK dll_notification(ULONG reason,
   backtrace_atomic_store_pointer(
       &follower->loaded[follower->number_loaded % COFF_LOADED_MAX],
       (HMODULE)dll->dll_base);
-  (void)__sync_fetch_and_add(&follower->number_loaded, 1);
+  (void)backtrace_sync_fetch_and_add(&follower->number_loaded, 1);
 }
 
 // Give STATE a follower and ask Windows to call dll_notification for it.

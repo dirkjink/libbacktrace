@@ -41,6 +41,44 @@ void backtrace_list_append(struct backtrace_state *state,
   } while (!backtrace_sync_bool_compare_and_swap(link, NULL, entry));
 }
 
+// Report a frame.
+
+int backtrace_report_frame(const struct backtrace_state *state,
+                           backtrace_full_callback callback, void *data,
+                           uintptr_t pc, const char *filename, int lineno,
+                           const char *function, unsigned int disc,
+                           int decl_lineno) {
+  struct backtrace_moredata md;
+
+  if (!state->moredata) {
+    return callback(data, pc, filename, lineno, function);
+  }
+  memset(&md, 0, sizeof md);
+  md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
+  md.backtrace_data = data;
+  md.backtrace_discriminator = disc;
+  md.backtrace_decl_lineno = decl_lineno;
+  return callback(&md, pc, filename, lineno, function);
+}
+
+// Report a symbol.
+
+void backtrace_report_symbol(const struct backtrace_state *state,
+                             backtrace_syminfo_callback callback, void *data,
+                             uintptr_t pc, const char *symname,
+                             uintptr_t symval, uintptr_t symsize) {
+  struct backtrace_moredata md;
+
+  if (!state->moredata) {
+    callback(data, pc, symname, symval, symsize);
+    return;
+  }
+  memset(&md, 0, sizeof md);
+  md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
+  md.backtrace_data = data;
+  callback(&md, pc, symname, symval, symsize);
+}
+
 // Create the backtrace state.  This will then be passed to all the
 // other routines.
 
@@ -74,13 +112,6 @@ struct backtrace_state *backtrace_create_state(
     return NULL;
   }
 
-#ifndef HAVE_SYNC_FUNCTIONS
-  if (threaded) {
-    error_callback(data, "backtrace library does not support threads", 0);
-    return NULL;
-  }
-#endif
-
   memset(&init_state, 0, sizeof init_state);
   init_state.filename = filename;
   init_state.threaded = threaded;
@@ -95,4 +126,24 @@ struct backtrace_state *backtrace_create_state(
   *state = init_state;
 
   return state;
+}
+
+// Release a state for a single file.
+
+void backtrace_free_state(struct backtrace_state *state,
+                          backtrace_error_callback error_callback, void *data) {
+  if (state == NULL) {
+    return;
+  }
+  if (!state->file_only) {
+    // Windows, for example, may still call the library for such a state.
+    if (error_callback != NULL) {
+      error_callback(data, "only the state of a single file can be freed", 0);
+    }
+    return;
+  }
+
+  // The records of the views are in the memory.
+  backtrace_release_all_views(state);
+  backtrace_free_all(state);
 }

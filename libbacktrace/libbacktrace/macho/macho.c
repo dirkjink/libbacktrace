@@ -341,6 +341,9 @@ static int macho_add_dwarf_section(struct backtrace_state *state,
       if (views->valid[i]) {
         backtrace_release_view(state, &views->view[i], error_callback, data);
         views->valid[i] = 0;
+        // The new one may be unreadable.
+        dwarf_sections->data[i] = NULL;
+        dwarf_sections->size[i] = 0;
       }
 
       // One view for each section, unlike the single view for ELF.
@@ -642,8 +645,6 @@ static void macho_syminfo(
     backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
   struct backtrace_list_entry *entry;
   struct macho_symbol *sym;
-  void *mdata;
-  struct backtrace_moredata md;
 
   sym = NULL;
   for (entry = backtrace_list_load(state, &state->syminfo_data); entry != NULL;
@@ -659,19 +660,11 @@ static void macho_syminfo(
     }
   }
 
-  if (!state->moredata) {
-    mdata = data;
-  } else {
-    memset(&md, 0, sizeof md);
-    md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-    md.backtrace_data = data;
-    mdata = (void *)&md;
-  }
-
   if (sym == NULL) {
-    callback(mdata, addr, NULL, 0, 0);
+    backtrace_report_symbol(state, callback, data, addr, NULL, 0, 0);
   } else {
-    callback(mdata, addr, sym->name, sym->address, 0);
+    backtrace_report_symbol(state, callback, data, addr, sym->name,
+                            sym->address, 0);
   }
 }
 

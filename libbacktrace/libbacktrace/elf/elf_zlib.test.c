@@ -20,6 +20,7 @@
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
+#include <libbacktrace/private/elf_decompress.h>
 #include <libbacktrace/private/internal.h>
 #include <libbacktrace/testing/compressed_sample.h>
 #include <libbacktrace/testing/testlib.h>
@@ -333,7 +334,8 @@ fail:
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
-  // What is tested: the inflate decompressor of elf.c on small samples
+  // What is tested: the inflate decompressor of elf_decompress.c on small
+  // samples
   //   and on a book that zlib compresses, where zlib is installed.
   // Success criteria: the decompressed bytes are the original ones; a sample
   //   that is cut off or changed at any byte is reported as damaged or still

@@ -458,6 +458,51 @@ static void test_symbol_names(void) {
   }
 }
 
+// A unit that cannot be read costs the others nothing, and is reported once.
+static void test_unusable_units(void) {
+  static struct dwarf_unit_sections sections;
+  enum { UNITS = 4, DISTANCE = 0x1000 };
+
+  // The version; the offset of the abbreviations, which is behind them.
+  for (int kind = 0; kind <= 1; ++kind) {
+    const char *const message =
+        kind == 0 ? "unrecognized DWARF version" : "abbrev";
+
+    // The bits are the units with a mistake.
+    for (unsigned int mistakes = 1; mistakes < 1U << UNITS; ++mistakes) {
+      struct unit_options options = plain_unit(4, START);
+
+      memset(&sections, 0, sizeof sections);
+      for (unsigned int i = 0; i < UNITS; ++i) {
+        const size_t unit = sections.data[DEBUG_INFO].size;
+
+        options.start = START + ((uint64_t)i * DISTANCE);
+        (void)add_unit(&sections, &options);
+        if ((mistakes >> i & 1) != 0) {
+          object_file_set(&sections.data[DEBUG_INFO],
+                          unit + (kind == 0 ? 4 : 6), kind == 0 ? 6 : 0x7fffff,
+                          kind == 0 ? 2 : 4);
+        }
+      }
+      for (unsigned int i = 0; i < UNITS; ++i) {
+        const struct lookup result =
+            look_up(&sections, NULL, 0, START + 4 + ((uintptr_t)i * DISTANCE));
+
+        if ((mistakes >> i & 1) != 0) {
+          check_that("no line of an unusable unit",
+                     result.calls == 0 || result.frames[0].line == 0);
+        } else {
+          check_that("line of a unit beside an unusable one",
+                     result.calls == 1 && result.frames[0].line != 0);
+        }
+        check_that(
+            "unusable units are reported once",
+            result.errors == 1 && strstr(result.message, message) != NULL);
+      }
+    }
+  }
+}
+
 static void test_defined_file(void) {
   static struct dwarf_unit_sections sections;
   struct unit_options options = plain_unit(4, START);
@@ -781,13 +826,15 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   //   table, both byte orders, the opcodes that advance the address, addresses
   //   of 1, 2 and 3 bytes, numbers and references that lead nowhere, every form
   //   of a string, an address, a reference and a range list, names in another
-  //   file, units inside each other, and the flags of the state. Then the same
+  //   file, units inside each other, units that cannot be read next to one
+  //   that can, and the flags of the state. Then the same
   //   units, also those in the other file, cut off or changed at each byte,
   //   and, in the variant "alloc", with each allocation failing in turn.
   // Success criteria: every lookup gives the file, line and function that the
-  //   unit describes, inlined functions included; damaged units end without
-  //   a crash; a failing allocation is reported, and does not take away what
-  //   another thread has read.
+  //   unit describes, inlined functions included; a unit that
+  //   cannot be read is reported and does not hide the others; damaged units
+  //   end without a crash; a failing allocation is reported, and does not take
+  //   away what another thread has read.
   // Why it matters: a compiler produces few of these forms, so the
   //   backtrace of a real program does not cover them.
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
@@ -810,6 +857,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   test_discarded_function();
   test_missing_lines();
   test_symbol_names();
+  test_unusable_units();
   test_defined_file();
   test_flags();
   test_decl_line();

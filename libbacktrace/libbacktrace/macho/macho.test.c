@@ -217,6 +217,28 @@ static void test_damage(const char *path) {
 
 #endif  // defined(LIBBACKTRACE_TEST_FAILING_ALLOC)
 
+// A second section .debug_info, in place of the last section, that is behind
+// the end of the file. The first one is released by then.
+static void test_unreadable_second_section(const char *path) {
+  for (int is_64 = 0; is_64 <= 1; ++is_64) {
+    struct object_file file = macho_debug_file(is_64, 1);
+    const size_t word = is_64 ? 8 : 4;
+    const size_t end = debug_info_offset(is_64);
+    const size_t last = end - (is_64 ? 80 : 68);
+    struct lookup result;
+
+    memset(file.data + last, 0, 16);
+    memcpy(file.data + last, "__debug_info", 12);
+    object_file_set(&file, last + 32 + word, 0x10, word);
+    object_file_set(&file, last + 32 + (2 * word), 0x7ffff000, 4);
+    result = object_file_pcinfo(&file, path, ADDRESS + 4);
+    check_that("a second section that cannot be read",
+               result.errors == 1 &&
+                   strstr(result.message, "file too short") != NULL &&
+                   result.frames[0].file[0] == '\0');
+  }
+}
+
 // The symbols of a file whose DWARF has a version that does not exist: the
 // load command for the UUID becomes the one for the symbols.
 static void test_unusable_dwarf(const char *path) {
@@ -475,10 +497,10 @@ static void test_dsym(const char *path) {
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the reader of Mach-O files on small executables, 32-bit
   //   and 64-bit, that the test writes: symbols, DWARF sections, files with
-  //   two architectures, dSYM files and files in another format; on macOS as
-  //   a single file, and also the running program. The variant
-  //   "alloc" cuts the files off or changes them at each byte, and makes each
-  //   allocation fail in turn.
+  //   two architectures, a section that is there twice, dSYM files and files in
+  //   another format; on macOS as a single file, and also the running program.
+  //   The variant "alloc" cuts the files off or changes them at each byte, and
+  //   makes each allocation fail in turn.
   // Success criteria: an address inside a function gives its name without
   //   the underscore and its start, or its file and line; of two parts for
   //   the same processor the one with the right UUID counts, otherwise the
@@ -505,6 +527,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   }
   object_file_set_flags(FILE_FLAGS_MIN);
   test_unusable_dwarf(path);
+  test_unreadable_second_section(path);
   test_dsym(path);
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
   test_damage(path);

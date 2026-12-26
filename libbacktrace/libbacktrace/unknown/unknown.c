@@ -10,7 +10,6 @@
 #include <libbacktrace/private/internal.h>
 
 #include <stdint.h>
-#include <string.h>
 #include <sys/types.h>
 
 // A trivial routine that always fails to find fileline data.
@@ -19,15 +18,7 @@ static int unknown_fileline(
     struct backtrace_state *state, uintptr_t pc,
     backtrace_full_callback callback,
     backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
-  if (!state->moredata) {
-    return callback(data, pc, NULL, 0, NULL);
-  }
-  struct backtrace_moredata md;
-
-  memset(&md, 0, sizeof md);
-  md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-  md.backtrace_data = data;
-  return callback((void *)&md, pc, NULL, 0, NULL);
+  return backtrace_report_frame(state, callback, data, pc, NULL, 0, NULL, 0, 0);
 }
 
 // A trivial routine that always fails to find symbol data.

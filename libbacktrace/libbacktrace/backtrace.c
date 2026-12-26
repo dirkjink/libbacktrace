@@ -20,6 +20,8 @@
 // Data passed through _Unwind_Backtrace.
 
 struct backtrace_data {
+  // See backtrace_init_own_data.
+  struct backtrace_moredata own;
   // Number of physical frames to skip.
   int skip;
   // Number of reported frames to skip; one physical frame can report
@@ -37,53 +39,43 @@ struct backtrace_data {
   int ret;
   // Whether there is any memory available.
   int can_alloc;
+  // Whether a skipped frame has only reported that debug info is missing.
+  int missing;
   // Whether a frame or an error was left after skipping.
   int found;
 };
 
 // Callbacks used while there are frames to skip.
 
-static int skip_callback_plain(struct backtrace_data *bdata,
-                               const struct backtrace_moredata *pmd,
-                               uintptr_t pc, const char *filename, int lineno,
-                               const char *function) {
+static int skip_callback(void *vdata, uintptr_t pc, const char *filename,
+                         int lineno, const char *function) {
+  struct backtrace_data *bdata =
+      (struct backtrace_data *)backtrace_own_data(vdata);
   struct backtrace_moredata md;
 
+  bdata->missing = 0;
   if (bdata->skip_reported > 0) {
     --bdata->skip_reported;
     return 0;
   }
   bdata->found = 1;
-  if (pmd == NULL) {
+  if (!bdata->state->moredata) {
     return bdata->callback(bdata->data, pc, filename, lineno, function);
   }
-  md = *pmd;
+  md = *(const struct backtrace_moredata *)vdata;
   md.backtrace_data = bdata->data;
   return bdata->callback(&md, pc, filename, lineno, function);
 }
 
-static int skip_callback_moredata(void *vdata, uintptr_t pc,
-                                  const char *filename, int lineno,
-                                  const char *function) {
-  struct backtrace_moredata *pmd = (struct backtrace_moredata *)vdata;
-
-  return skip_callback_plain((struct backtrace_data *)pmd->backtrace_data, pmd,
-                             pc, filename, lineno, function);
-}
-
-static int skip_callback(void *vdata, uintptr_t pc, const char *filename,
-                         int lineno, const char *function) {
-  return skip_callback_plain((struct backtrace_data *)vdata, NULL, pc, filename,
-                             lineno, function);
-}
-
-// Error callback used while there are frames to skip.
+// Error callback used while there are frames to skip.  Missing debug info takes
+// the place of a frame, unless a frame follows: then only a part of the debug
+// info could not be read.
 
 static void skip_error_callback(void *vdata, const char *msg, int errnum) {
   struct backtrace_data *bdata = (struct backtrace_data *)vdata;
 
   if (errnum == -1 && bdata->skip_reported > 0) {
-    --bdata->skip_reported;
+    bdata->missing = 1;
     return;
   }
   bdata->found = 1;
@@ -116,10 +108,12 @@ static _Unwind_Reason_Code unwind(struct _Unwind_Context *context,
 
   if (bdata->skip_reported > 0) {
     if (bdata->can_alloc) {
-      bdata->ret = backtrace_pcinfo(
-          bdata->state, pc,
-          (bdata->state->moredata ? skip_callback_moredata : skip_callback),
-          skip_error_callback, bdata);
+      bdata->ret = backtrace_pcinfo(bdata->state, pc, skip_callback,
+                                    skip_error_callback, bdata);
+      if (bdata->missing) {
+        --bdata->skip_reported;
+        bdata->missing = 0;
+      }
     } else {
       --bdata->skip_reported;
     }
@@ -129,16 +123,8 @@ static _Unwind_Reason_Code unwind(struct _Unwind_Context *context,
                                   bdata->error_callback, bdata->data);
   } else {
     bdata->found = 1;
-    if (!bdata->state->moredata) {
-      bdata->ret = bdata->callback(bdata->data, pc, NULL, 0, NULL);
-    } else {
-      struct backtrace_moredata md;
-
-      memset(&md, 0, sizeof md);
-      md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-      md.backtrace_data = bdata->data;
-      bdata->ret = bdata->callback(&md, pc, NULL, 0, NULL);
-    }
+    bdata->ret = backtrace_report_frame(bdata->state, bdata->callback,
+                                        bdata->data, pc, NULL, 0, NULL, 0, 0);
   }
 
   if (bdata->ret != 0) {
@@ -167,6 +153,7 @@ int __attribute__((noinline)) backtrace_full(
 
   // Skip the frame of this function; there are no inlined functions in
   // it.  Count the other frames to skip as they are reported.
+  backtrace_init_own_data(&bdata.own);
   bdata.skip = skip < 0 ? 0 : 1;
   bdata.skip_reported = skip;
   bdata.state = state;
@@ -185,6 +172,7 @@ int __attribute__((noinline)) backtrace_full(
     bdata.can_alloc = 1;
   }
 
+  bdata.missing = 0;
   bdata.found = 0;
   _Unwind_Backtrace(unwind, &bdata);
   if (!bdata.found) {

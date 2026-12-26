@@ -78,6 +78,25 @@ static void backtrace_free_locked(struct backtrace_state *state, void *addr,
   }
 }
 
+// The start of the pages that a state with FILE_ONLY got from the system.  The
+// memory for the callers begins BLOCK_HEAD_SIZE behind it, at a multiple of 8.
+
+struct backtrace_block {
+  struct backtrace_block *next;
+  size_t size;
+};
+
+enum { BLOCK_HEAD_SIZE = (sizeof(struct backtrace_block) + 7) / 8 * 8 };
+
+static void record_block(struct backtrace_state *state,
+                         struct backtrace_block *block, size_t size) {
+  block->size = size;
+  do {
+    block->next = backtrace_atomic_load_pointer(&state->blocks);
+  } while (!backtrace_sync_bool_compare_and_swap(&state->blocks, block->next,
+                                                 block));
+}
+
 // Allocate memory like malloc.  If ERROR_CALLBACK is NULL, don't
 // report an error.
 
@@ -87,7 +106,8 @@ void *backtrace_alloc(struct backtrace_state *state, size_t size,
   int locked;
   struct backtrace_freelist_struct **pp;
   size_t pagesize;
-  size_t asksize;
+  size_t asksize = 0;
+  size_t head;
   void *page;
 
   ret = NULL;
@@ -133,14 +153,25 @@ void *backtrace_alloc(struct backtrace_state *state, size_t size,
     // Allocate a new page.
 
     pagesize = (size_t)getpagesize();
-    asksize = (size + pagesize - 1) & ~(pagesize - 1);
-    page = mmap(NULL, asksize, PROT_READ | PROT_WRITE,
-                MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    head = state->file_only ? (size_t)BLOCK_HEAD_SIZE : 0;
+    if (size > SIZE_MAX - head - (pagesize - 1)) {
+      page = MAP_FAILED;
+      errno = ENOMEM;
+    } else {
+      asksize = (head + size + pagesize - 1) & ~(pagesize - 1);
+      page = mmap(NULL, asksize, PROT_READ | PROT_WRITE,
+                  MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    }
     if (page == MAP_FAILED) {
       if (error_callback) {
         error_callback(data, "mmap", errno);
       }
     } else {
+      if (state->file_only) {
+        record_block(state, (struct backtrace_block *)page, asksize);
+        page = (char *)page + head;
+        asksize -= head;
+      }
       size = (size + 7) & ~(size_t)7;
       if (size < asksize) {
         backtrace_free(state, (char *)page + size, asksize - size,
@@ -171,8 +202,9 @@ void backtrace_free(struct backtrace_state *state, void *mem, size_t size,
   // the system.  This case arises when growing a vector for a large
   // binary with lots of debug info.  Calling munmap here may cause us
   // to call mmap again if there is also a large shared library; we
-  // just live with that.
-  if (size >= (size_t)16 * 4096) {
+  // just live with that.  A state with FILE_ONLY gives back whole blocks, when
+  // it is freed.
+  if (!state->file_only && size >= (size_t)16 * 4096) {
     size_t pagesize;
 
     pagesize = (size_t)getpagesize();
@@ -289,4 +321,16 @@ int backtrace_vector_release(struct backtrace_state *state,
     vec->base = NULL;
   }
   return 1;
+}
+
+// Free all memory of STATE.  STATE is in one of the blocks.
+
+void backtrace_free_all(struct backtrace_state *state) {
+  struct backtrace_block *block;
+  struct backtrace_block *next;
+
+  for (block = state->blocks; block != NULL; block = next) {
+    next = block->next;
+    (void)munmap(block, block->size);
+  }
 }

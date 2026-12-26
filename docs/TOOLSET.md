@@ -24,17 +24,18 @@ adds the others.
 | Alpine (musl) | x86-64, i386 | 3.23.8, musl 1.2.5 | ELF | Without the tests that need dwz, which Alpine 3.23 has no package of |
 | Windows, MSYS2 UCRT64 | x86-64 | Windows Server 2025 (10.0.26100) | PE/COFF | Debug files found by `.gnu_debuglink` are not supported |
 | Windows, MSYS2 CLANGARM64 | arm64 | Windows 11 (10.0.26200) | PE/COFF | As above |
-| macOS | arm64 | 15.8.3 (not all tests passed) | Mach-O | Not proven yet: in the last run, for commit `c545d3d`, 50 of 52 tests passed. The correction in `816d0b5` has not run, because GitHub had no free runner |
+| macOS | arm64 | 15.8.3 | Mach-O | All tests passed. GitHub often has no free runner, so not every commit is tested; the [runs on `master`](https://github.com/dirkjink/libbacktrace/actions/workflows/build.yml?query=branch%3Amaster) show which ones |
 
 Not tested: the BSDs, targets with FDPIC, and big-endian hosts. There is code for
 them, and the tests read small big-endian debug information on Linux, but no
 program was run there.
 
-Not supported: AIX, HP-UX, OS/2 and MS-DOS, see
-[decision 0002](decisions/0002-platforms-and-consumers.md).
+Not supported:
 
-Not supported: s390x (IBM Z). There is no code specific to it, it was never
-tested, and no tests are planned.
+- AIX, HP-UX, OS/2 and MS-DOS, see
+  [decision 0002](decisions/0002-platforms-and-consumers.md).
+- s390x (IBM Z). There is no code specific to it, it was never tested, and no
+  tests are planned.
 
 ## Build tools {#build-tools}
 
@@ -79,7 +80,7 @@ CI uses were run.
 | clang-tidy | 20 | 20.1.2 | Another version can report other findings |
 | codespell | the pinned version | 2.4.3 | `.github/requirements.txt` |
 | reuse | the pinned version | 6.3.0 | `.github/requirements.txt` |
-| libFuzzer (preset `fuzz`) | Clang 20 | 20.1.2 (local) | Ubuntu: `libclang-rt-20-dev`. Each target ran for 30 seconds; the nightly workflow has not run yet |
+| libFuzzer (preset `fuzz`) | Clang 20 | 20.1.2 (local) | Ubuntu: `libclang-rt-20-dev`. The workflow `fuzz.yml` runs each target every night |
 | AddressSanitizer, UndefinedBehaviorSanitizer (preset `asan`) | GCC 13 | 13.3.0 | |
 | ThreadSanitizer | GCC 13 | 13.3.0 | Only the test with threads |
 

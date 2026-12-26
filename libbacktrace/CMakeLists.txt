@@ -120,7 +120,6 @@ generate_export_header(libbacktrace
 # The sources of every variant of the library; the others depend on the
 # target (cmake/libbacktrace-configure-checks.cmake).
 set(libbacktrace_common_sources
-  libbacktrace/atomic.c
   libbacktrace/dwarf.c
   libbacktrace/fileline.c
   libbacktrace/posix.c
@@ -147,6 +146,7 @@ target_sources(libbacktrace
   PRIVATE FILE_SET private TYPE HEADERS
     BASE_DIRS ${PROJECT_SOURCE_DIR}
     FILES
+      libbacktrace/private/elf_decompress.h
       libbacktrace/private/filenames.h
       libbacktrace/private/internal.h
       libbacktrace/private/platform_config.h)

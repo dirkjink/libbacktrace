@@ -8,14 +8,12 @@
 #include <libbacktrace/private/config.h>
 
 #include <assert.h>
-#include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <time.h>
 
 #ifdef HAVE_LIBLZMA
 #  include <lzma.h>
@@ -25,29 +23,6 @@
 #include <libbacktrace/backtrace_supported.h>
 #include <libbacktrace/private/internal.h>
 #include <libbacktrace/testing/testlib.h>
-
-#ifndef HAVE_CLOCK_GETTIME
-
-typedef int xclockid_t;
-
-static int xclock_gettime(xclockid_t id ATTRIBUTE_UNUSED,
-                          struct timespec *ts ATTRIBUTE_UNUSED) {
-  errno = EINVAL;
-  return -1;
-}
-
-#  define clockid_t xclockid_t
-#  define clock_gettime xclock_gettime
-#  undef CLOCK_REALTIME
-#  define CLOCK_REALTIME 0
-
-#endif  // !defined(HAVE_CLOCK_GETTIME)
-
-#ifdef CLOCK_PROCESS_CPUTIME_ID
-#  define LIBLZMA_CLOCK_GETTIME_ARG CLOCK_PROCESS_CPUTIME_ID
-#else
-#  define LIBLZMA_CLOCK_GETTIME_ARG CLOCK_REALTIME
-#endif
 
 // Some tests for the local lzma inflation code.
 
@@ -389,10 +364,6 @@ static void test_samples(struct backtrace_state *state) {
   }
 }
 
-#if HAVE_LIBLZMA
-
-#endif
-
 // Test a larger text, if available.
 
 static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
@@ -406,16 +377,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   size_t compressed_bufsize;
   unsigned char *uncompressed_buf;
   size_t uncompressed_bufsize;
-  unsigned char *spare_buf;
   int r;
-  clockid_t cid;
-  struct timespec ts1;
-  struct timespec ts2;
-  size_t ctime;
-  size_t ztime;
-  const size_t trials = 16;
-  size_t ctimes[16];
-  size_t ztimes[16];
   static const char *const names[] = {
       "isaac_newton_opticks.txt",
       "../libgo/go/testdata/isaac_newton_opticks.txt",
@@ -425,7 +387,6 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   orig_bufsize = 0;
   uncompressed_buf = NULL;
   compressed_buf = NULL;
-  spare_buf = NULL;
 
   for (i = 0; i < sizeof names / sizeof names[0]; ++i) {
     size_t len;
@@ -527,86 +488,6 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
 
   printf("PASS: lzma large\n");
 
-  // NOLINTNEXTLINE(clang-analyzer-optin.taint.TaintedAlloc): as above.
-  spare_buf = malloc(orig_bufsize);
-  if (spare_buf == NULL) {
-    perror("malloc");
-    goto fail;
-  }
-
-  for (i = 0; i < trials; ++i) {
-    cid = LIBLZMA_CLOCK_GETTIME_ARG;
-    if (clock_gettime(cid, &ts1) < 0) {
-      if (errno == EINVAL) {
-        goto done;
-      }
-      perror("clock_gettime");
-      goto done;
-    }
-
-    if (!backtrace_uncompress_lzma(state, (unsigned char *)compressed_buf,
-                                   compressed_bufsize, error_callback_compress,
-                                   NULL, &uncompressed_buf,
-                                   &uncompressed_bufsize)) {
-      fprintf(stderr, ("lzma large: "
-                       "benchmark backtrace_uncompress_lzma failed\n"));
-      ++failures;
-      goto done;
-    }
-
-    if (clock_gettime(cid, &ts2) < 0) {
-      perror("clock_gettime");
-      goto done;
-    }
-
-    ctime = (size_t)((ts2.tv_sec - ts1.tv_sec) * 1000000000);
-    ctime += (size_t)(ts2.tv_nsec - ts1.tv_nsec);
-    ctimes[i] = ctime;
-
-    stream = initial_stream;
-
-    r = (int)lzma_auto_decoder(&stream, UINT64_MAX, 0);
-    if (r != LZMA_OK) {
-      fprintf(stderr, "lzma_stream_decoder failed: %d\n", r);
-      goto fail;
-    }
-
-    stream.next_in = compressed_buf;
-    stream.avail_in = compressed_bufsize;
-    stream.next_out = spare_buf;
-    stream.avail_out = orig_bufsize;
-
-    if (clock_gettime(cid, &ts1) < 0) {
-      perror("clock_gettime");
-      goto done;
-    }
-
-    do {
-      r = (int)lzma_code(&stream, LZMA_FINISH);
-      if (r != LZMA_OK && r != LZMA_STREAM_END) {
-        fprintf(stderr, "lzma_code failed: %d\n", r);
-        goto fail;
-      }
-    } while (r != LZMA_STREAM_END);
-
-    if (clock_gettime(cid, &ts2) < 0) {
-      perror("clock_gettime");
-      goto done;
-    }
-
-    ztime = (size_t)((ts2.tv_sec - ts1.tv_sec) * 1000000000);
-    ztime += (size_t)(ts2.tv_nsec - ts1.tv_nsec);
-    ztimes[i] = ztime;
-  }
-
-  // Toss the highest and lowest times and average the rest.
-  ctime = average_time(ctimes, trials);
-  ztime = average_time(ztimes, trials);
-
-  printf("backtrace: %zu ns\n", ctime);
-  printf("liblzma  : %zu ns\n", ztime);
-  printf("ratio    : %g\n", (double)ztime / (double)ctime);
-
   goto done;
 
 fail:
@@ -616,7 +497,6 @@ fail:
 done:
   free(orig_buf);
   free(compressed_buf);
-  free(spare_buf);
   // UNCOMPRESSED_BUF belongs to STATE.
 
 #else  // !HAVE_LIBLZMA

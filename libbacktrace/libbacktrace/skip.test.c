@@ -224,8 +224,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   with every flag of the state; and frames without debug information and
   //   with an error among those to skip. In the variant "alloc" also without
   //   any memory to allocate.
-  // Success criteria: with -1 there are frames; with 0 the first one is the
-  //   caller, and with 1 to 3 the stack is the same without its first frames;
+  // Success criteria: with -1 there are frames, whichever they are; with 0 the
+  //   first one is the caller, and with 1 to 3 the stack is the same without
+  //   its first frames;
   //   if more frames are skipped than there are, one error says so, and
   //   backtrace_print() prints none. A frame without debug information is
   //   skipped like any other; an error is reported although the frame is to be

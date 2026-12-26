@@ -102,8 +102,8 @@ specification, and why:
   Shared internal functions are declared in `private/`; what one file uses
   alone is `static` ([CODE-20](https://dirkjink.github.io/cmake-canonical/spec/code/#code-20), [CODE-21](https://dirkjink.github.io/cmake-canonical/spec/code/#code-21),
   [CODE-39](https://dirkjink.github.io/cmake-canonical/spec/code/#code-39), [CODE-40](https://dirkjink.github.io/cmake-canonical/spec/code/#code-40)).
-- `NULL`, and `bool` from `<stdbool.h>` in new code; the existing interfaces
-  use `int` for truth values ([CODE-33](https://dirkjink.github.io/cmake-canonical/spec/code/#code-33)).
+- `NULL` instead of `nullptr`, and `int` for truth values, also in new code
+  ([CODE-33](https://dirkjink.github.io/cmake-canonical/spec/code/#code-33)).
 - US English; comments say why and use `//`; the public API is documented
   with `///`; a TODO reads `TODO(<issue or phase>): <next action>`
   ([CODE-34](https://dirkjink.github.io/cmake-canonical/spec/code/#code-34) to [CODE-37](https://dirkjink.github.io/cmake-canonical/spec/code/#code-37)).

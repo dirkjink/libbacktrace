@@ -449,8 +449,22 @@ add_test(NAME libstacktrail.private.platform_config.unsupported-compiler
     "-DEXPECTED=unsupported compiler"
     ${libstacktrail_compile_check_script})
 
+# What is tested: the header with MSVC or with Clang for MSVC, simulated by
+#   the macro _MSC_VER. __GNUC__ stays defined, as Clang can do there.
+# Success criteria: platform_config.test.c does not compile, with the
+#   header's own message "MSVC is not supported".
+# Why it matters: such a program would have no backtraces, since its debug
+#   information is in PDB files. The message says which compiler to use.
+add_test(NAME libstacktrail.private.platform_config.msvc
+  COMMAND ${libstacktrail_compile_check}
+    "-DOPTIONS=-D_MSC_VER=1940 -DLIBSTACKTRAIL_TEST_EXPECTED_ORDER=${libstacktrail_expected_order} -DLIBSTACKTRAIL_TEST_EXPECTED_DOS_PATHS=${libstacktrail_expected_dos_paths}"
+    -DSOURCE=${libstacktrail_platform_config}.test.c
+    "-DEXPECTED=MSVC is not supported"
+    ${libstacktrail_compile_check_script})
+
 set_tests_properties(libstacktrail.private.platform_config.unknown-flag
   libstacktrail.private.platform_config.not-included libstacktrail.private.platform_config.unsupported-compiler
+  libstacktrail.private.platform_config.msvc
   PROPERTIES ${libstacktrail_test_properties})
 
 # --- The program's own debug information ------------------------------------------------

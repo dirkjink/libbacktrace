@@ -23,10 +23,16 @@
 #define LIBSTACKTRAIL_CAT(a, b) LIBSTACKTRAIL_CAT_IMPL(a, b)
 #define LIBSTACKTRAIL_IS(flag) (LIBSTACKTRAIL_CAT(LIBSTACKTRAIL_FLAG_, flag)())
 
+// MSVC, and Clang when it builds for MSVC (clang-cl, or a target such as
+// x86_64-pc-windows-msvc): programs have another way to walk the stack, and
+// their debug information is in PDB files, which the library does not read.
+// First, because Clang can define __GNUC__ there too.
+#if defined(_MSC_VER)
+#  error "libstacktrail: MSVC is not supported, use GCC or Clang (MinGW-w64)"
 // The code uses attributes and builtin functions of GCC. Clang has them as
 // well and defines __GNUC__ for that reason.
-#if !defined(__GNUC__)
-#  error "libstacktrail: unsupported compiler (GCC, Clang)"
+#elif !defined(__GNUC__)
+#  error "libstacktrail: unsupported compiler, use GCC or Clang"
 #endif
 
 // File names may contain backslashes and a drive letter.

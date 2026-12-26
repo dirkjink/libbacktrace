@@ -63,7 +63,7 @@ attributes of GCC and Clang.
 | GCC | 13 to 16 | 13.3.0, 14.2.0, 15.2.0 (Alpine), 16.2.0 (UCRT64) | 13 is the compiler of the reference jobs |
 | Clang | 18, 20, 23 | 18.1.3, 20.1.2, 23.1.7 (CLANGARM64) | The versions between them were not run |
 | Apple Clang | 17, see [macOS](#platforms) | 17.0.0 | Xcode 16.4 |
-| MSVC | not supported | – | `private/platform_config.h` stops the build with an error |
+| MSVC, and Clang for MSVC (clang-cl) | not supported | – | `private/platform_config.h` stops the build with an error |
 
 Older compilers may work, since the code needs nothing newer than C17, but none
 was tested.

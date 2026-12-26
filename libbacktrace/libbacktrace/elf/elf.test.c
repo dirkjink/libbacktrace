@@ -1226,15 +1226,18 @@ static void test_build_id(const char *path) {
 #ifdef LIBBACKTRACE_TEST_FAILING_ALLOC
 
 // Two units, of which the second covers a part of the first. A byte of SECTION
-// at OFFSET is wrong, unless SECTION is DEBUG_MAX.
-static struct object_file two_units_file(enum dwarf_section section,
+// at OFFSET is wrong, unless SECTION is DEBUG_MAX.  Before version 5, the line
+// program defines a file.
+static struct object_file two_units_file(int version,
+                                         enum dwarf_section section,
                                          size_t offset) {
   static struct dwarf_unit_sections sections;
-  struct unit_options options = plain_unit(5, TEXT);
+  struct unit_options options = plain_unit(version, TEXT);
   struct elf_file elf;
 
   memset(&sections, 0, sizeof sections);
   options.address_size = WORD;
+  options.with_defined_file = version < 5;
   (void)add_unit(&sections, &options);
   options.start = TEXT + 0x60;
   options.size = 0x10;
@@ -1248,36 +1251,44 @@ static struct object_file two_units_file(enum dwarf_section section,
 }
 
 // What is read before an error must not stay in memory.
-static void test_kept_blocks(const char *path, int flags) {
+static void test_kept_blocks(const char *path, int flags, int version) {
   static struct dwarf_unit_sections sections;
-  struct unit_options options = plain_unit(5, TEXT);
+  struct unit_options options = plain_unit(version, TEXT);
   struct object_file file;
   size_t first_function;
   size_t unit_end;
   uint64_t units;
   uint64_t lines;
   uint64_t kept;
+  uint64_t allowed[3];
 
   memset(&sections, 0, sizeof sections);
   options.address_size = WORD;
+  options.with_defined_file = version < 5;
   first_function = (size_t)add_unit(&sections, &options);
   unit_end = sections.data[DEBUG_INFO].size - 1;
 
   // The version of the line table; the first function; the end of the unit.
-  file = two_units_file(DEBUG_LINE, 4);
+  file = two_units_file(version, DEBUG_LINE, 4);
   units = object_file_kept_blocks(&file, path, TEXT + 0x24);
-  file = two_units_file(DEBUG_INFO, first_function);
+  file = two_units_file(version, DEBUG_INFO, first_function);
   lines = object_file_kept_blocks(&file, path, TEXT + 0x24);
   // Without threads, the next unit uses the memory for the functions again.
   lines += (flags & 1) != 0 ? 0 : 1;
-  file = two_units_file(DEBUG_INFO, unit_end);
+  file = two_units_file(version, DEBUG_INFO, unit_end);
   kept = object_file_kept_blocks(&file, path, TEXT + 0x24);
   check_that("no function is kept of a unit with an error",
              units > 1 && lines > units && kept == lines);
 
-  file = two_units_file(DEBUG_MAX, 0);
+  // Without threads, the memory for functions can stay for the next unit, or is
+  // not there yet.
+  allowed[0] = units;
+  allowed[1] = lines;
+  allowed[2] = (flags & 1) != 0 ? lines : lines - 1;
+  file = two_units_file(version, DEBUG_MAX, 0);
   check_that("failing allocations keep nothing that is not used",
-             object_file_keeps_little(&file, path, TEXT + 0x24, units, lines));
+             object_file_keeps_only(&file, path, TEXT + 0x24, allowed,
+                                    sizeof allowed / sizeof allowed[0]));
 }
 
 static void test_damage(const char *path) {
@@ -1366,7 +1377,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   test_damage(path);
   for (int flags = 0; flags <= FILE_FLAGS_MAX; ++flags) {
     object_file_set_flags(flags);
-    test_kept_blocks(path, flags);
+    test_kept_blocks(path, flags, 5);
+    test_kept_blocks(path, flags, 4);
   }
   object_file_set_flags(0);
   for (int is_gnu = 0; is_gnu <= 1; ++is_gnu) {

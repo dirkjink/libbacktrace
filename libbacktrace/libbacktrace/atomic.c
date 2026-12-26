@@ -6,7 +6,6 @@
 // Support for atomic functions if not present.
 
 #include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
 

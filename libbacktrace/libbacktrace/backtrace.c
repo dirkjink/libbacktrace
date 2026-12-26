@@ -10,6 +10,7 @@
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
 
+#include <stdint.h>
 #include <string.h>
 #include <sys/types.h>
 #include <unwind.h>
@@ -43,8 +44,8 @@ struct backtrace_data {
 // Callbacks used while there are frames to skip.
 
 static int skip_callback_plain(struct backtrace_data *bdata,
-                               struct backtrace_moredata *pmd, uintptr_t pc,
-                               const char *filename, int lineno,
+                               const struct backtrace_moredata *pmd,
+                               uintptr_t pc, const char *filename, int lineno,
                                const char *function) {
   struct backtrace_moredata md;
 

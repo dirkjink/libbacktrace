@@ -30,7 +30,9 @@ foreach(test IN ITEMS "zlib;z;ZLIB" "zstd;zstd;ZSTD" "lzma;lzma;LIBLZMA")
     list(APPEND definitions HAVE_${macro}=1)
     set(libraries LIBRARIES ${library})
   endif()
-  libbacktrace_add_unit_test(elf_${name}.test.c ${definitions} ${libraries})
+  libbacktrace_add_unit_test(elf_${name}.test.c ${definitions} ${libraries}
+    SOURCES ${PROJECT_SOURCE_DIR}/libbacktrace/testing/compressed_sample.c)
   libbacktrace_add_unit_test(elf_${name}.test.c VARIANT alloc
-    LIBRARY libbacktrace_alloc ${definitions} ${libraries})
+    LIBRARY libbacktrace_alloc ${definitions} ${libraries}
+    SOURCES ${PROJECT_SOURCE_DIR}/libbacktrace/testing/compressed_sample.c)
 endforeach()

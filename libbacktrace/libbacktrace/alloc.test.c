@@ -6,17 +6,14 @@
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/filenames.h>
 #include <libbacktrace/testing/instrumented_alloc.h>
 #include <libbacktrace/testing/testlib.h>
 
-#include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
 
-static int test1(void) __attribute__((noinline, unused));
+static int test_full(void) __attribute__((noinline, unused));
 static int f2(int f1line) __attribute__((noinline));
 static int f3(int f1line, int f2line) __attribute__((noinline));
 
@@ -41,7 +38,7 @@ static int callback_full(void *vdata ATTRIBUTE_UNUSED,
   return 0;
 }
 
-static int test1(void) { return f2(__LINE__) + 1; }
+static int test_full(void) { return f2(__LINE__) + 1; }
 
 static int f2(int f1line) { return f3(f1line, __LINE__) + 2; }
 
@@ -51,7 +48,7 @@ static int f3(int f1line ATTRIBUTE_UNUSED, int f2line ATTRIBUTE_UNUSED) {
   i = backtrace_full(state, 0, callback_full, error_callback_full, NULL);
 
   if (i != 0) {
-    fprintf(stderr, "test1: unexpected return value %d\n", i);
+    fprintf(stderr, "test_full: unexpected return value %d\n", i);
     ++failures;
   }
 
@@ -91,7 +88,7 @@ int main(int argc, char **argv) {
   }
 
 #if BACKTRACE_SUPPORTED
-  test1();
+  test_full();
 #endif
 
   if (argc == 1) {

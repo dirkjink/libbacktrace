@@ -19,14 +19,21 @@
 #define ATTRIBUTE_MALLOC __attribute__((__malloc__))
 #define ATTRIBUTE_FALLTHROUGH __attribute__((__fallthrough__))
 
-#ifndef HAVE_SYNC_FUNCTIONS
+#ifdef HAVE_SYNC_FUNCTIONS
 
-// Define out the sync functions.  These should never be called if
-// they are not available.
+#  define backtrace_sync_bool_compare_and_swap(p, old, value) \
+    __sync_bool_compare_and_swap((p), (old), (value))
+#  define backtrace_sync_lock_test_and_set(p, value) \
+    __sync_lock_test_and_set((p), (value))
+#  define backtrace_sync_lock_release(p) __sync_lock_release((p))
 
-#  define __sync_bool_compare_and_swap(A, B, C) (abort(), 1)
-#  define __sync_lock_test_and_set(A, B) (abort(), 0)
-#  define __sync_lock_release(A) abort()
+#else  // !defined (HAVE_SYNC_FUNCTIONS)
+
+// These should never be called if the sync functions are not available.
+
+#  define backtrace_sync_bool_compare_and_swap(p, old, value) (abort(), 1)
+#  define backtrace_sync_lock_test_and_set(p, value) (abort(), 0)
+#  define backtrace_sync_lock_release(p) abort()
 
 #endif  // !defined (HAVE_SYNC_FUNCTIONS)
 
@@ -84,6 +91,14 @@ typedef void (*syminfo)(struct backtrace_state *state, uintptr_t pc,
                         backtrace_syminfo_callback callback,
                         backtrace_error_callback error_callback, void *data);
 
+// The first member of every entry in the lists of the state below, so that a
+// pointer to the entry is also a pointer to this structure.
+
+struct backtrace_list_entry {
+  // The next entry, or NULL.  Another thread can append one at any time.
+  struct backtrace_list_entry *next;
+};
+
 // What the backtrace state pointer points to.
 
 struct backtrace_state {
@@ -97,7 +112,7 @@ struct backtrace_state {
   int file_only;
   // There is no lock for the members from here to
   // fileline_initialization_failed.  If threaded, they are only accessed
-  // with backtrace_atomic_* and __sync_bool_compare_and_swap: a thread
+  // with backtrace_atomic_* and backtrace_sync_bool_compare_and_swap: a thread
   // fills in what it adds completely, and then stores the pointer to it, or
   // appends it to the end of a list.  An entry stays in its list; what is
   // added to it later, such as the lines of a unit, is stored the same way.
@@ -106,14 +121,14 @@ struct backtrace_state {
   // The function that returns file/line information.
   fileline fileline_fn;
   // The data to pass to FILELINE_FN: the modules with DWARF.
-  void *fileline_data;
+  struct backtrace_list_entry *fileline_data;
   // The modules with only the line numbers of XCOFF.  They are in a list of
   // their own because their data has another type.
-  void *xcoff_fileline_data;
+  struct backtrace_list_entry *xcoff_fileline_data;
   // The function that returns symbol information.
   syminfo syminfo_fn;
   // The data to pass to SYMINFO_FN.
-  void *syminfo_data;
+  struct backtrace_list_entry *syminfo_data;
   // For Windows: what is known of the DLLs that the program loads later.
   void *follower;
   // Whether initializing the file/line information failed.
@@ -123,6 +138,52 @@ struct backtrace_state {
   // The freelist when using mmap.
   struct backtrace_freelist_struct *freelist;
 };
+
+// Access to the members of STATE without a lock, for states with and without
+// threads.  Without threads, the atomic operations must not be used: they may
+// not exist.
+
+static inline fileline backtrace_load_fileline_fn(
+    struct backtrace_state *state) {
+  if (!state->threaded) {
+    return state->fileline_fn;
+  }
+  return backtrace_atomic_load_pointer(&state->fileline_fn);
+}
+
+static inline syminfo backtrace_load_syminfo_fn(struct backtrace_state *state) {
+  if (!state->threaded) {
+    return state->syminfo_fn;
+  }
+  return backtrace_atomic_load_pointer(&state->syminfo_fn);
+}
+
+static inline void backtrace_store_syminfo_fn(struct backtrace_state *state,
+                                              syminfo syminfo_fn) {
+  if (!state->threaded) {
+    state->syminfo_fn = syminfo_fn;
+  } else {
+    backtrace_atomic_store_pointer(&state->syminfo_fn, syminfo_fn);
+  }
+}
+
+// Return the entry that LINK points to, or NULL at the end of the list.  LINK
+// is the head of a list in STATE or the member next of an entry.
+
+static inline struct backtrace_list_entry *backtrace_list_load(
+    const struct backtrace_state *state, struct backtrace_list_entry **link) {
+  if (!state->threaded) {
+    return *link;
+  }
+  return backtrace_atomic_load_pointer(link);
+}
+
+// Append ENTRY to the list that starts at HEAD in STATE.  Other threads can
+// read ENTRY at once, so it must be complete.
+
+extern void backtrace_list_append(struct backtrace_state *state,
+                                  struct backtrace_list_entry **head,
+                                  struct backtrace_list_entry *entry);
 
 // Open a file for reading.  Returns -1 on error.  If DOES_NOT_EXIST
 // is not NULL, *DOES_NOT_EXIST will be set to 0 normally and set to the
@@ -346,7 +407,15 @@ static inline int backtrace_is_file_range(uint64_t offset, uint64_t size) {
          (uint64_t)(size_t)size == size;
 }
 
-// Add file/line information for a DWARF module.
+// Add file/line information for a DWARF module to the list in STATE.  Returns 1
+// on success, and sets *FILELINE_FN and, if FILELINE_ENTRY is not NULL,
+// *FILELINE_ENTRY to the data of the module.  Returns 0 on failure; then
+// nothing refers to the arguments.
+//
+// After success, STATE refers to the bytes of the sections and to
+// FILELINE_ALTLINK, the data of the file for .gnu_debugaltlink or NULL.  Both
+// must stay as long as STATE, so the caller must not release the views of the
+// sections.  DWARF_SECTIONS itself is copied.
 
 extern int backtrace_dwarf_add(struct backtrace_state *state,
                                struct backtrace_base_address base_address,

@@ -6,8 +6,7 @@
 
 #include <libbacktrace/private/platform_config.h>
 
-#include <stdio.h>
-#include <string.h>
+#include <stdint.h>
 
 enum {
   TAG_COMPILE_UNIT = 0x11,

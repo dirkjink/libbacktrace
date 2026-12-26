@@ -7,15 +7,14 @@
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
 #include <libbacktrace/private/config.h>
-#include <libbacktrace/private/filenames.h>
 #include <libbacktrace/private/internal.h>
 #include <libbacktrace/testing/testlib.h>
 
 #include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 static unsigned count;
 
@@ -25,7 +24,7 @@ static void error_callback(void *vdata ATTRIBUTE_UNUSED,
   ++count;
 }
 
-static int test1(void) {
+static int test_vector_release(void) {
   int res;
   int failed;
 
@@ -41,12 +40,7 @@ static int test1(void) {
   res = backtrace_vector_release(state, &vec, error_callback, NULL);
   failed = res != 1 || count != 0 || vec.base != NULL;
 
-  printf("%s: unittest backtrace_vector_release size == 0\n",
-         failed ? "FAIL" : "PASS");
-
-  if (failed) {
-    ++failures;
-  }
+  check_that("unittest backtrace_vector_release size == 0", !failed);
 
   return failures;
 }
@@ -54,7 +48,7 @@ static int test1(void) {
 // Freeing a NULL pointer must do nothing, whatever the size.  If it was
 // added to the free list this crashes.
 
-static int test2(void) {
+static int test_free_null(void) {
   void *p;
   int failed;
 
@@ -66,11 +60,7 @@ static int test2(void) {
     backtrace_free(state, p, 16, error_callback, NULL);
   }
 
-  printf("%s: unittest backtrace_free NULL\n", failed ? "FAIL" : "PASS");
-
-  if (failed) {
-    ++failures;
-  }
+  check_that("unittest backtrace_free NULL", !failed);
 
   return failures;
 }
@@ -105,7 +95,7 @@ static void set_u32(unsigned char *p, size_t val) {
   p[3] = (val >> 24) & 0xff;
 }
 
-// Callback for test3: save a copy of the file name.
+// Callback for test_file_names: save a copy of the file name.
 
 static int filename_callback(void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
                              const char *filename, int lineno ATTRIBUTE_UNUSED,
@@ -120,8 +110,8 @@ static int filename_callback(void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
 // directory.  The table has "r.c" in the directory "../sub", at address
 // 0x1000, and "m.c" in the compilation directory, at address 0x1010.
 
-static int test3(int version, const char *comp_dir, const char *want_r,
-                 const char *want_m) {
+static int test_file_names(int version, const char *comp_dir,
+                           const char *want_r, const char *want_m) {
   static const unsigned char abbrev[] = {
       1,    0x11, 0,  // DW_TAG_compile_unit, no children
       0x10, 0x17,     // DW_AT_stmt_list, DW_FORM_sec_offset
@@ -168,6 +158,7 @@ static int test3(int version, const char *comp_dir, const char *want_r,
   fileline fileline_fn;
   char got_r[64];
   char got_m[64];
+  char test[64];
   size_t header_length_offset;
   int failed;
 
@@ -236,17 +227,15 @@ static int test3(int version, const char *comp_dir, const char *want_r,
     fileline_fn(dwarf_state, 0x1014, filename_callback, error_callback, got_m);
   }
   if (count != 0 || strcmp(got_r, want_r) != 0 || strcmp(got_m, want_m) != 0) {
-    fprintf(stderr, "test3: got \"%s\" and \"%s\", want \"%s\" and \"%s\"\n",
+    fprintf(stderr,
+            "test_file_names: got \"%s\" and \"%s\", want \"%s\" and \"%s\"\n",
             got_r, got_m, want_r, want_m);
     failed = 1;
   }
 
-  printf("%s: unittest DWARF %d file names in %s\n", failed ? "FAIL" : "PASS",
-         version, comp_dir);
-
-  if (failed) {
-    ++failures;
-  }
+  (void)snprintf(test, sizeof test, "unittest DWARF %d file names in %s",
+                 version, comp_dir);
+  check_that(test, !failed);
 
   return failures;
 }
@@ -286,7 +275,7 @@ static void fake_nosyms(struct backtrace_state *fake_state ATTRIBUTE_UNUSED,
   fake_error_callback(data, "no symbol table", -1);
 }
 
-// Callback for test4: save a copy of the function name.
+// Callback for test_symbol_fallback: save a copy of the function name.
 
 static int symname_callback(void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
                             const char *filename ATTRIBUTE_UNUSED,
@@ -308,13 +297,15 @@ static int symname_callback_moredata(void *vdata, uintptr_t pc,
 // Look up PC in a state that has debug info, but none for PC.  The function
 // name must come from SYMINFO_FN.
 
-static int test4(const char *name, int moredata, syminfo syminfo_fn,
-                 uintptr_t pc, const char *want) {
+static int test_symbol_fallback(const char *name, int moredata,
+                                syminfo syminfo_fn, uintptr_t pc,
+                                const char *want) {
   struct dwarf_sections sections;
   struct backtrace_base_address base_address;
   struct backtrace_state *dwarf_state;
   fileline fileline_fn;
   char got[64];
+  char test[64];
   int failed;
 
   memset(&sections, 0, sizeof sections);
@@ -322,7 +313,8 @@ static int test4(const char *name, int moredata, syminfo syminfo_fn,
   count = 0;
   got[0] = '\0';
   dwarf_state = backtrace_create_state(
-      NULL, (BACKTRACE_SUPPORTS_THREADS | (moredata ? 2 : 0)),
+      NULL,
+      (BACKTRACE_SUPPORTS_THREADS | (moredata ? BACKTRACE_FLAG_MOREDATA : 0)),
       error_callback_create, NULL);
   dwarf_state->syminfo_fn = syminfo_fn;
   failed = !backtrace_dwarf_add(dwarf_state, base_address, &sections, 0, NULL,
@@ -333,17 +325,15 @@ static int test4(const char *name, int moredata, syminfo syminfo_fn,
                 error_callback, got);
   }
   if (count != 0 || strcmp(got, want) != 0) {
-    fprintf(stderr, "test4: got \"%s\" and %u errors, want \"%s\"\n", got,
-            count, want);
+    fprintf(stderr,
+            "test_symbol_fallback: got \"%s\" and %u errors, want \"%s\"\n",
+            got, count, want);
     failed = 1;
   }
 
-  printf("%s: unittest symbol table fallback, %s%s\n", failed ? "FAIL" : "PASS",
-         name, moredata ? " moredata" : "");
-
-  if (failed) {
-    ++failures;
-  }
+  (void)snprintf(test, sizeof test, "unittest symbol table fallback, %s%s",
+                 name, moredata ? " moredata" : "");
+  check_that(test, !failed);
 
   return failures;
 }
@@ -362,17 +352,20 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   state = backtrace_create_state(argv[0], BACKTRACE_SUPPORTS_THREADS,
                                  error_callback_create, NULL);
 
-  test1();
-  test2();
-  test3(4, "/build", "/build/../sub/r.c", "/build/m.c");
-  test3(5, "/build", "/build/../sub/r.c", "/build/m.c");
-  test3(4, ".", "../sub/r.c", "./m.c");
-  test3(5, ".", "../sub/r.c", "./m.c");
+  test_vector_release();
+  test_free_null();
+  test_file_names(4, "/build", "/build/../sub/r.c", "/build/m.c");
+  test_file_names(5, "/build", "/build/../sub/r.c", "/build/m.c");
+  test_file_names(4, ".", "../sub/r.c", "./m.c");
+  test_file_names(5, ".", "../sub/r.c", "./m.c");
   for (i = 0; i < 2; ++i) {
-    test4("symbol", i, fake_syminfo, FAKE_SYMBOL_PC, "fake_symbol");
-    test4("no symbol", i, fake_syminfo, FAKE_SYMBOL_PC + 1, "NULL");
-    test4("no symbol table", i, fake_nosyms, FAKE_SYMBOL_PC, "NULL");
-    test4("no function", i, NULL, FAKE_SYMBOL_PC, "NULL");
+    test_symbol_fallback("symbol", i, fake_syminfo, FAKE_SYMBOL_PC,
+                         "fake_symbol");
+    test_symbol_fallback("no symbol", i, fake_syminfo, FAKE_SYMBOL_PC + 1,
+                         "NULL");
+    test_symbol_fallback("no symbol table", i, fake_nosyms, FAKE_SYMBOL_PC,
+                         "NULL");
+    test_symbol_fallback("no function", i, NULL, FAKE_SYMBOL_PC, "NULL");
   }
 
   exit(failures ? EXIT_FAILURE : EXIT_SUCCESS);

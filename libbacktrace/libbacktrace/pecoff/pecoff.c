@@ -11,6 +11,7 @@
 #include <libbacktrace/private/internal.h>
 #include <libbacktrace/private/platform_config.h>
 
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
@@ -183,8 +184,8 @@ struct coff_symbol {
 // Information to pass to coff_syminfo.
 
 struct coff_syminfo_data {
-  // Symbols for the next module.
-  struct coff_syminfo_data *next;
+  // The link to the symbols of the next module.
+  struct backtrace_list_entry link;
   // The COFF symbols, sorted by address.
   struct coff_symbol *symbols;
   // The number of symbols.
@@ -471,48 +472,10 @@ static int coff_initialize_syminfo(
   backtrace_qsort(coff_symbols, coff_symbol_count, sizeof(struct coff_symbol),
                   coff_symbol_compare);
 
-  sdata->next = NULL;
   sdata->symbols = coff_symbols;
   sdata->count = coff_symbol_count;
 
   return 1;
-}
-
-// Add SDATA to the list in STATE.
-
-static void coff_add_syminfo_data(struct backtrace_state *state,
-                                  struct coff_syminfo_data *sdata) {
-  if (!state->threaded) {
-    struct coff_syminfo_data **pp;
-
-    for (pp = (struct coff_syminfo_data **)(void *)&state->syminfo_data;
-         *pp != NULL; pp = &(*pp)->next) {
-      ;
-    }
-    *pp = sdata;
-  } else {
-    while (1) {
-      struct coff_syminfo_data **pp;
-
-      pp = (struct coff_syminfo_data **)(void *)&state->syminfo_data;
-
-      while (1) {
-        struct coff_syminfo_data *p;
-
-        p = backtrace_atomic_load_pointer(pp);
-
-        if (p == NULL) {
-          break;
-        }
-
-        pp = &p->next;
-      }
-
-      if (__sync_bool_compare_and_swap(pp, NULL, sdata)) {
-        break;
-      }
-    }
-  }
 }
 
 // Compare an ADDR against a coff_symbol for bsearch.  We allocate one
@@ -540,41 +503,23 @@ static void coff_syminfo(
     struct backtrace_state *state, uintptr_t addr,
     backtrace_syminfo_callback callback,
     backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
-  struct coff_syminfo_data *sdata;
+  struct backtrace_list_entry *entry;
   struct coff_symbol *sym = NULL;
   void *mdata;
   struct backtrace_moredata md;
 
   (void)coff_update(state);
 
-  if (!state->threaded) {
-    for (sdata = (struct coff_syminfo_data *)state->syminfo_data; sdata != NULL;
-         sdata = sdata->next) {
-      sym = ((struct coff_symbol *)bsearch(&addr, sdata->symbols, sdata->count,
-                                           sizeof(struct coff_symbol),
-                                           coff_symbol_search));
-      if (sym != NULL) {
-        break;
-      }
-    }
-  } else {
-    struct coff_syminfo_data **pp;
+  for (entry = backtrace_list_load(state, &state->syminfo_data); entry != NULL;
+       entry = backtrace_list_load(state, &entry->next)) {
+    const struct coff_syminfo_data *sdata =
+        (const struct coff_syminfo_data *)entry;
 
-    pp = (struct coff_syminfo_data **)(void *)&state->syminfo_data;
-    while (1) {
-      sdata = backtrace_atomic_load_pointer(pp);
-      if (sdata == NULL) {
-        break;
-      }
-
-      sym = ((struct coff_symbol *)bsearch(&addr, sdata->symbols, sdata->count,
-                                           sizeof(struct coff_symbol),
-                                           coff_symbol_search));
-      if (sym != NULL) {
-        break;
-      }
-
-      pp = &sdata->next;
+    sym = ((struct coff_symbol *)bsearch(&addr, sdata->symbols, sdata->count,
+                                         sizeof(struct coff_symbol),
+                                         coff_symbol_search));
+    if (sym != NULL) {
+      break;
     }
   }
 
@@ -830,7 +775,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
 
     *found_sym = 1;
 
-    coff_add_syminfo_data(state, sdata);
+    backtrace_list_append(state, &state->syminfo_data, &sdata->link);
 
     // The names in the list point into the string table, so it has to stay,
     // even if a later step fails.
@@ -984,7 +929,7 @@ static int coff_module_path(HMODULE handle, wchar_t *path) {
 // Return whether the module HANDLE with PATH was read.  Another DLL may have
 // been loaded at the address of one that is gone.
 
-static int coff_is_known(struct coff_follower *follower, HMODULE handle,
+static int coff_is_known(const struct coff_follower *follower, HMODULE handle,
                          const wchar_t *path) {
   struct coff_known_module *known;
 
@@ -1012,7 +957,8 @@ static void coff_remember(struct backtrace_state *state,
   memcpy(known->path, path, sizeof known->path);
   do {
     known->next = backtrace_atomic_load_pointer(&follower->known);
-  } while (!__sync_bool_compare_and_swap(&follower->known, known->next, known));
+  } while (!backtrace_sync_bool_compare_and_swap(&follower->known, known->next,
+                                                 known));
 }
 
 // Read the module HANDLE unless FOLLOWER knows it.  FOLLOWER is NULL if the
@@ -1112,15 +1058,9 @@ static void coff_add_modules(struct backtrace_state *state,
   backtrace_free(state, modules, size, error_callback, data);
 }
 
-// Error callback for coff_update.  A lookup does not fail because of a DLL
-// that has nothing to do with it.
-
-static void coff_update_error(void *data ATTRIBUTE_UNUSED,
-                              const char *msg ATTRIBUTE_UNUSED,
-                              int errnum ATTRIBUTE_UNUSED) {}
-
 // Read the DLLs that were loaded since the last lookup.  Return whether there
-// were symbols in them.
+// were symbols in them.  Errors are ignored: a lookup does not fail because of
+// a DLL that has nothing to do with it.
 
 static int coff_update(struct backtrace_state *state) {
   struct coff_follower *follower;
@@ -1151,14 +1091,14 @@ static int coff_update(struct backtrace_state *state) {
       coff_add_module(
           state, follower,
           backtrace_atomic_load_pointer(&follower->loaded[i % COFF_LOADED_MAX]),
-          0, coff_update_error, NULL, &fileline_fn, &found_sym);
+          0, backtrace_ignore_error, NULL, &fileline_fn, &found_sym);
     }
   }
   // Some handles were overwritten, maybe while they were read.
   if (__sync_fetch_and_add(&follower->number_loaded, 0) - first >
       COFF_LOADED_MAX) {
-    coff_add_modules(state, follower, 0, coff_update_error, NULL, &fileline_fn,
-                     &found_sym);
+    coff_add_modules(state, follower, 0, backtrace_ignore_error, NULL,
+                     &fileline_fn, &found_sym);
   }
   if (found_sym) {
     backtrace_atomic_store_pointer(&state->syminfo_fn, coff_syminfo);
@@ -1167,8 +1107,8 @@ static int coff_update(struct backtrace_state *state) {
   // Another thread may have read more.
   do {
     read = __sync_fetch_and_add(&follower->number_read, 0);
-  } while ((int)(end - read) > 0 &&
-           !__sync_bool_compare_and_swap(&follower->number_read, read, end));
+  } while ((int)(end - read) > 0 && !backtrace_sync_bool_compare_and_swap(
+                                        &follower->number_read, read, end));
   return found_sym;
 }
 
@@ -1239,7 +1179,7 @@ static void coff_follow(struct backtrace_state *state,
   follower->unregister_func = unregister_func;
 
   // Another thread may initialize STATE at the same time.
-  if (!__sync_bool_compare_and_swap(&state->follower, NULL, follower)) {
+  if (!backtrace_sync_bool_compare_and_swap(&state->follower, NULL, follower)) {
     backtrace_free(state, follower, sizeof *follower, error_callback, data);
     return;
   }
@@ -1251,8 +1191,8 @@ static void coff_follow(struct backtrace_state *state,
 
   do {
     follower->next = backtrace_atomic_load_pointer(&coff_followers);
-  } while (
-      !__sync_bool_compare_and_swap(&coff_followers, follower->next, follower));
+  } while (!backtrace_sync_bool_compare_and_swap(&coff_followers,
+                                                 follower->next, follower));
 }
 
 // Runs when the module with this copy of libbacktrace is unloaded, which can

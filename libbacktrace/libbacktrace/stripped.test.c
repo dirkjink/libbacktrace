@@ -17,43 +17,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Used to collect moredata info from backtraces.
-
-struct mdinfo {
-  int decl_lineno;
-};
-
-// We pass a pointer to this as the data field to the backtrace
-// functions.
-
-struct mddata {
-  struct bdata bdata;
-  struct mdinfo *mdall;
-};
-
-// backtrace_full_callback with moredata flag.
-
-static int md_callback_one(void *vdata, uintptr_t pc, const char *filename,
-                           int lineno, const char *function) {
-  struct backtrace_moredata *md = (struct backtrace_moredata *)vdata;
-  struct mddata *mddata = (struct mddata *)md->backtrace_data;
-  struct bdata *data = &mddata->bdata;
-
-  if (md->backtrace_version != BACKTRACE_MOREDATA_VERSION) {
-    fprintf(stderr,
-            "md_callback_one: wrong moredata version: got %u, want %u\n",
-            md->backtrace_version, BACKTRACE_MOREDATA_VERSION);
-    data->failed = 1;
-    return 1;
-  }
-
-  if (data->index < data->max) {
-    mddata->mdall[data->index].decl_lineno = md->backtrace_decl_lineno;
-  }
-
-  return callback_one((void *)data, pc, filename, lineno, function);
-}
-
 // The check function for a stripped executable.
 
 static void stripped_check(const char *name, int index, const struct info *all,
@@ -83,14 +46,14 @@ static void stripped_check(const char *name, int index, const struct info *all,
   }
 }
 
-static int test1(int mdtest)
+static int test_full(int mdtest)
     __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
 static int f2(int mdtest, int f1line)
     __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 static int f3(int mdtest, int f1line, int f2line)
     __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
-static int test1(int mdtest) { return f2(mdtest, __LINE__) + 1; }
+static int test_full(int mdtest) { return f2(mdtest, __LINE__) + 1; }
 
 static int f2(int mdtest, int f1line) {
   return f3(mdtest, f1line, __LINE__) + 2;
@@ -127,27 +90,25 @@ static int f3(int mdtest, int f1line ATTRIBUTE_UNUSED,
   failed = mdtest ? mddata.bdata.failed : bdata.failed;
 
   if (i != 0) {
-    fprintf(stderr, "test1: unexpected return value %d\n", i);
+    fprintf(stderr, "test_full: unexpected return value %d\n", i);
     failed = 1;
   }
 
   index = mdtest ? mddata.bdata.index : bdata.index;
   if (index < 3) {
-    fprintf(stderr, "test1: not enough frames; got %zu, expected at least 3\n",
+    fprintf(stderr,
+            "test_full: not enough frames; got %zu, expected at least 3\n",
             index);
     failed = 1;
   }
 
-  stripped_check("test1", 0, all, "f3", &failed);
-  stripped_check("test1", 1, all, "f2", &failed);
-  stripped_check("test1", 2, all, "test1", &failed);
+  stripped_check("test_full", 0, all, "f3", &failed);
+  stripped_check("test_full", 1, all, "f2", &failed);
+  stripped_check("test_full", 2, all, "test_full", &failed);
 
-  printf("%s: backtrace_full noinline%s\n", failed ? "FAIL" : "PASS",
-         mdtest ? " mdtest" : "");
-
-  if (failed) {
-    ++failures;
-  }
+  check_that(
+      mdtest ? "backtrace_full noinline mdtest" : "backtrace_full noinline",
+      !failed);
 
   return failures;
 }
@@ -163,7 +124,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
                                  error_callback_create, NULL);
 
 #if BACKTRACE_SUPPORTED
-  test1(0);
+  test_full(0);
 #endif
 
   state = backtrace_create_state(
@@ -171,7 +132,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
       error_callback_create, NULL);
 
 #if BACKTRACE_SUPPORTED
-  test1(1);
+  test_full(1);
 #endif
 
   exit(failures ? EXIT_FAILURE : EXIT_SUCCESS);

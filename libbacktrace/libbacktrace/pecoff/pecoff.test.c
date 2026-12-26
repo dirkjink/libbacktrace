@@ -35,7 +35,27 @@ enum { FILE_FLAGS_MIN = 0 };
 
 #endif  // !defined(HAVE_WINDOWS_H)
 
-enum { IMAGE_BASE = 0x400000, SECTION = 0x1000 };
+enum {
+  IMAGE_BASE = 0x400000,
+  SECTION = 0x1000,
+
+  // Positions in the files. The DOS header is longer than needed.
+  PE_SIGNATURE = 0x80,
+  COFF_HEADER = PE_SIGNATURE + 4,
+  COFF_SYMBOLS = COFF_HEADER + 8,
+  COFF_SYMBOL_COUNT = COFF_HEADER + 12,
+  OPTIONAL_HEADER = COFF_HEADER + 20,
+  OPTIONAL_SIZE_32 = 224,
+  OPTIONAL_SIZE_64 = 240,
+  // The section headers of a file with PE32+.
+  SECTION_HEADERS_64 = OPTIONAL_HEADER + OPTIONAL_SIZE_64,
+  SECTION_HEADER_SIZE = 40,
+
+  // Offsets in a section header.
+  VIRTUAL_SIZE = 8,
+  RAW_SIZE = 16,
+  RAW_OFFSET = 20,
+};
 
 static void put_symbol(struct object_file *file, uint32_t value,
                        uint32_t type) {
@@ -51,15 +71,14 @@ static void put_symbol(struct object_file *file, uint32_t value,
 // string table, and a variable in between.
 static struct object_file pe_file(int is_64) {
   const uint32_t function = 0x20;
-  const uint32_t header = 0x80;
-  const uint32_t optional_size = is_64 ? 240 : 224;
-  const uint32_t optional = header + 4 + 20;
-  const uint32_t symbols = optional + optional_size + 40;
+  const uint32_t optional_size = is_64 ? OPTIONAL_SIZE_64 : OPTIONAL_SIZE_32;
+  const uint32_t symbols =
+      OPTIONAL_HEADER + optional_size + SECTION_HEADER_SIZE;
   struct object_file file = {.size = 0};
 
   object_file_put_text(&file, "MZ", 0x3c);
-  object_file_put(&file, header, 4);
-  object_file_pad(&file, header);
+  object_file_put(&file, PE_SIGNATURE, 4);
+  object_file_pad(&file, PE_SIGNATURE);
   object_file_put_text(&file, "PE", 4);
 
   object_file_put(&file, is_64 ? 0x8664 : 0x14c, 2);  // machine
@@ -71,9 +90,9 @@ static struct object_file pe_file(int is_64) {
   object_file_put(&file, 0, 2);  // characteristics
 
   object_file_put(&file, is_64 ? 0x20b : 0x10b, 2);  // magic: PE32+ or PE32
-  object_file_pad(&file, optional + (is_64 ? 24 : 28));
+  object_file_pad(&file, OPTIONAL_HEADER + (is_64 ? 24 : 28));
   object_file_put(&file, IMAGE_BASE, is_64 ? 8 : 4);
-  object_file_pad(&file, optional + optional_size);
+  object_file_pad(&file, OPTIONAL_HEADER + optional_size);
 
   object_file_put_text(&file, ".text", 8);
   object_file_put(&file, 0x100, 4);  // virtual size
@@ -101,10 +120,8 @@ static struct object_file pe_debug_file(int is_64) {
       ".debug_ranges",      ".debug_str",      ".debug_addr",
       ".debug_str_offsets", ".debug_line_str", ".debug_rnglists"};
   static struct dwarf_unit_sections sections;
-  const uint32_t header = 0x80;
-  const uint32_t optional_size = is_64 ? 240 : 224;
-  const uint32_t optional = header + 4 + 20;
-  const uint32_t headers = optional + optional_size;
+  const uint32_t optional_size = is_64 ? OPTIONAL_SIZE_64 : OPTIONAL_SIZE_32;
+  const uint32_t headers = OPTIONAL_HEADER + optional_size;
   struct unit_options options = plain_unit(5, IMAGE_BASE + SECTION);
   struct object_file file = {.size = 0};
   size_t offsets[DEBUG_MAX];
@@ -116,8 +133,8 @@ static struct object_file pe_debug_file(int is_64) {
   (void)add_unit(&sections, &options);
 
   object_file_put_text(&file, "MZ", 0x3c);
-  object_file_put(&file, header, 4);
-  object_file_pad(&file, header);
+  object_file_put(&file, PE_SIGNATURE, 4);
+  object_file_pad(&file, PE_SIGNATURE);
   object_file_put_text(&file, "PE", 4);
   object_file_put(&file, is_64 ? 0x8664 : 0x14c, 2);
   object_file_put(&file, DEBUG_MAX, 2);
@@ -125,21 +142,21 @@ static struct object_file pe_debug_file(int is_64) {
   object_file_put(&file, optional_size, 2);
   object_file_put(&file, 0, 2);
   object_file_put(&file, is_64 ? 0x20b : 0x10b, 2);
-  object_file_pad(&file, optional + (is_64 ? 24 : 28));
+  object_file_pad(&file, OPTIONAL_HEADER + (is_64 ? 24 : 28));
   object_file_put(&file, IMAGE_BASE, is_64 ? 8 : 4);
-  object_file_pad(&file, headers + ((size_t)DEBUG_MAX * 40));
+  object_file_pad(&file, headers + ((size_t)DEBUG_MAX * SECTION_HEADER_SIZE));
   put_debug_sections(&file, &sections, offsets);
 
   strings = file.size;
-  object_file_set(&file, header + 4 + 8, strings, 4);
+  object_file_set(&file, COFF_SYMBOLS, strings, 4);
   object_file_put(&file, 0, 4);
   for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
-    const size_t at = headers + (i * 40);
+    const size_t at = headers + (i * SECTION_HEADER_SIZE);
     const size_t name = object_file_put_string(&file, names[i]) - strings;
     (void)snprintf((char *)file.data + at, 8, "/%u", (unsigned)name);
-    object_file_set(&file, at + 8, sections.data[i].size, 4);
-    object_file_set(&file, at + 16, sections.data[i].size, 4);
-    object_file_set(&file, at + 20, offsets[i], 4);
+    object_file_set(&file, at + VIRTUAL_SIZE, sections.data[i].size, 4);
+    object_file_set(&file, at + RAW_SIZE, sections.data[i].size, 4);
+    object_file_set(&file, at + RAW_OFFSET, offsets[i], 4);
   }
   object_file_set(&file, strings, file.size - strings, 4);
   return file;
@@ -175,7 +192,7 @@ static void test_files(const char *path) {
     check_inlined_line("inlined line", &result);
     result = object_file_syminfo(&file, path, start);
     check_error("no symbol table", &result, "no symbol table in PE/COFF");
-    object_file_set(&file, 0x80 + 24, 0, 2);
+    object_file_set(&file, OPTIONAL_HEADER, 0, 2);
     result = object_file_syminfo(&file, path, start);
     check_error("optional header", &result, "bad magic");
   }
@@ -202,7 +219,9 @@ static void test_unused_string_table(const char *path) {
   struct object_file file = pe_debug_file(1);
 
   for (size_t i = 0; i < (size_t)DEBUG_MAX; ++i) {
-    object_file_set(&file, 0x80 + 4 + 20 + 240 + (i * 40) + 8, 0, 4);
+    object_file_set(
+        &file, SECTION_HEADERS_64 + (i * SECTION_HEADER_SIZE) + VIRTUAL_SIZE, 0,
+        4);
   }
   check_that("nothing is kept of a file without symbols and DWARF",
              object_file_kept_blocks(&file, path, IMAGE_BASE + SECTION) == 1);
@@ -213,10 +232,9 @@ static void test_unused_string_table(const char *path) {
 // The name of a DWARF section, cut off after the 8 bytes of a section header.
 static void test_similar_section_name(const char *path) {
   struct object_file file = pe_debug_file(1);
-  const size_t name = 0x80 + 4 + 20 + 240;
   struct lookup result;
 
-  memcpy(file.data + name, ".debug_i", 8);
+  memcpy(file.data + SECTION_HEADERS_64, ".debug_i", 8);
   result = object_file_pcinfo(&file, path, IMAGE_BASE + SECTION + 4);
   check_frame("section with a similar name", &result, 0, 1, "", 0, "");
 }
@@ -227,8 +245,8 @@ static void test_similar_section_name(const char *path) {
 // file, where the name of a DWARF section is at the same place.
 static void test_section_name_out_of_range(const char *path) {
   const struct object_file file = pe_file(1);
-  const size_t section = 0x80 + 4 + 20 + 240;
-  const size_t symbols = section + 40;
+  const size_t section = SECTION_HEADERS_64;
+  const size_t symbols = section + SECTION_HEADER_SIZE;
   const size_t page = 0x1000;
   const size_t place = 0x300;
   const size_t strings = 20;
@@ -240,12 +258,12 @@ static void test_section_name_out_of_range(const char *path) {
   object_file_pad(&changed, place);
   (void)object_file_put_string(&changed, ".debug_info");
   object_file_pad(&changed, page - (file.size - symbols));
-  object_file_set(&changed, 0x80 + 4 + 8, changed.size, 4);
+  object_file_set(&changed, COFF_SYMBOLS, changed.size, 4);
   object_file_put_bytes(&changed, file.data + symbols, file.size - symbols);
   (void)snprintf(name, sizeof name, "/%u", (unsigned)(strings + place));
   memcpy(changed.data + section, name, 8);
   // At the start of the file, where no DWARF section can be.
-  object_file_set(&changed, section + 16, 0x10, 4);
+  object_file_set(&changed, section + RAW_SIZE, 0x10, 4);
   result = object_file_syminfo(&changed, path, IMAGE_BASE + SECTION + 0x40);
   check_symbol("section name behind the string table", &result,
                "second_function", IMAGE_BASE + SECTION + 0x40);
@@ -255,17 +273,18 @@ static void test_section_name_out_of_range(const char *path) {
 // DWARF in a version that does not exist.
 static void test_unusable_dwarf(const char *path) {
   const struct object_file debug = pe_debug_file(1);
-  const size_t debug_info = 0x80 + 4 + 20 + 240 + ((size_t)DEBUG_MAX * 40);
+  const size_t debug_info =
+      SECTION_HEADERS_64 + ((size_t)DEBUG_MAX * SECTION_HEADER_SIZE);
   struct object_file file = debug;
   struct lookup result;
   uint32_t strings;
 
-  memcpy(&strings, debug.data + 0x80 + 4 + 8, sizeof strings);
+  memcpy(&strings, debug.data + COFF_SYMBOLS, sizeof strings);
   file.size = strings;
   object_file_put_text(&file, "_first", 8);
   put_symbol(&file, 0x10, 0x20);
   object_file_put_bytes(&file, debug.data + strings, debug.size - strings);
-  object_file_set(&file, 0x80 + 4 + 12, 1, 4);  // number of symbols
+  object_file_set(&file, COFF_SYMBOL_COUNT, 1, 4);
   object_file_set(&file, debug_info + 4, 99, 2);
   result = object_file_syminfo(&file, path, IMAGE_BASE + 0x18);
   check_that("the symbols stay if the DWARF cannot be used",
@@ -278,12 +297,13 @@ static void test_unusable_dwarf(const char *path) {
 // bits, its end must not become smaller than its start.
 static void test_far_section(const char *path) {
   struct object_file file = pe_debug_file(1);
-  const size_t header = 0x80 + 4 + 20 + 240 + ((size_t)(DEBUG_MAX - 1) * 40);
+  const size_t header =
+      SECTION_HEADERS_64 + ((size_t)(DEBUG_MAX - 1) * SECTION_HEADER_SIZE);
   struct lookup result;
 
-  object_file_set(&file, header + 8, 0x80000010, 4);
-  object_file_set(&file, header + 16, 0x80000010, 4);
-  object_file_set(&file, header + 20, 0x80000000, 4);
+  object_file_set(&file, header + VIRTUAL_SIZE, 0x80000010, 4);
+  object_file_set(&file, header + RAW_SIZE, 0x80000010, 4);
+  object_file_set(&file, header + RAW_OFFSET, 0x80000000, 4);
   result = object_file_pcinfo(&file, path, IMAGE_BASE + SECTION + 4);
   check_that("debug section behind the end of the file",
              result.calls == 0 && result.errors == 1);

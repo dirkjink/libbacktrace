@@ -121,13 +121,14 @@ extern void object_file_fail_allocations(const struct object_file *file,
 extern uint64_t object_file_kept_blocks(const struct object_file *file,
                                         const char *path, uintptr_t address);
 // Make each allocation of this lookup fail alone. Whether each time it leaves
-// at most the state, or LEAST to MOST blocks, or as many as without a failure.
-// Prints what is not so.
-extern int object_file_keeps_little(const struct object_file *file,
-                                    const char *path, uintptr_t address,
-                                    uint64_t least, uint64_t most);
+// at most the state, or as many blocks as without a failure, or one of the
+// COUNT numbers in ALLOWED. Prints what is not so.
+extern int object_file_keeps_only(const struct object_file *file,
+                                  const char *path, uintptr_t address,
+                                  const uint64_t *allowed, size_t count);
 
-// Each check prints a line with PASS or FAIL and TEST, and counts a failure.
+// Each check prints a line with PASS or FAIL and TEST, and counts a failure, as
+// check_that() in testlib.h does.
 
 // Passes if RESULT is the symbol NAME (or no symbol, if NAME is NULL) with
 // VALUE and without an error.
@@ -140,5 +141,3 @@ extern void check_frame(const char *test, const struct lookup *result,
 // Passes if RESULT is one error with MESSAGE in its text.
 extern void check_error(const char *test, const struct lookup *result,
                         const char *message);
-// Passes if PASSED is not 0.
-extern void check_that(const char *test, int passed);

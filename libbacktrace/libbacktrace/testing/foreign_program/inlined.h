@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Inline functions of the program in main.c, see there.
+// Inline functions of the program in main.c, see there.  Included with quotes:
+// the program is compiled without a path for headers.
 
-#ifndef LIBBACKTRACE_TESTING_FOREIGN_PROGRAM_INLINED_H_
-#define LIBBACKTRACE_TESTING_FOREIGN_PROGRAM_INLINED_H_
+#pragma once
 
 // Every access to it leaves an instruction, also in optimized code.
 extern volatile int shared_value;
@@ -22,5 +22,3 @@ static inline __attribute__((always_inline)) int middle(int x) {
   return inner(x ^ 3);  // AT middle_calls_inner
 }
 // END middle
-
-#endif  // LIBBACKTRACE_TESTING_FOREIGN_PROGRAM_INLINED_H_

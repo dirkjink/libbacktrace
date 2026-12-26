@@ -33,6 +33,8 @@ find_package(libbacktrace 1.0 CONFIG REQUIRED)
 target_link_libraries(app PRIVATE backtrace::backtrace)
 ```
 
+A short example of how to use the library:
+
 ```c
 #include <libbacktrace/backtrace.h>
 

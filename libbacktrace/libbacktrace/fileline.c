@@ -361,6 +361,9 @@ int backtrace_syminfo(struct backtrace_state *state, uintptr_t addr,
 // What backtrace_symbol_fileline passes through the symbol lookup.
 
 struct symbol_fileline_data {
+  // See backtrace_init_own_data.
+  struct backtrace_moredata own;
+  const struct backtrace_state *state;
   backtrace_full_callback callback;
   backtrace_error_callback error_callback;
   void *data;
@@ -373,25 +376,11 @@ static void symbol_fileline_callback(void *data, uintptr_t pc,
                                      const char *symname,
                                      uintptr_t symval ATTRIBUTE_UNUSED,
                                      uintptr_t symsize ATTRIBUTE_UNUSED) {
-  struct symbol_fileline_data *sdata = (struct symbol_fileline_data *)data;
+  struct symbol_fileline_data *sdata =
+      (struct symbol_fileline_data *)backtrace_own_data(data);
 
-  sdata->ret = sdata->callback(sdata->data, pc, NULL, 0, symname);
-}
-
-// The same for a state that passes a struct backtrace_moredata.
-
-static void symbol_fileline_callback_moredata(
-    void *data, uintptr_t pc, const char *symname,
-    uintptr_t symval ATTRIBUTE_UNUSED, uintptr_t symsize ATTRIBUTE_UNUSED) {
-  struct backtrace_moredata *md = (struct backtrace_moredata *)data;
-  struct symbol_fileline_data *sdata;
-  struct backtrace_moredata callback_md;
-
-  sdata = (struct symbol_fileline_data *)md->backtrace_data;
-  memset(&callback_md, 0, sizeof callback_md);
-  callback_md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-  callback_md.backtrace_data = sdata->data;
-  sdata->ret = sdata->callback(&callback_md, pc, NULL, 0, symname);
+  sdata->ret = backtrace_report_frame(sdata->state, sdata->callback,
+                                      sdata->data, pc, NULL, 0, symname, 0, 0);
 }
 
 static void symbol_fileline_error(void *data, const char *msg, int errnum) {
@@ -422,13 +411,13 @@ int backtrace_symbol_fileline(struct backtrace_state *state, uintptr_t pc,
     return 0;
   }
 
+  backtrace_init_own_data(&sdata.own);
+  sdata.state = state;
   sdata.callback = callback;
   sdata.error_callback = error_callback;
   sdata.data = data;
   sdata.ret = 0;
-  syminfo_fn(state, pc,
-             state->moredata ? symbol_fileline_callback_moredata
-                             : symbol_fileline_callback,
-             symbol_fileline_error, &sdata);
+  syminfo_fn(state, pc, symbol_fileline_callback, symbol_fileline_error,
+             &sdata);
   return sdata.ret;
 }

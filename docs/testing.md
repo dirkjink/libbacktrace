@@ -109,7 +109,7 @@ Several kinds of tests share the work:
 | [Programs for other systems](#foreign-programs) | one program, built by several compilers | that the readers understand today's compilers | 64-bit Linux |
 | [Files of other tools](#object-testfiles) | files that other people built | that they understand tools that are not at hand | 64-bit little-endian |
 | [Parts of the library](#parts) | data in memory | sorting, allocation, decompression, DWARF | every system |
-| [Fuzzing](#fuzzing) | arbitrary bytes | that no input leads to a crash or an endless loop | ELF systems |
+| [Fuzzing](#fuzzing) | arbitrary bytes | that no input leads to a crash, an endless loop or memory that is left | Linux and other ELF systems, for all formats |
 | [Functional tests](#functional) | an installed library | that a user can link and call it | the system of the build |
 
 One build of the library reads one file format. The tests build it several more
@@ -367,8 +367,9 @@ codespell <files>
 
 ## Fuzzing {#fuzzing}
 
-A fuzz target (`*.fuzz.c`) gives arbitrary bytes to the DWARF reader or to a
-decompressor. In a normal run, it only replays the files in
+A fuzz target (`*.fuzz.c`) gives arbitrary bytes to the DWARF reader, to a
+decompressor, or as a whole file to the reader of ELF, Mach-O or PE/COFF. The first
+8 bytes of such a file are the address to look up. In a normal run, it only replays the files in
 `libbacktrace/fuzz/corpus/<target>/`. The search for new inputs needs Clang and, on Ubuntu,
 the package `libclang-rt-20-dev`:
 

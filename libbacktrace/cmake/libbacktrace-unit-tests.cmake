@@ -162,13 +162,11 @@ endif()
 foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown)
   string(REGEX MATCH "^[a-z]+" base ${format})
   string(REGEX MATCH "[0-9]+$" size ${format})
-  libbacktrace_add_variant(format_${format} ${libbacktrace_unwind_sources} libbacktrace/${base}/${base}.c
-    ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})
   if(size)
+    libbacktrace_add_variant(format_${format} ${libbacktrace_unwind_sources} libbacktrace/elf/elf.c
+      ${libbacktrace_view_sources} ${libbacktrace_alloc_sources})
     target_compile_definitions(libbacktrace_format_${format} PRIVATE BACKTRACE_ELF_SIZE=${size})
   endif()
-  libbacktrace_add_unit_test(libbacktrace/format.test.c VARIANT ${format}
-    LIBRARY libbacktrace_format_${format})
 
   foreach(alloc IN ITEMS "" alloc)
     set(variant ${size})
@@ -203,6 +201,13 @@ foreach(format IN ITEMS elf_32 elf_64 macho pecoff unknown)
       DEFINITIONS ${definitions}
       SOURCES ${libbacktrace_object_file_sources})
   endforeach()
+
+  if(NOT size)
+    # Only the crafted ELF files need other definitions than the test program.
+    add_library(libbacktrace_format_${format} ALIAS libbacktrace_crafted_${format})
+  endif()
+  libbacktrace_add_unit_test(libbacktrace/format.test.c VARIANT ${format}
+    LIBRARY libbacktrace_format_${format})
 endforeach()
 
 # --- Files of other tools ---------------------------------------------------------------

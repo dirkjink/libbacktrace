@@ -35,6 +35,10 @@ struct backtrace_state;
 /// passed as -1 if there is no symbol table, but the function requires a
 /// symbol table (e.g., backtrace_syminfo()). This may be used as a signal that
 /// some other approach should be tried.
+///
+/// An error does not mean that there is no result: if only a part of the debug
+/// info cannot be read, such as a unit in an unsupported version, the first
+/// lookup reports this once for each module, and goes on with the rest.
 /// \param data The argument passed to the function that calls this one.
 /// \param msg An error message; the buffer may become invalid after this
 /// function returns.
@@ -93,11 +97,11 @@ enum backtrace_flags {
 /// `<libbacktrace/backtrace_supported.h>` defines BACKTRACE_SUPPORTS_MOREDATA
 /// as 1 for versions of libbacktrace that support the MOREDATA flag.
 ///
-/// Calling this function allocates resources that cannot be freed. There is no
-/// backtrace_free_state function. The state is used to cache information that
-/// is expensive to recompute. Programs are expected to call this function at
-/// most once and to save the return value for all later calls to backtrace
-/// functions.
+/// The state is used to cache information that is expensive to recompute.
+/// Programs are expected to create a state for the running program at most once
+/// and to save the return value for all later calls to backtrace functions: its
+/// resources cannot be freed. A state with the FILE_ONLY flag can be freed with
+/// backtrace_free_state().
 /// \param filename The path name of the executable file, in a permanent
 /// buffer; if it is NULL the library will try system-specific path names,
 /// which is an error with the FILE_ONLY flag.
@@ -107,6 +111,19 @@ enum backtrace_flags {
 /// \return A state pointer on success, NULL on error.
 LIBBACKTRACE_EXPORT extern struct backtrace_state *backtrace_create_state(
     const char *filename, int flags, backtrace_error_callback error_callback,
+    void *data);
+
+/// \brief Frees a state that was created with the FILE_ONLY flag.
+///
+/// The state must not be used any more, and no other thread may be using it.
+/// Names that a callback got from it are invalid afterwards. For a state
+/// without the FILE_ONLY flag, this reports an error and changes nothing.
+/// \param state The state from backtrace_create_state(), or NULL, which does
+/// nothing.
+/// \param error_callback Called if an error occurs.
+/// \param data Passed to \p error_callback.
+LIBBACKTRACE_EXPORT extern void backtrace_free_state(
+    struct backtrace_state *state, backtrace_error_callback error_callback,
     void *data);
 
 /// \brief The type of the callback argument to backtrace_full() and

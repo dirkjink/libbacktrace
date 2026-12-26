@@ -5,8 +5,8 @@
 #pragma once
 
 // An allocator for the fuzz targets, linked in place of alloc.c or mmap.c:
-// the library never releases a state, so everything an input has allocated is
-// released here before the next one.
+// the internal functions run without a state that could be freed, so everything
+// an input has allocated is released here before the next one.
 
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
@@ -20,3 +20,6 @@ extern void fuzz_ignore_error(void *data, const char *msg, int errnum);
 
 // Releases everything allocated since the last call.
 extern void fuzz_release_all(void);
+
+// Whether something is allocated.
+extern int fuzz_has_blocks(void);

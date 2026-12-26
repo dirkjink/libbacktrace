@@ -7,7 +7,7 @@
 # Contributes sources, unit tests and fuzz targets to the package target
 # only: the target, its file sets and all properties are owned by the package
 # root.
-target_sources(libbacktrace PRIVATE elf.c)
+target_sources(libbacktrace PRIVATE elf.c elf_decompress.c)
 
 if(libbacktrace_unit_tests OR LIBBACKTRACE_FUZZING)
   libbacktrace_add_fuzz_target(elf_lzma.fuzz.c)

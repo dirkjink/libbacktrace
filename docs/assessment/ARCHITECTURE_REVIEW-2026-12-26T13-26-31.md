@@ -141,7 +141,7 @@ None.
 
 ### 🟡 Medium
 
-- [ ] **1.** [`./libbacktrace/libbacktrace/backtrace.h:96-100`, `struct backtrace_state`] Medium, confidence high, Under-engineering, Runtime Responsibility
+- [x] **1.** [`./libbacktrace/libbacktrace/backtrace.h:96-100`, `struct backtrace_state`] Medium, confidence high, Under-engineering, Runtime Responsibility
   - **Short description** — A state can never be released, but `BACKTRACE_FLAG_FILE_ONLY` makes one state per file the normal use. Programs that look into several files grow with each one.
   - **Actual structure** — The state keeps file views, symbol arrays, units, lines and functions for its whole life. The readers hold the views in local variables and drop them once the data refers to them, so the state does not know what it owns. No function releases a state.
   - **Solved problem / justification** — For the running program the design is right: one state per process, read by threads and signal handlers without a lock. Upstream has the same contract. This does not cover a state for a file that is not running; this fork added the flag (`c94e3f0`), and upstream does not have it. Checked: header, usage guide, decision 0001.
@@ -149,8 +149,9 @@ None.
   - **Evidence** — `./libbacktrace/libbacktrace/backtrace.h:96-100`; `./docs/usage.md:425,448`; `./libbacktrace/cmake/libbacktrace-test-functions.cmake` (`detect_leaks=0`, with the reason); `./libbacktrace/libbacktrace/testing/fuzz_alloc.c` (116 lines); decision 0001, TEST-8. Lost memory therefore has to be found by review: `52494e8` and `770b059` fixed such cases.
   - **Proportionate alternative** — Let the state record the memory and views it keeps, and offer a release function for states of a single file, with the rule that no other call may use the state any more. The cost is one record per kept view and a new public function.
   - **Reversibility** — Adding a function breaks no caller. Waiting makes it dearer: each new reader feature adds memory that is not recorded.
+  - **Result** — **Fixed.** `backtrace_free_state()` releases the state of a single file; the state records its memory and views for that. For any other state it reports an error. The tests check that no memory is left, also after each failing allocation.
 
-- [ ] **2.** [`./libbacktrace/libbacktrace/elf/elf.c:6236`, `elf_add()`] Medium, confidence medium, Under-engineering, Boundaries & Responsibilities
+- [x] **2.** [`./libbacktrace/libbacktrace/elf/elf.c:6236`, `elf_add()`] Medium, confidence medium, Under-engineering, Boundaries & Responsibilities
   - **Short description** — One function of about 600 lines reads five kinds of ELF file. Which kind it is follows from a combination of 17 parameters. Whoever changes one role must check the others.
   - **Actual structure** — The roles are program, loaded module, separate debug file, common debug file and embedded `.gnu_debugdata`. They are expressed by `exe`, `debuginfo`, `fileline_entry`, `memory` and the build ID. The function calls itself for the last three. `found_sym` and `found_dwarf` are reset or accumulated depending on `debuginfo`.
   - **Solved problem / justification** — All roles share the container format, and the contract is documented in detail above the function. A common function is justified; encoding the role in flags and shared output values is not required by it.
@@ -158,8 +159,9 @@ None.
   - **Evidence** — Signature and contract at `./libbacktrace/libbacktrace/elf/elf.c:6210-6251`; calls in `elf_add_debugfile()`, at line 6565, in `phdr_callback()` and in `backtrace_initialize()`. One example of the coupling: `elf_add_debugfile()` judges a debug file by `*found_dwarf`, which its common file sets as well. Whether this can give a wrong result was not tested; that belongs into a defect analysis.
   - **Proportionate alternative** — Describe the input (source, role, expected build ID) and the result of one file in two small structures, and let the caller combine results. Loading and decompressing the debug sections could become a step of its own, as the section scan already is.
   - **Reversibility** — Internal to one file. It makes porting upstream changes to this function harder; formatting and names differ already.
+  - **Result** — **Fixed.** `struct elf_source` describes the file with its role, `struct elf_result` what was found in this file alone, and the callers combine the results. Loading the debug sections is a step of its own. A debug file no longer counts because of what its common file has.
 
-- [ ] **3.** [`./libbacktrace/libbacktrace/dwarf.c:2702`, `build_address_map()`] Medium, confidence medium, Under-engineering, Boundaries & Responsibilities
+- [x] **3.** [`./libbacktrace/libbacktrace/dwarf.c:2702`, `build_address_map()`] Medium, confidence medium, Under-engineering, Boundaries & Responsibilities
   - **Short description** — One unit that cannot be read costs the whole module its lines. A program with a single object file in an unknown DWARF version loses the lines of all its other code.
   - **Actual structure** — Loading walks all unit headers and gives up at the first error. Reading lines and functions happens later, per unit, and there a bad unit affects only itself.
   - **Solved problem / justification** — After a wrong length, the next unit cannot be found; giving up is right there. This does not cover errors inside a unit whose length was valid: the reader has already moved on to the next unit before it checks the version. The header describes the message for an unsupported version, but not that it affects units in a known version.
@@ -167,8 +169,9 @@ None.
   - **Evidence** — `advance(&info, len)` precedes the check that ends in `./libbacktrace/libbacktrace/dwarf.c:2761`, followed by `goto fail`; the same exit serves abbreviations and address ranges. Per-unit containment: `read_unit_code()` with `unusable_unit_code`. How often such mixed programs occur is not known, hence the medium confidence.
   - **Proportionate alternative** — Report the error and skip the unit if its bounds are known; give up only if they are not. The caller then gets an error although lines are available, which the contract would have to say.
   - **Reversibility** — Local to the loader. The visible change is more results and possibly several errors per module.
+  - **Result** — **Fixed.** A unit that cannot be read is left out, and the first such error of a module is reported. The module fails only if no unit is left or the end of a unit is unknown. With that, an error before a frame no longer counts as a skipped frame.
 
-- [ ] **4.** [`./README.md:132-134`, `./docs/TOOLSET.md:8-30,79`] Medium, confidence high, Drift, Consistency
+- [x] **4.** [`./README.md:132-134`, `./docs/TOOLSET.md:8-30,79`] Medium, confidence high, Drift, Consistency
   - **Short description** — The documents give different answers to the question which platforms are supported, and the evidence recorded for macOS and fuzzing is outdated.
   - **Actual structure** — The README says that the library supports the BSDs, macOS and AIX. The toolset page counts only what was run as supported and lists AIX, the BSDs and FDPIC as not tested. CI can skip macOS without failing the required check, if GitHub has no runner.
   - **Solved problem / justification** — The rule (TOOL-1) and the exception for macOS (decision 0001) are sensible. The README sentence comes from upstream and dates from July 2024; no rule covers the contradiction.
@@ -176,8 +179,9 @@ None.
   - **Evidence** — For macOS, the page names a run for `c545d3d` with 50 of 52 tests. Since then the job passed several times, last on `master` for `5f1d773` (run 51938778041). After that, `770b059` and `52494e8` changed code that macOS uses, `macho.c` among it, and the macOS job for this content was cancelled. So the page is too pessimistic about the past and nothing proves the present state. The page also says that the nightly fuzz workflow has not run; it succeeded on 2026-12-25 and 2026-12-26.
   - **Proportionate alternative** — State support in one place, distinguish "proven", "expected to work" and "not supported", and link to it from the README. For macOS, link to the CI history instead of naming one run.
   - **Reversibility** — Text only. The cost of waiting grows with the first release, when the README becomes a promise to users.
+  - **Result** — **Fixed.** The README was corrected together with question 12. The toolset page now links to the CI runs for macOS, and says that the fuzz targets run every night.
 
-- [ ] **5.** [`./CMakePresets.policy.json:25-28`, `./vcpkg.json`, `./.github/actions/setup-vcpkg/`] Medium, confidence high, Over-engineering, Dependencies & Build Topology
+- [x] **5.** [`./CMakePresets.policy.json:25-28`, `./vcpkg.json`, `./.github/actions/setup-vcpkg/`] Medium, confidence high, Over-engineering, Dependencies & Build Topology
   - **Short description** — The project has no dependencies, yet every preset needs a package manager. Contributors must install vcpkg, and nearly every CI job sets it up.
   - **Actual structure** — All presets inherit the vcpkg toolchain and need `VCPKG_ROOT`. Two composite actions fetch, cache and save vcpkg. The manifest contains only name, version and license.
   - **Solved problem / justification** — Decision 0001 follows the template "in full", and the release SBOM and the vulnerability scan are derived from the vcpkg installation. That justifies the manifest, one SBOM step and perhaps the scan, but not the toolchain in every preset. The template itself allows a project without vcpkg and has a fixture for it, `valid-no-vcpkg`. The test libraries come from the system, not from vcpkg.
@@ -185,36 +189,41 @@ None.
   - **Evidence** — `./README.md:77-81` says that the presets need vcpkg "although the library has no dependencies"; the step times come from the GitHub API; the template's rules at `docs/decisions/0001-nested-workspaces.md`, section on conditional markers.
   - **Proportionate alternative** — Take the toolchain out of the base preset and keep vcpkg only where the SBOM is made, or make the SBOM without it. The price is a documented difference from the template in the policy file.
   - **Reversibility** — Easy in both directions; it could return with the first dependency.
+  - **Result** — **Not changed, intended.** The finding asked only whether the library itself has dependencies. It is meant mostly for medium and large projects, where a package manager is standard; vcpkg, the SBOM and the vulnerability scan fit that environment, and most contributors have vcpkg already. Rule PRE-9 of the template also demands the toolchain in the base preset. What remains open is another matter: the presets do not help those who use the library, for which there is no vcpkg port, and the port `libbacktrace` of vcpkg builds the upstream library.
 
 ### 🟢 Low
 
-- [ ] **6.** [`./libbacktrace/libbacktrace/elf/elf.c:1021-5921`] Low, confidence high, Under-engineering, Physical Design & Build Topology
+- [x] **6.** [`./libbacktrace/libbacktrace/elf/elf.c:1021-5921`] Low, confidence high, Under-engineering, Physical Design & Build Topology
   - **Short description** — Three decompressors make up 4,901 of the 6,965 lines (70 %) of the ELF reader, although only `elf_uncompress_chdr()` needs ELF. The reader calls them at three places.
   - **Justification** — One file keeps the functions static and close to upstream, and no other format uses them. The two parts nevertheless change separately: about 24 commits each, 5 for both, mostly sweeping edits (estimate as in finding 2).
   - **Cost** — The test build compiles `elf.c` 12 times, 34.5 s of 140 s of processing time, the decompressors included each time. Three test-only functions stand in `internal.h` for all formats (from line 455).
   - **Evidence** — Calls at `./libbacktrace/libbacktrace/elf/elf.c:6550,6706,6750`; Ninja log of the build examined.
   - **Proportionate alternative** — Move them into one source file with a small private header. This turns the hooks into the real interface, but upstream changes must then be assigned to two files.
+  - **Result** — **Fixed.** The decompressors are in `elf/elf_decompress.c` with the header `private/elf_decompress.h`; the former hooks are the interface.
 
-- [ ] **7.** [`./libbacktrace/libbacktrace/atomic.c`, `./libbacktrace/libbacktrace/private/internal.h:21-78`] Low, confidence high, Over-engineering, Home-grown Standard Facility
+- [x] **7.** [`./libbacktrace/libbacktrace/atomic.c`, `./libbacktrace/libbacktrace/private/internal.h:21-78`] Low, confidence high, Over-engineering, Home-grown Standard Facility
   - **Short description** — Three levels of atomic operations exist, but every supported compiler uses the first one. The fallback was written for GCC before 4.7, while the oldest supported compilers are GCC 13 and Clang 18.
   - **Justification** — The layer also names the operations and serves states without threads. Closeness to upstream speaks for keeping it. No supported platform needs the fallbacks.
   - **Cost** — `atomic.c` contributes an empty object (32 bytes), two configure checks and about 100 lines that no CI job compiles in full. The layer is also incomplete: `pecoff.c` uses `__sync_fetch_and_add()` directly at five places, partly just to read a number.
   - **Evidence** — Comment at the top of `atomic.c`; `./docs/TOOLSET.md:55-60`; `./libbacktrace/libbacktrace/pecoff/pecoff.c:1082,1083,1098,1109,1145`; both macros are 1 in the generated `config.h`. `backtrace_atomic_store_size_t()` has no caller.
   - **Proportionate alternative** — Keep one level, require it at configure time, and add the missing operation for unsigned numbers.
+  - **Result** — **Fixed.** `atomic.c` and the fallbacks are gone; the configuration stops if the compiler lacks the functions.
 
-- [ ] **8.** [`./libbacktrace/libbacktrace/`, handling of `struct backtrace_moredata`] Low, confidence medium, Under-engineering, Coupling & Cohesion
+- [x] **8.** [`./libbacktrace/libbacktrace/`, handling of `struct backtrace_moredata`] Low, confidence medium, Under-engineering, Coupling & Cohesion
   - **Short description** — Whether a state passes additional data is decided anew wherever a result is reported: ten places in eight files fill the structure, and three files have pairs of callbacks for both cases.
   - **Justification** — The flag must keep old callers working, so one decision before the user's callback is needed. Nothing requires it in each reader.
   - **Cost** — A new reader or field means checking all places. The history shows the effort: four upstream commits between 2026-08-31 and 2026-09-03 changed this handling, one of them because it was wrong without debug information (`735c54d`).
   - **Evidence** — `BACKTRACE_MOREDATA_VERSION` is assigned in `backtrace.c:138`, `dwarf.c:1058,4619`, `fileline.c:426`, `elf/elf.c:726`, `macho/macho.c:666`, `pecoff/pecoff.c:530`, `unknown/unknown.c:28` and `xcoff/xcoff.c:456,773`; the pairs are in `backtrace.c`, `fileline.c` and `print.c`.
   - **Proportionate alternative** — Two shared internal functions, one that reports a frame and one that reports a symbol.
+  - **Result** — **Fixed.** `backtrace_report_frame()` and `backtrace_report_symbol()` in `state.c` are the only places that decide this.
 
-- [ ] **9.** [`./libbacktrace/cmake/libbacktrace-unit-tests.cmake`] Low, confidence high, Over-engineering, Testability & Test Architecture
+- [x] **9.** [`./libbacktrace/cmake/libbacktrace-unit-tests.cmake`] Low, confidence high, Over-engineering, Testability & Test Architecture
   - **Short description** — The test build compiles 560 units, of which 274 are distinct. The rest repeats the same command for another library variant.
   - **Justification** — The variants serve real tests: other formats, failing allocations, another view of files. Three pairs do not differ at all, though: `format_` and `crafted_` for `macho`, `pecoff` and `unknown`.
   - **Cost** — About 44 of 110 s of compile time per full build are repeats, in each CI job that builds the tests. `dwarf.c` is compiled 27 times with 13 distinct commands.
   - **Evidence** — Comparison of the commands in `compile_commands.json` without the output name; times from the Ninja log of a parallel build, so the proportion counts.
   - **Proportionate alternative** — Use one variant for each identical pair, and compile the common sources once as an object library.
+  - **Result** — **Fixed.** The common sources are compiled once per set of options, and the identical variants are one. The number of compilations fell from about 560 to about 260.
 
 - [ ] **10.** [`./.github/layout-fixtures/`, `./.github/scripts/check-layout-fixtures.cmake`] Low, confidence high, Over-engineering, Dependencies & Build Topology
   - **Short description** — 157 of the 461 tracked files test the layout checker of the template, not this project. The files are identical to those of the template.
@@ -222,13 +231,15 @@ None.
   - **Cost** — CI time is negligible (1 s). What remains are exceptions for the directory in five other files, more search results, and copying at each template update. The machinery for nested workspaces has no user here either.
   - **Evidence** — Byte comparison with the template at `c60037f`; exceptions in `generate-test-catalog.py`, `layout.cmake`, `tidy-changed.py`, `fuzz.yml`, `REUSE.toml` and the workflow step in `build.yml:473`.
   - **Proportionate alternative** — Leave the fixtures in the template and check only this repository, ideally as a change of the template's own rule.
+  - **Result** — **Not changed.** The template keeps the fixtures in adopted projects on purpose. A change belongs into the template.
 
-- [ ] **11.** [`./libbacktrace/libbacktrace/elf/elf.c:5995-6832`] Low, confidence medium, Under-engineering, Testability & Test Architecture
+- [x] **11.** [`./libbacktrace/libbacktrace/elf/elf.c:5995-6832`] Low, confidence medium, Under-engineering, Testability & Test Architecture
   - **Short description** — The part of the ELF reader that interprets headers, sections and notes has no fuzz target, although decompressors and DWARF have one.
   - **Justification** — Decision 0001 (TEST-8) explains the missing targets for Mach-O, PE/COFF and XCOFF: they read only from a descriptor. It does not mention ELF, and `elf_add()` can read from memory already.
   - **Cost** — Risk rather than recurring effort: damage is tested only at places that the author's small files contain. The tests with damaged bytes and failing allocations limit this risk considerably.
   - **Evidence** — `./libbacktrace/libbacktrace/elf/CMakeLists.txt` and `./libbacktrace/cmake/libbacktrace-fuzz-targets.cmake` name four targets, none for the container; the parameters `memory` and `memory_size` of `elf_add()`.
   - **Proportionate alternative** — A target that gives the bytes to the ELF reader from memory. For the other formats, a library variant with another file view would serve, as the allocator is already replaced.
+  - **Result** — **Fixed.** `elf.fuzz.c`, `macho.fuzz.c` and `pecoff.fuzz.c` give a whole file to the public functions. The target for Mach-O found a defect at once: with a debug section that is there twice, and whose second one cannot be read, the reader used the released first one.
 
 ### ❔ Open questions
 

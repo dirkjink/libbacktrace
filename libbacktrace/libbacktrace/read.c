@@ -88,3 +88,8 @@ void backtrace_release_view(struct backtrace_state *state,
   view->data = NULL;
   view->base = NULL;
 }
+
+// The views are memory of STATE, which backtrace_free_all frees.
+
+void backtrace_release_all_views(
+    struct backtrace_state *state ATTRIBUTE_UNUSED) {}

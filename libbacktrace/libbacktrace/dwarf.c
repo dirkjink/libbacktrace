@@ -19,6 +19,8 @@
 // DWARF constants.
 
 enum dwarf_tag {
+  // Not in the standard: what a read behind the end of the data gives.
+  DW_TAG_none = 0x00,
   DW_TAG_entry_point = 0x3,
   DW_TAG_compile_unit = 0x11,
   DW_TAG_inlined_subroutine = 0x1d,
@@ -1039,27 +1041,6 @@ static uint64_t read_initial_length(struct dwarf_buf *buf, int *is_dwarf64) {
   }
 
   return len;
-}
-
-// Call the callback function, which differs based on the moredata state
-// flag.
-
-static int call_callback(const struct backtrace_state *state,
-                         backtrace_full_callback callback, void *data,
-                         uintptr_t pc, const char *filename, int lineno,
-                         const char *function, unsigned int disc,
-                         int decl_lineno) {
-  if (!state->moredata) {
-    return callback(data, pc, filename, lineno, function);
-  }
-  struct backtrace_moredata md;
-
-  memset(&md, 0, sizeof md);
-  md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-  md.backtrace_data = data;
-  md.backtrace_discriminator = disc;
-  md.backtrace_decl_lineno = decl_lineno;
-  return callback((void *)&md, pc, filename, lineno, function);
 }
 
 // Free an abbreviations structure.
@@ -2120,6 +2101,27 @@ static int read_abbrevs_cached(struct backtrace_state *state,
   return 1;
 }
 
+// Free the abbrevs at ABBREV_OFFSET, which are in CACHE and which no unit uses.
+
+static void forget_abbrevs(struct backtrace_state *state,
+                           struct abbrevs_cache *cache, uint64_t abbrev_offset,
+                           backtrace_error_callback error_callback,
+                           void *data) {
+  struct abbrevs_cache_entry *entries;
+  size_t i;
+
+  entries = (struct abbrevs_cache_entry *)cache->vec.base;
+  i = 0;
+  while (entries[i].abbrev_offset != abbrev_offset) {
+    ++i;
+  }
+  free_abbrevs(state, &entries[i].abbrevs, error_callback, data);
+  --cache->count;
+  memmove(entries + i, entries + i + 1, (cache->count - i) * sizeof *entries);
+  cache->vec.size -= sizeof *entries;
+  cache->vec.alc += sizeof *entries;
+}
+
 // Free the abbrevs held by CACHE.
 
 static void free_abbrevs_cache(struct backtrace_state *state,
@@ -2695,9 +2697,117 @@ static int find_address_ranges(
   return 1;
 }
 
+// Read the unit from UNIT_START to INFO->buf, whose content behind the length
+// is UNIT_BUF, and append it to UNITS and its addresses to ADDRS.  Returns 1 on
+// success, also if the unit is of a kind that has nothing we need, and 0 on
+// failure; then UNITS and ADDRS are as before.
+
+static int add_unit(struct backtrace_state *state,
+                    struct backtrace_base_address base_address,
+                    const struct dwarf_sections *dwarf_sections,
+                    int is_bigendian, const struct dwarf_data *altlink,
+                    const struct dwarf_buf *info,
+                    const unsigned char *unit_start, struct dwarf_buf unit_buf,
+                    int is_dwarf64, struct abbrevs_cache *abbrevs_cache,
+                    struct unit_addrs_vector *addrs,
+                    struct unit_vector *units) {
+  backtrace_error_callback const error_callback = info->error_callback;
+  void *const data = info->data;
+  const struct unit_addrs_vector addrs_before = *addrs;
+  const size_t abbrevs_before = abbrevs_cache->count;
+  int version;
+  int unit_type;
+  uint64_t abbrev_offset;
+  int addrsize;
+  struct unit *u;
+  struct unit **pu;
+
+  version = read_uint16(&unit_buf);
+  if (version < 2 || version > 5) {
+    dwarf_buf_error(&unit_buf, "unrecognized DWARF version", -1);
+    return 0;
+  }
+
+  addrsize = 0;
+  if (version < 5) {
+    unit_type = 0;
+  } else {
+    unit_type = read_byte(&unit_buf);
+    if (unit_type == DW_UT_type || unit_type == DW_UT_split_type) {
+      // This unit doesn't have anything we need.
+      return 1;
+    }
+    addrsize = read_byte(&unit_buf);
+  }
+
+  u = ((struct unit *)backtrace_alloc(state, sizeof *u, error_callback, data));
+  if (u == NULL) {
+    return 0;
+  }
+  memset(u, 0, sizeof *u);
+
+  abbrev_offset = read_offset(&unit_buf, is_dwarf64);
+  if (!read_abbrevs_cached(state, abbrev_offset,
+                           dwarf_sections->data[DEBUG_ABBREV],
+                           dwarf_sections->size[DEBUG_ABBREV], is_bigendian,
+                           error_callback, data, abbrevs_cache, &u->abbrevs)) {
+    goto fail;
+  }
+
+  if (version < 5) {
+    addrsize = read_byte(&unit_buf);
+  }
+
+  if (unit_type == DW_UT_skeleton || unit_type == DW_UT_split_compile) {
+    read_uint64(&unit_buf);  // dwo_id
+  }
+
+  // The actual line number mappings will be read as needed.
+  u->low_offset = (size_t)(unit_start - info->start);
+  u->high_offset = (size_t)(info->buf - info->start);
+  u->unit_data = unit_buf.buf;
+  u->unit_data_len = unit_buf.left;
+  u->unit_data_offset = (size_t)(unit_buf.buf - unit_start);
+  u->version = version;
+  u->is_dwarf64 = is_dwarf64;
+  u->addrsize = addrsize;
+
+  if (!find_address_ranges(state, base_address, &unit_buf, dwarf_sections,
+                           is_bigendian, altlink, error_callback, data, u,
+                           addrs) ||
+      unit_buf.reported_underflow) {
+    goto fail;
+  }
+
+  pu = ((struct unit **)backtrace_vector_grow(
+      state, &units->vec, sizeof(struct unit *), error_callback, data));
+  if (pu == NULL) {
+    goto fail;
+  }
+  *pu = u;
+  ++units->count;
+  return 1;
+
+fail:
+  // Entries are only appended, so the memory of the vector stays.
+  addrs->vec.alc += addrs->vec.size - addrs_before.vec.size;
+  addrs->vec.size = addrs_before.vec.size;
+  addrs->count = addrs_before.count;
+  if (abbrevs_cache->count != abbrevs_before) {
+    forget_abbrevs(state, abbrevs_cache, abbrev_offset, error_callback, data);
+  }
+  backtrace_free(state, u, sizeof *u, error_callback, data);
+  return 0;
+}
+
 // Build a mapping from address ranges to the compilation units where
 // the line number information for that range can be found.  Returns 1
 // on success, 0 on failure.
+//
+// A unit that cannot be read, for example because of its version, is left out.
+// Only the first such error is reported: all units of a file can have the same
+// one.  It is a failure if there is no other unit, or if the end of a unit is
+// not known.
 
 static int build_address_map(struct backtrace_state *state,
                              struct backtrace_base_address base_address,
@@ -2705,19 +2815,18 @@ static int build_address_map(struct backtrace_state *state,
                              int is_bigendian, const struct dwarf_data *altlink,
                              backtrace_error_callback error_callback,
                              void *data, struct unit_addrs_vector *addrs,
-                             struct unit_vector *unit_vec) {
+                             struct unit_vector *units) {
   struct dwarf_buf info;
-  struct backtrace_vector units;
-  size_t units_count;
+  int is_incomplete;
   size_t i;
   struct unit **pu;
   struct unit_addrs *pa;
   struct abbrevs_cache abbrevs_cache;
 
-  memset(&addrs->vec, 0, sizeof addrs->vec);
-  memset(&unit_vec->vec, 0, sizeof unit_vec->vec);
-  addrs->count = 0;
-  unit_vec->count = 0;
+  memset(addrs, 0, sizeof *addrs);
+  memset(units, 0, sizeof *units);
+  memset(&abbrevs_cache, 0, sizeof abbrevs_cache);
+  is_incomplete = 0;
 
   // Read through the .debug_info section.  The .debug_aranges section would
   // be shorter, but gdb and addr2line don't use it either.
@@ -2727,131 +2836,28 @@ static int build_address_map(struct backtrace_state *state,
                         dwarf_sections->size[DEBUG_INFO], is_bigendian,
                         error_callback, data);
 
-  memset(&units, 0, sizeof units);
-  units_count = 0;
-  memset(&abbrevs_cache, 0, sizeof abbrevs_cache);
-
   while (info.left > 0) {
-    const unsigned char *unit_data_start;
+    const unsigned char *const unit_start = info.buf;
     uint64_t len;
     int is_dwarf64;
     struct dwarf_buf unit_buf;
-    int version;
-    int unit_type;
-    uint64_t abbrev_offset;
-    int addrsize;
-    struct unit *u;
-
-    if (info.reported_underflow) {
-      goto fail;
-    }
-
-    unit_data_start = info.buf;
 
     len = read_initial_length(&info, &is_dwarf64);
     unit_buf = info;
     unit_buf.left = len;
 
-    if (!advance(&info, len)) {
+    if (!advance(&info, len) || info.reported_underflow) {
       goto fail;
     }
 
-    version = read_uint16(&unit_buf);
-    if (version < 2 || version > 5) {
-      dwarf_buf_error(&unit_buf, "unrecognized DWARF version", -1);
-      goto fail;
-    }
-
-    if (version < 5) {
-      unit_type = 0;
-    } else {
-      unit_type = read_byte(&unit_buf);
-      if (unit_type == DW_UT_type || unit_type == DW_UT_split_type) {
-        // This unit doesn't have anything we need.
-        continue;
-      }
-    }
-
-    pu = ((struct unit **)backtrace_vector_grow(
-        state, &units, sizeof(struct unit *), error_callback, data));
-    if (pu == NULL) {
-      goto fail;
-    }
-
-    u = ((struct unit *)backtrace_alloc(state, sizeof *u, error_callback,
-                                        data));
-    if (u == NULL) {
-      goto fail;
-    }
-
-    *pu = u;
-    ++units_count;
-
-    if (version < 5) {
-      addrsize = 0;  // Set below.
-    } else {
-      addrsize = read_byte(&unit_buf);
-    }
-
-    memset(&u->abbrevs, 0, sizeof u->abbrevs);
-    abbrev_offset = read_offset(&unit_buf, is_dwarf64);
-    if (!read_abbrevs_cached(
-            state, abbrev_offset, dwarf_sections->data[DEBUG_ABBREV],
-            dwarf_sections->size[DEBUG_ABBREV], is_bigendian, error_callback,
-            data, &abbrevs_cache, &u->abbrevs)) {
-      goto fail;
-    }
-
-    if (version < 5) {
-      addrsize = read_byte(&unit_buf);
-    }
-
-    switch (unit_type) {
-      case 0:
-        break;
-      case DW_UT_compile:
-      case DW_UT_partial:
-        break;
-      case DW_UT_skeleton:
-      case DW_UT_split_compile:
-        read_uint64(&unit_buf);  // dwo_id
-        break;
-      default:
-        break;
-    }
-
-    u->low_offset = (size_t)(unit_data_start - info.start);
-    u->high_offset = (size_t)(info.buf - info.start);
-    u->unit_data = unit_buf.buf;
-    u->unit_data_len = unit_buf.left;
-    u->unit_data_offset = (size_t)(unit_buf.buf - unit_data_start);
-    u->version = version;
-    u->is_dwarf64 = is_dwarf64;
-    u->addrsize = addrsize;
-    u->filename = NULL;
-    u->comp_dir = NULL;
-    u->abs_filename = NULL;
-    u->low_pc = 0;
-    u->lineoff = 0;
-    u->have_lineoff = 0;
-    u->str_offsets_base = 0;
-    u->addr_base = 0;
-    u->rnglists_base = 0;
-
-    // The actual line number mappings will be read as needed.
-    u->code = NULL;
-
-    if (!find_address_ranges(state, base_address, &unit_buf, dwarf_sections,
-                             is_bigendian, altlink, error_callback, data, u,
-                             addrs)) {
-      goto fail;
-    }
-
-    if (unit_buf.reported_underflow) {
-      goto fail;
+    if (!add_unit(state, base_address, dwarf_sections, is_bigendian, altlink,
+                  &info, unit_start, unit_buf, is_dwarf64, &abbrevs_cache,
+                  addrs, units)) {
+      is_incomplete = 1;
+      info.error_callback = backtrace_ignore_error;
     }
   }
-  if (info.reported_underflow) {
+  if (is_incomplete && units->count == 0) {
     goto fail;
   }
 
@@ -2866,7 +2872,7 @@ static int build_address_map(struct backtrace_state *state,
   pa->u = NULL;
 
   if (!backtrace_vector_release(state, &addrs->vec, error_callback, data) ||
-      !backtrace_vector_release(state, &units, error_callback, data)) {
+      !backtrace_vector_release(state, &units->vec, error_callback, data)) {
     goto fail;
   }
 
@@ -2883,23 +2889,19 @@ static int build_address_map(struct backtrace_state *state,
   // themselves are intentionally never freed after this point.
   // Release just the cache bookkeeping vector.
   backtrace_vector_free(state, &abbrevs_cache.vec, error_callback, data);
-
-  unit_vec->vec = units;
-  unit_vec->count = units_count;
   return 1;
 
 fail:
   free_abbrevs_cache(state, &abbrevs_cache, error_callback, data);
-  if (units_count > 0) {
-    pu = (struct unit **)units.base;
-    for (i = 0; i < units_count; i++) {
-      backtrace_free(state, pu[i], sizeof **pu, error_callback, data);
-    }
+  pu = (struct unit **)units->vec.base;
+  for (i = 0; i < units->count; i++) {
+    backtrace_free(state, pu[i], sizeof **pu, error_callback, data);
   }
   // Both can have memory without an entry that counts.
-  backtrace_vector_free(state, &units, error_callback, data);
+  backtrace_vector_free(state, &units->vec, error_callback, data);
   backtrace_vector_free(state, &addrs->vec, error_callback, data);
   addrs->count = 0;
+  units->count = 0;
   return 0;
 }
 
@@ -4519,9 +4521,9 @@ static int report_inlined_functions(const struct backtrace_state *state,
     --count;
 
     // Report this inlined call.
-    ret =
-        call_callback(state, callback, data, pc, *filename, *lineno,
-                      inlined[count]->name, *disc, inlined[count]->decl_lineno);
+    ret = backtrace_report_frame(state, callback, data, pc, *filename, *lineno,
+                                 inlined[count]->name, *disc,
+                                 inlined[count]->decl_lineno);
     if (ret != 0) {
       return ret;
     }
@@ -4582,11 +4584,8 @@ static const struct unit_code *read_unit_code(
 // Data passed to dwarf_symname_callback.
 
 struct dwarf_symname {
-  // If state->moredata is set, a syminfo function should pass a
-  // backtrace_moredata struct whose backtrace_data field is our data.  Make
-  // our data look like that too, so that the callback doesn't depend on
-  // which of the two it gets.
-  struct backtrace_moredata md;
+  // See backtrace_init_own_data.
+  struct backtrace_moredata own;
   // The symbol name, or NULL.
   const char *name;
 };
@@ -4597,8 +4596,8 @@ static void dwarf_symname_callback(void *vdata, uintptr_t pc ATTRIBUTE_UNUSED,
                                    const char *symname,
                                    uintptr_t symval ATTRIBUTE_UNUSED,
                                    uintptr_t symsize ATTRIBUTE_UNUSED) {
-  struct backtrace_moredata *md = (struct backtrace_moredata *)vdata;
-  struct dwarf_symname *symdata = (struct dwarf_symname *)md->backtrace_data;
+  struct dwarf_symname *symdata =
+      (struct dwarf_symname *)backtrace_own_data(vdata);
 
   symdata->name = symname;
 }
@@ -4615,9 +4614,8 @@ static const char *dwarf_symname(struct backtrace_state *state, uintptr_t pc) {
     return NULL;
   }
 
-  memset(&symdata, 0, sizeof symdata);
-  symdata.md.backtrace_version = BACKTRACE_MOREDATA_VERSION;
-  symdata.md.backtrace_data = &symdata;
+  backtrace_init_own_data(&symdata.own);
+  symdata.name = NULL;
   syminfo_fn(state, pc, dwarf_symname_callback, backtrace_ignore_error,
              &symdata);
   return symdata.name;
@@ -4768,8 +4766,8 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
       return dwarf_lookup_pc(state, ddata, pc, callback, error_callback, data,
                              found);
     }
-    return call_callback(state, callback, data, pc, NULL, 0,
-                         dwarf_symname(state, pc), 0, 0);
+    return backtrace_report_frame(state, callback, data, pc, NULL, 0,
+                                  dwarf_symname(state, pc), 0, 0);
   }
 
   // Search for PC within this unit.
@@ -4787,8 +4785,8 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
       return 0;
     }
 
-    return call_callback(state, callback, data, pc, filename, 0,
-                         dwarf_symname(state, pc), 0, 0);
+    return backtrace_report_frame(state, callback, data, pc, filename, 0,
+                                  dwarf_symname(state, pc), 0, 0);
   }
 
   // Search for function name within this unit.
@@ -4796,8 +4794,9 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
   fmatch =
       find_function_addrs(pc, code->function_addrs, code->function_addrs_count);
   if (fmatch == NULL) {
-    return call_callback(state, callback, data, pc, ln->filename, ln->lineno,
-                         dwarf_symname(state, pc), (unsigned int)ln->disc, 0);
+    return backtrace_report_frame(state, callback, data, pc, ln->filename,
+                                  ln->lineno, dwarf_symname(state, pc),
+                                  (unsigned int)ln->disc, 0);
   }
 
   function = fmatch->function;
@@ -4812,7 +4811,7 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
     return ret;
   }
 
-  return call_callback(
+  return backtrace_report_frame(
       state, callback, data, pc, filename, lineno,
       function->name != NULL ? function->name : dwarf_symname(state, pc), disc,
       function->decl_lineno);
@@ -4843,8 +4842,8 @@ int backtrace_dwarf_fileline(struct backtrace_state *state, uintptr_t pc,
   // The module that contains PC may have no debug info, while another one
   // does.  We can still get the function name from the symbol table.
 
-  return call_callback(state, callback, data, pc, NULL, 0,
-                       dwarf_symname(state, pc), 0, 0);
+  return backtrace_report_frame(state, callback, data, pc, NULL, 0,
+                                dwarf_symname(state, pc), 0, 0);
 }
 
 // Initialize our data structures from the DWARF debug info for a

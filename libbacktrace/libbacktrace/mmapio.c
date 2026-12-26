@@ -29,8 +29,17 @@ extern int getpagesize(void);
 
 // Create a view of SIZE bytes from DESCRIPTOR at OFFSET.
 
-int backtrace_get_view(struct backtrace_state *state ATTRIBUTE_UNUSED,
-                       int descriptor, off_t offset, uint64_t size,
+// A view of a state with FILE_ONLY.  The record stays when the view is
+// released; its base is NULL then.
+
+struct backtrace_view_record {
+  struct backtrace_view_record *next;
+  void *base;
+  size_t len;
+};
+
+int backtrace_get_view(struct backtrace_state *state, int descriptor,
+                       off_t offset, uint64_t size,
                        backtrace_error_callback error_callback, void *data,
                        struct backtrace_view *view) {
   struct stat st;
@@ -83,6 +92,23 @@ int backtrace_get_view(struct backtrace_state *state ATTRIBUTE_UNUSED,
     return 0;
   }
 
+  if (state->file_only) {
+    struct backtrace_view_record *record;
+
+    record = ((struct backtrace_view_record *)backtrace_alloc(
+        state, sizeof *record, error_callback, data));
+    if (record == NULL) {
+      (void)munmap(map, size);
+      return 0;
+    }
+    record->base = map;
+    record->len = size;
+    do {
+      record->next = backtrace_atomic_load_pointer(&state->views);
+    } while (!backtrace_sync_bool_compare_and_swap(&state->views, record->next,
+                                                   record));
+  }
+
   view->data = (char *)map + inpage;
   view->base = map;
   view->len = size;
@@ -92,15 +118,38 @@ int backtrace_get_view(struct backtrace_state *state ATTRIBUTE_UNUSED,
 
 // Release a view read by backtrace_get_view.
 
-void backtrace_release_view(struct backtrace_state *state ATTRIBUTE_UNUSED,
+void backtrace_release_view(struct backtrace_state *state,
                             struct backtrace_view *view,
                             backtrace_error_callback error_callback,
                             void *data) {
+  struct backtrace_view_record *record;
+
   if (view->len == 0) {
     return;
   }
 
+  // Before the address is free for a view of another thread.
+  for (record = backtrace_atomic_load_pointer(&state->views); record != NULL;
+       record = record->next) {
+    if (backtrace_atomic_load_pointer(&record->base) == view->base) {
+      backtrace_atomic_store_pointer(&record->base, NULL);
+      break;
+    }
+  }
+
   if (munmap(view->base, view->len) < 0) {
     error_callback(data, "munmap", errno);
+  }
+}
+
+// Release all views of STATE.
+
+void backtrace_release_all_views(struct backtrace_state *state) {
+  const struct backtrace_view_record *record;
+
+  for (record = state->views; record != NULL; record = record->next) {
+    if (record->base != NULL) {
+      (void)munmap(record->base, record->len);
+    }
   }
 }

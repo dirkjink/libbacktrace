@@ -24,6 +24,8 @@
 // Passed to callbacks.
 
 struct print_data {
+  // See backtrace_init_own_data.
+  struct backtrace_moredata own;
   struct backtrace_state *state;
   FILE *f;
   // The number of the next frame.
@@ -62,18 +64,8 @@ static void print_symbol(struct print_data *pdata, uintptr_t pc,
 static void print_syminfo_callback(void *data, uintptr_t pc,
                                    const char *symname, uintptr_t symval,
                                    uintptr_t symsize ATTRIBUTE_UNUSED) {
-  print_symbol((struct print_data *)data, pc, symname, symval);
-}
-
-// The same for a state with the flag MOREDATA, whose callbacks get a struct
-// backtrace_moredata.
-
-static void print_syminfo_callback_moredata(
-    void *data, uintptr_t pc, const char *symname, uintptr_t symval,
-    uintptr_t symsize ATTRIBUTE_UNUSED) {
-  const struct backtrace_moredata *md = (const struct backtrace_moredata *)data;
-
-  print_symbol((struct print_data *)md->backtrace_data, pc, symname, symval);
+  print_symbol((struct print_data *)backtrace_own_data(data), pc, symname,
+               symval);
 }
 
 // Print one level of a backtrace.
@@ -88,10 +80,8 @@ static int print_frame(struct print_data *pdata, uintptr_t pc,
   // Without a file name, any function name comes from the symbol table.
   // Look it up there to print the offset too.
   if (filename == NULL) {
-    backtrace_syminfo(pdata->state, pc,
-                      (pdata->state->moredata ? print_syminfo_callback_moredata
-                                              : print_syminfo_callback),
-                      error_callback, pdata);
+    backtrace_syminfo(pdata->state, pc, print_syminfo_callback, error_callback,
+                      pdata);
     return 0;
   }
 
@@ -103,16 +93,8 @@ static int print_frame(struct print_data *pdata, uintptr_t pc,
 
 static int print_callback(void *data, uintptr_t pc, const char *filename,
                           int lineno, const char *function) {
-  return print_frame((struct print_data *)data, pc, filename, lineno, function);
-}
-
-static int print_callback_moredata(void *data, uintptr_t pc,
-                                   const char *filename, int lineno,
-                                   const char *function) {
-  const struct backtrace_moredata *md = (const struct backtrace_moredata *)data;
-
-  return print_frame((struct print_data *)md->backtrace_data, pc, filename,
-                     lineno, function);
+  return print_frame((struct print_data *)backtrace_own_data(data), pc,
+                     filename, lineno, function);
 }
 
 // Print a backtrace.
@@ -121,11 +103,11 @@ void __attribute__((noinline)) backtrace_print(struct backtrace_state *state,
                                                int skip, FILE *f) {
   struct print_data data;
 
+  backtrace_init_own_data(&data.own);
   data.state = state;
   data.f = f;
   data.index = 0;
   // Skip the frame of this function too.
-  backtrace_full(state, skip < INT_MAX ? skip + 1 : skip,
-                 (state->moredata ? print_callback_moredata : print_callback),
+  backtrace_full(state, skip < INT_MAX ? skip + 1 : skip, print_callback,
                  error_callback, (void *)&data);
 }

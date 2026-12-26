@@ -1260,7 +1260,7 @@ static void test_kept_blocks(const char *path, int flags, int version) {
   uint64_t units;
   uint64_t lines;
   uint64_t kept;
-  uint64_t allowed[3];
+  uint64_t allowed[5];
 
   memset(&sections, 0, sizeof sections);
   options.address_size = WORD;
@@ -1285,6 +1285,11 @@ static void test_kept_blocks(const char *path, int flags, int version) {
   allowed[0] = units;
   allowed[1] = lines;
   allowed[2] = (flags & 1) != 0 ? lines : lines - 1;
+  // The first or the second unit is left out.
+  file = two_units_file(version, DEBUG_INFO, 4);
+  allowed[3] = object_file_kept_blocks(&file, path, TEXT + 0x24);
+  file = two_units_file(version, DEBUG_INFO, unit_end + 1 + 4);
+  allowed[4] = object_file_kept_blocks(&file, path, TEXT + 0x24);
   file = two_units_file(version, DEBUG_MAX, 0);
   check_that("failing allocations keep nothing that is not used",
              object_file_keeps_only(&file, path, TEXT + 0x24, allowed,

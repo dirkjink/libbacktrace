@@ -486,9 +486,10 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   symbol and a dSYM file with another UUID do not count; a damaged dSYM
   //   file does not hide the symbols of the program; what is missing gives
   //   one error that says so; a damaged file ends without a crash.
-  // Why it matters: it shows on every system that the directory macho/ works;
-  //   the other tests of the reader need macOS. The names of functions
-  //   without debug information come from the symbols.
+  // Why it matters: it shows on every system that the directory macho/ works,
+  //   also with files that no compiler makes; the other tests read programs
+  //   and files of real tools. The names of functions without debug
+  //   information come from the symbols.
   char path[1024];
 
   object_file_path(path, sizeof path, argv[0]);

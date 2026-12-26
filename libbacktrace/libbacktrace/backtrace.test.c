@@ -275,7 +275,7 @@ static inline int f33(int f1line, int f2line) {
   i = backtrace_simple(state, 0, callback_two, error_callback_two, &data);
 
   if (i != 0) {
-    fprintf(stderr, "test3: unexpected return value %d\n", i);
+    fprintf(stderr, "test4: unexpected return value %d\n", i);
     data.failed = 1;
   }
 

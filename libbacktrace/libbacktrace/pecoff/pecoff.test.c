@@ -303,7 +303,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   missing gives one error that says so; a damaged file ends without a
   //   crash.
   // Why it matters: it shows on every system that the directory pecoff/
-  //   works; the other tests of the reader need Windows.
+  //   works, also with files that no compiler makes; the other tests read
+  //   programs and files of real tools.
   const uintptr_t start = IMAGE_BASE + SECTION;
   struct object_file file;
   struct lookup result;

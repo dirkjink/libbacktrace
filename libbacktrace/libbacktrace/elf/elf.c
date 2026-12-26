@@ -618,7 +618,7 @@ static int elf_initialize_syminfo(
 
   sym_count = symtab_size / sizeof(b_elf_sym);
 
-  // We only care about function symbols.  Count them.
+  // We only care about the symbols of functions and objects.  Count them.
   sym = (const b_elf_sym *)symtab_data;
   elf_symbol_count = 0;
   for (i = 0; i < sym_count; ++i, ++sym) {
@@ -627,7 +627,7 @@ static int elf_initialize_syminfo(
     }
   }
 
-  // A table without functions is no error, but an allocation of 0 bytes can
+  // A table without such symbols is no error, but an allocation of 0 bytes can
   // be one.
   elf_symbol_size = (elf_symbol_count == 0 ? 1 : elf_symbol_count) *
                     sizeof(struct elf_symbol);
@@ -1433,7 +1433,7 @@ static int elf_zlib_inflate_table(const unsigned char *codes, size_t codes_len,
       unsigned int incr;
 
       // In the compressed bit stream, the value VAL is encoded as
-      // J bits with the value C.
+      // J bits with the value CODE.
 
       if (unlikely((val & ~(unsigned int)ZLIB_HUFFMAN_VALUE_MASK) != 0)) {
         elf_uncompress_failed();
@@ -1542,7 +1542,7 @@ static int elf_zlib_inflate_table(const unsigned char *codes, size_t codes_len,
   // For J from 9 to 15, inclusive, we store COUNT[J] consecutive
   // values starting at START[J] with consecutive codes starting at
   // FIRSTCODE[J - 9].  In the primary table we need to point to the
-  // secondary table, and the secondary table will be indexed by J - 9
+  // secondary table, and the secondary table will be indexed by J - 8
   // bits.  We count down from 15 so that we install the larger
   // secondary tables first, as the smaller ones may be embedded in
   // the larger ones.
@@ -1792,9 +1792,6 @@ static const uint16_t elf_zlib_default_dist_table[0x100] = {
     0x817, 0x80f, 0x81f,
 };
 
-// Inflate a zlib stream from PIN/SIN to POUT/SOUT.  Return 1 on
-// success, 0 on some error parsing the stream.
-
 // Verify the zlib checksum.  The checksum is in the 4 bytes at
 // CHECKBYTES, and the uncompressed data is at UNCOMPRESSED /
 // UNCOMPRESSED_SIZE.  Returns 1 on success, 0 on failure.
@@ -1921,6 +1918,10 @@ static int elf_zlib_verify_checksum(const unsigned char *checkbytes,
 
 static const unsigned char elf_zlib_codelen_order[19] = {
     16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
+
+// Inflate a zlib stream from PIN/SIN to POUT/SOUT.  Return 1 on
+// success, 0 on some error parsing the stream.  ZDEBUG_TABLE is work space of
+// at least ZLIB_TABLE_SIZE bytes for the Huffman tables.
 
 static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
                             uint16_t *zdebug_table, unsigned char *pout,
@@ -2703,8 +2704,8 @@ static int elf_zstd_read_fse(const unsigned char **ppin,
 }
 
 // Build the FSE decoding table from a list of probabilities.  This reads from
-// NORM of length IDX, uses NEXT as scratch space, and writes to *TABLE, whose
-// size is TABLE_BITS.
+// NORM of length IDX, uses NEXT as scratch space, and writes to *TABLE, which
+// has 1 << TABLE_BITS entries.
 
 static int elf_zstd_build_fse(const int16_t *norm, int idx, uint16_t *next,
                               int table_bits,
@@ -2823,7 +2824,8 @@ static const uint32_t elf_zstd_match_length_base[] = {
     ZSTD_ENCODE_BASELINE_BITS(16387, 14), ZSTD_ENCODE_BASELINE_BITS(32771, 15),
     ZSTD_ENCODE_BASELINE_BITS(65539, 16)};
 
-// An entry in an FSE table used for literal/match/length values.  For these we
+// An entry in an FSE table used for literal length, match length
+// or offset values.  For these we
 // have to map the symbol to a baseline value, and we have to read zero or more
 // bits and add that value to the baseline value.  Rather than look the values
 // up in a separate table, we grow the FSE table so that we get better memory
@@ -2888,7 +2890,7 @@ static int elf_zstd_make_literal_baseline_fse(
   return 1;
 }
 
-// Convert the offset length FSE table FSE_TABLE to an FSE baseline table at
+// Convert the offset FSE table FSE_TABLE to an FSE baseline table at
 // BASELINE_TABLE.  Note that FSE_TABLE and BASELINE_TABLE will overlap.
 
 static int elf_zstd_make_offset_baseline_fse(
@@ -3160,7 +3162,7 @@ static const struct elf_zstd_fse_baseline_entry elf_zstd_offset_table[32] = {
 
 // Read a zstd Huffman table and build the decoding table in *TABLE, reading
 // and updating *PPIN.  This sets *PTABLE_BITS to the number of bits of the
-// table, such that the table length is 1 << *TABLE_BITS.  ZDEBUG_TABLE is
+// table, such that the table length is 1 << *PTABLE_BITS.  ZDEBUG_TABLE is
 // scratch space; it must be enough for 512 uint16_t values + 256 32-bit values
 // (2048 bytes).  Returns 1 on success, 0 on error.
 
@@ -3600,7 +3602,7 @@ static int elf_zstd_read_literals(
     }
   }
 
-  // Decompress COMPRESSED_SIZE bytes of data at PIN using the huffman table,
+  // Decompress TOTAL_STREAMS_SIZE bytes of data at PIN using the huffman table,
   // storing REGENERATED_SIZE bytes of decompressed data at PLIT.
 
   huffman_table_bits = (unsigned int)*phuffman_table_bits;
@@ -4671,9 +4673,10 @@ static int elf_zstd_decompress(const unsigned char *pin, size_t sin,
 // --compress-debug-sections=zlib-gnu.  The compressed data is in
 // COMPRESSED / COMPRESSED_SIZE, and the function writes to
 // *UNCOMPRESSED / *UNCOMPRESSED_SIZE.  ZDEBUG_TABLE is work space to
-// hold Huffman tables.  Returns 0 on error, 1 on successful
-// decompression or if something goes wrong.  In general we try to
-// carry on, by returning 1, even if we can't decompress.
+// hold Huffman tables.  Returns 0 only if memory cannot be
+// allocated, and 1 otherwise.  *UNCOMPRESSED is then NULL if the data cannot
+// be decompressed, so that the caller can go on without it; if not, the caller
+// owns that buffer.
 
 static int elf_uncompress_zdebug(struct backtrace_state *state,
                                  const unsigned char *compressed,
@@ -4719,13 +4722,11 @@ static int elf_uncompress_zdebug(struct backtrace_state *state,
 }
 
 // Uncompress the new compressed debug format, the official standard
-// ELF approach emitted by --compress-debug-sections=zlib-gabi.  The
+// ELF approach emitted by --compress-debug-sections=zlib-gabi and =zstd.  The
 // compressed data is in COMPRESSED / COMPRESSED_SIZE, and the
 // function writes to *UNCOMPRESSED / *UNCOMPRESSED_SIZE.
-// ZDEBUG_TABLE is work space as for elf_uncompress_zdebug.  Returns 0
-// on error, 1 on successful decompression or if something goes wrong.
-// In general we try to carry on, by returning 1, even if we can't
-// decompress.
+// ZDEBUG_TABLE is work space as for elf_uncompress_zdebug, and the result is
+// the same.
 
 static int elf_uncompress_chdr(struct backtrace_state *state,
                                const unsigned char *compressed,
@@ -4848,7 +4849,7 @@ int backtrace_uncompress_zstd(struct backtrace_state *state,
 #define LZMA_DIST_STATES (4)
 
 // Number of LZMA distance slots.  LZMA uses six bits to encode larger
-// match lengths, so 1 << 6 possible probabilities.
+// distances, so 1 << 6 possible probabilities.
 #define LZMA_DIST_SLOTS (64)
 
 // LZMA distances 0 to 3 are encoded directly, larger values use a
@@ -4858,7 +4859,8 @@ int backtrace_uncompress_zstd(struct backtrace_state *state,
 // The LZMA probability model ends at 14.
 #define LZMA_DIST_MODEL_END (14)
 
-// LZMA distance slots for distances less than 127.
+// Number of LZMA distances, 0 to 127, that are encoded with probabilities
+// alone.
 #define LZMA_FULL_DISTANCES (128)
 
 // LZMA uses four alignment bits.
@@ -4987,7 +4989,7 @@ int backtrace_uncompress_zstd(struct backtrace_state *state,
 #define LZMA_LITERAL(code, size) \
   (LZMA_PROB_LITERAL_OFFSET + ((code) * LZMA_LITERAL_CODER_SIZE) + (size))
 
-// Read an LZMA varint from BUF, reading and updating *POFFSET,
+// Read an LZMA varint from COMPRESSED, reading and updating *POFFSET,
 // setting *VAL.  Returns 0 on error, 1 on success.
 
 static int elf_lzma_varint(const unsigned char *compressed,
@@ -5766,9 +5768,9 @@ static int elf_uncompress_lzma_block(const unsigned char *compressed,
 // Uncompress LZMA data found in a minidebug file.  The minidebug
 // format is described at
 // https://sourceware.org/gdb/current/onlinedocs/gdb/MiniDebugInfo.html.
-// Returns 0 on error, 1 on successful decompression.  For this
-// function we return 0 on failure to decompress, as the calling code
-// will carry on in that case.
+// Returns 0 on error, also if the data cannot be decompressed, as the calling
+// code will carry on in that case.  Returns 1 on success.  *UNCOMPRESSED is
+// then a buffer that the caller owns, or NULL if the stream is empty.
 
 static int elf_uncompress_lzma(struct backtrace_state *state,
                                const unsigned char *compressed,
@@ -5933,7 +5935,7 @@ static int elf_uncompress_lzma(struct backtrace_state *state,
   }
 
   // Allocate space to hold the uncompressed data.  If we succeed in
-  // uncompressing the LZMA data, we never free this memory.
+  // uncompressing the LZMA data, this memory goes to the caller.
   mem =
       (unsigned char *)backtrace_alloc(state, total_size, error_callback, data);
   if (unlikely(mem == NULL)) {
@@ -6259,7 +6261,8 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   symtab_shndx = 0;
   dynsym_shndx = 0;
 
-  // Look for the symbol table.
+  // Look for the symbol table and the debug sections, and read the sections
+  // that lead to other files or that the symbols need.
   for (i = 1; i < shnum; ++i) {
     const b_elf_shdr *shdr;
     unsigned int sh_name;
@@ -6615,8 +6618,8 @@ static int elf_add(struct backtrace_state *state, const char *filename,
   }
 
   // Read all the debug sections in a single view, since they are
-  // probably adjacent in the file.  If any of sections are
-  // uncompressed, we never release this view.
+  // probably adjacent in the file.  If any of the sections are
+  // uncompressed, the state keeps this view, unless they cannot be used.
 
   min_offset = 0;
   max_offset = 0;
@@ -6652,8 +6655,8 @@ static int elf_add(struct backtrace_state *state, const char *filename,
     return 1;
   }
 
-  // If the total debug section size is large, assume that there are
-  // gaps between the sections, and read them individually.  In a damaged file
+  // If the debug sections span 512 MiB or more, and at least 64 KiB of that are
+  // gaps between them, read them individually.  In a damaged file
   // the sum of the sizes can wrap; both ways check the range that they read.
 
   if (max_offset - min_offset < 0x20000000 ||

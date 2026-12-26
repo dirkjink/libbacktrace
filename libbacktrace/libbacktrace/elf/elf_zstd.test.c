@@ -345,8 +345,6 @@ static void test_damaged_samples(struct backtrace_state *state) {
   printf("%s: damaged samples\n", passed ? "PASS" : "FAIL");
 }
 
-// Test the hand coded samples.
-
 // A block with so many sequences that their number takes three bytes. Each one
 // copies three bytes from the third last offset, so 8, 4 and 1 in turn.
 static void test_many_sequences(struct backtrace_state *state) {
@@ -397,6 +395,8 @@ static void test_many_sequences(struct backtrace_state *state) {
   printf("%s: many sequences\n", passed ? "PASS" : "FAIL");
   failures += !passed;
 }
+
+// Test the hand coded samples.
 
 static void test_samples(struct backtrace_state *state) {
   size_t i;

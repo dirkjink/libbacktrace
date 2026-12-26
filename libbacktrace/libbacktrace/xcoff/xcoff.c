@@ -734,9 +734,9 @@ static int xcoff_incl_search(const void *vkey, const void *ventry) {
 }
 
 // Look for a PC in the function vector for one module.  On success,
-// call CALLBACK and return whatever it returns.  On error, call
-// ERROR_CALLBACK and return 0.  Sets *FOUND to 1 if the PC is found,
-// 0 if not.
+// call CALLBACK and return whatever it returns.  Sets *FOUND
+// to 1 if the PC is found; if not, sets it to 0 and returns 0.  Nothing here
+// can fail, so ERROR_CALLBACK is not used.
 
 static int xcoff_lookup_pc(
     struct backtrace_state *state, struct xcoff_fileline_data *fdata,
@@ -1297,7 +1297,8 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   }
 
   // Read all the DWARF sections in a single view, since they are
-  // probably adjacent in the file.  We never release this view.
+  // probably adjacent in the file.  The state keeps this view, unless the
+  // sections cannot be used.
 
   min_offset = 0;
   max_offset = 0;
@@ -1398,7 +1399,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
   if (!has_dwarf && fhdr.f_symptr != 0 && lnnoptr != 0) {
     uint64_t linenos_size = (uint64_t)nlnno * LINESZ;
 
-    // We never release this view.
+    // The state keeps this view, unless the entries cannot be used.
     if (!backtrace_get_view(state, descriptor,
                             (off_t)((uint64_t)offset + lnnoptr), linenos_size,
                             error_callback, data, &linenos_view)) {
@@ -1469,7 +1470,7 @@ static int xcoff_parse_decimal(const char *buf, size_t size, off_t *off) {
 }
 
 // Add the backtrace data for a member of an AIX big archive.
-// Returns 1 on success, 0 on failure.
+// Returns 1 on success, 0 on failure (in both cases descriptor is closed).
 
 static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
                            struct backtrace_base_address base_address,
@@ -1555,7 +1556,7 @@ static int xcoff_armem_add(struct backtrace_state *state, int descriptor,
   }
 
 fail:
-  // No matching member found.
+  // No matching member found, or the archive or the member cannot be read.
   backtrace_close(descriptor, error_callback, data);
   return 0;
 }

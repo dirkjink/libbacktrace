@@ -2993,8 +2993,8 @@ static const char *add_comp_dir(struct backtrace_state *state, struct unit *u,
   return join_path(state, u->comp_dir, name, error_callback, data);
 }
 
-// Read the directories and file names for a line header for version
-// 2, setting fields in HDR.  Return 1 on success, 0 on failure.
+// Read the directories and file names for a line header for versions
+// 2 to 4, setting fields in HDR.  Return 1 on success, 0 on failure.
 
 static int read_v2_paths(struct backtrace_state *state, struct unit *u,
                          struct dwarf_buf *hdr_buf, struct line_header *hdr) {
@@ -4382,7 +4382,7 @@ static struct function *find_inlined_function(uintptr_t pc,
     return NULL;
   }
 
-  // Here pc >= p->low && pc < (p + 1)->low.  The function_addrs are
+  // Here pc >= p->low && pc <= (p + 1)->low.  The function_addrs are
   // sorted by low, so if pc > p->low we are at the end of a range of
   // function_addrs with the same low value.  If pc == p->low walk
   // forward to the end of the range with that low value.  Then walk
@@ -4401,8 +4401,8 @@ static struct function *find_inlined_function(uintptr_t pc,
   }
 }
 
-// See if PC is inlined in FUNCTION.  If it is, print out the inlined
-// information, and update FILENAME, LINENO and DISC for the caller.
+// See if PC is inlined in FUNCTION.  If it is, pass the inlined
+// information to CALLBACK, and update FILENAME, LINENO and DISC for the caller.
 // Returns whatever CALLBACK returns, or 0 to keep going.
 
 static int report_inlined_functions(struct backtrace_state *state, uintptr_t pc,
@@ -4591,9 +4591,9 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
     return 0;
   }
 
-  // Here pc >= entry->low && pc < (entry + 1)->low.  The unit_addrs
-  // are sorted by low, so if pc > p->low we are at the end of a range
-  // of unit_addrs with the same low value.  If pc == p->low walk
+  // Here pc >= entry->low && pc <= (entry + 1)->low.  The unit_addrs
+  // are sorted by low, so if pc > entry->low we are at the end of a range
+  // of unit_addrs with the same low value.  If pc == entry->low walk
   // forward to the end of the range with that low value.  Then walk
   // backward and use the first range that includes pc.
   while (pc == (entry + 1)->low) {
@@ -4721,7 +4721,7 @@ static int dwarf_lookup_pc(struct backtrace_state *state,
                          dwarf_symname(state, pc), (unsigned int)ln->disc, 0);
   }
 
-  // Here pc >= p->low && pc < (p + 1)->low.  The function_addrs are
+  // Here pc >= p->low && pc <= (p + 1)->low.  The function_addrs are
   // sorted by low, so if pc > p->low we are at the end of a range of
   // function_addrs with the same low value.  If pc == p->low walk
   // forward to the end of the range with that low value.  Then walk

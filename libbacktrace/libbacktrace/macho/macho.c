@@ -122,7 +122,7 @@ struct macho_load_command {
 #define MACH_O_LC_SEGMENT_64 0x19
 #define MACH_O_LC_UUID 0x1b
 
-// The length of a section of segment name.
+// The length of a section or segment name.
 
 #define MACH_O_NAMELEN (16)
 
@@ -915,8 +915,8 @@ fail:
 }
 
 // Look for the dsym file for FILENAME.  This is called if FILENAME
-// does not have debug info or a symbol table.  Returns 1 on success,
-// 0 on failure.
+// has a UUID, but no debug info.  Returns 1 on success, also if there
+// is no such file, 0 on failure.
 
 static int macho_add_dsym(struct backtrace_state *state, const char *filename,
                           struct backtrace_base_address base_address,

@@ -191,13 +191,14 @@ struct coff_syminfo_data {
   size_t count;
 };
 
-// A dummy callback function used when we can't find a symbol
-// table.
-
 static void coff_syminfo(struct backtrace_state *state, uintptr_t addr,
                          backtrace_syminfo_callback callback,
                          backtrace_error_callback error_callback, void *data);
 static int coff_update(struct backtrace_state *state);
+
+// The symbol callback function used as long as no module has symbols.  It looks
+// for DLLs that were loaded later, and reports an error if they have none
+// either.
 
 static void coff_nosyms(struct backtrace_state *state, uintptr_t addr,
                         backtrace_syminfo_callback callback,
@@ -693,9 +694,6 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   opt_sects_size = (fhdr.size_of_optional_header +
                     sects_num * sizeof(b_coff_section_header));
 
-  // To translate PC to file/line when using DWARF, we need to find
-  // the .debug_info and .debug_line sections.
-
   // Read the optional header and the section headers.
 
   if (!backtrace_get_view(state, descriptor, opt_sects_off, opt_sects_size,
@@ -763,7 +761,7 @@ static int coff_add(struct backtrace_state *state, int descriptor,
 
   memset(sections, 0, sizeof sections);
 
-  // Look for the symbol table.
+  // Look for the DWARF sections.
   for (i = 0; i < sects_num; ++i) {
     const b_coff_section_header *s = sects + i;
     unsigned int name_off;
@@ -852,7 +850,8 @@ static int coff_add(struct backtrace_state *state, int descriptor,
   }
 
   // Read all the debug sections in a single view, since they are
-  // probably adjacent in the file.  We never release this view.
+  // probably adjacent in the file.  The state keeps this view, unless the
+  // sections cannot be used.
 
   min_offset = 0;
   max_offset = 0;
@@ -1323,9 +1322,9 @@ static HMODULE coff_module_handle(const char *filename) {
 }
 #endif  // defined(HAVE_WINDOWS_H)
 
-// Initialize the backtrace data we need from a PE/COFF executable.  At
-// the PE/COFF level, all we need to do is find the debug info
-// sections.
+// Initialize the backtrace data we need from a PE/COFF executable: its symbols
+// and debug info and, on Windows, those of the loaded DLLs, unless the state is
+// for a single file.
 
 int backtrace_initialize(struct backtrace_state *state,
                          const char *filename ATTRIBUTE_UNUSED, int descriptor,
@@ -1335,7 +1334,8 @@ int backtrace_initialize(struct backtrace_state *state,
   int found_sym;
   int found_dwarf;
   fileline coff_fileline_fn = coff_nodebug;
-  // The module of the file DESCRIPTOR, or 0 without Windows.
+  // The module of the file DESCRIPTOR, or 0 without Windows or
+  // with a state for a single file.
   uintptr_t module_handle = 0;
 
 #ifdef HAVE_WINDOWS_H

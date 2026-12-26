@@ -33,6 +33,15 @@ carries a rationale block ([TEST-7](https://dirkjink.github.io/cmake-canonical/s
 that a change sets up or moves goes into the specification, and
 everywhere else cites its ID.
 
+**A release** starts with a pull request that sets the version in the top-level
+`CMakeLists.txt` and in `vcpkg.json`. Then push the tag, for example `v1.0.0`, on
+the merged commit in `master`: the workflow
+[release.yml](.github/workflows/release.yml) prepares a draft with the source
+archive, the SBOM and the provenance. Check the draft, complete its notes and
+publish it. The workflow does not replace the assets of a published release. To
+try the workflow, use a tag such as `v1.0.0-rc.1` and delete the draft and the tag
+afterwards.
+
 **License:** by contributing, you agree that your contribution is under the
 license of this project ([LICENSE](LICENSE)). You keep your copyright and
 may add a line of your own to the header of the files you change; every new

@@ -51,10 +51,18 @@ time for a fix before you disclose the vulnerability.
 - **Release assets carry SLSA provenance.** The Release workflow builds the
   source archive and the SBOM from the release tag, attaches them to the
   GitHub release and adds an SLSA provenance signed via Sigstore
-  (`*.intoto.jsonl`), verifiable with
-  [slsa-verifier](https://github.com/slsa-framework/slsa-verifier). The
-  source archive is reproducible, so the provenance holds for every rebuilt
-  copy (`docs/guide/releasing.md`).
+  (`*.intoto.jsonl`). The source archive is reproducible, so the provenance
+  holds for every rebuilt copy. To verify a download, for example for version
+  1.0.0:
+
+  ```sh
+  gh attestation verify stacktrail-1.0.0.tar.gz --repo dirkjink/stacktrail \
+    --signer-workflow dirkjink/stacktrail/.github/workflows/release.yml \
+    --source-ref refs/tags/v1.0.0
+  ```
+
+  To use the provenance attached to the release instead of the copy that GitHub
+  keeps, add `--bundle stacktrail-1.0.0.intoto.jsonl`.
 - **Code that processes outside data is fuzzed.** Such code gets a libFuzzer
   target with its invariants ([TEST-8](https://dirkjink.github.io/cmake-canonical/spec/testing/#test-8)). The Fuzz workflow
   explores every target nightly with AddressSanitizer and

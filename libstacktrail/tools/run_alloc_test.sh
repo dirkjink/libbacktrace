@@ -63,13 +63,15 @@ while [ $i -le $allocs ]; do
 	exit 1
     fi
 
-    # The test-case would run too long if we would exercise all allocs.
+    # The test-case would run too long if we would exercise all allocs, unless
+    # there are only a few, as on macOS, whose system libraries have no files.
+    # A sample could miss those that matter there.
     # So, run with step 1 initially, and increase the step once we have 10
     # subsequent passes, and drop back to step 1 once we encounter another
     # failure.  This takes ~2.6 seconds on an i7-6600U CPU @ 2.60GHz.
     if [ $status -eq 0 ]; then
 	passes=$(($passes + 1))
-	if [ $passes -ge 10 ]; then
+	if [ $passes -ge 10 ] && [ $allocs -gt 1000 ]; then
 	    step=$((step * 10))
 	    passes=0
 	fi

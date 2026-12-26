@@ -32,8 +32,12 @@ static __attribute__((noinline)) struct lookup trace(
   struct lookup result;
 
   memset(&result, 0, sizeof result);
-  (void)stacktrail_full(test_state, 0, lookup_on_frame, lookup_on_error,
-                        &result);
+  // Something to do after the call: a call at the end would become a jump, and
+  // this function would not be on the stack.
+  if (stacktrail_full(test_state, 0, lookup_on_frame, lookup_on_error,
+                      &result) != 0) {
+    check_that("no frame ends the backtrace", 0);
+  }
   return result;
 }
 

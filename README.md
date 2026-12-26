@@ -204,7 +204,8 @@ Copies of the documents of `upstream-fixes` are in [docs/upstream](docs/upstream
 assessment of the open upstream [pull requests](docs/upstream/pull-requests.md) and
 [issues](docs/upstream/issues.md).
 
-**Using `std::stacktrace` of GCC?** It contains a copy of libbacktrace. The report
+**Using `std::stacktrace` of GCC?** It contains a copy of
+[libbacktrace](https://github.com/ianlancetaylor/libbacktrace). The report
 [Which libbacktrace problems found by Stacktrail also affect GCC's std::stacktrace?](https://github.com/dirkjink/stacktrail/blob/upstream-fixes/GCC-STACKTRACE.md)
 compares them with GCC 12.1 to 16.2. Eight were observed in a C++ program with GCC 14.2, such as wrong paths and missing
 names for libraries that are loaded after the first lookup. They are fixed in stacktrail; the last one needs glibc 2.35

@@ -89,8 +89,6 @@ static void test_no_reserve(const char *program, int flags) {
 static void test_reserve(const char *program, int flags) {
   struct stacktrail_state *const test_state = new_state(program, flags);
   struct lookup result;
-  void *large;
-  void *larger;
   int count;
 
   initialize(test_state);
@@ -108,8 +106,20 @@ static void test_reserve(const char *program, int flags) {
                                                  result.errors == 0 &&
                                                  get_nr_mmaps() == count);
 
-  // More than the reserve has: from the system, and the reserve stays usable.
   set_mmap_fails(0);
+}
+
+// Large blocks, with a reserve that no backtrace has divided.
+static void test_large_blocks(const char *program, int flags) {
+  struct stacktrail_state *const test_state = new_state(program, flags);
+  void *large;
+  void *larger;
+  int count;
+
+  (void)stacktrail_reserve(test_state, RESERVE, error_callback_create, NULL);
+  count = get_nr_mmaps();
+
+  // More than the reserve has: from the system, and the reserve stays usable.
   larger = stacktrail_alloc(test_state, (size_t)2 * RESERVE, NULL, NULL);
   check_that("more than the reserve", larger != NULL && get_nr_mmaps() > count);
   set_mmap_fails(1);
@@ -206,6 +216,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
     }
     test_no_reserve(argv[0], flags[i]);
     test_reserve(argv[0], flags[i]);
+    test_large_blocks(argv[0], flags[i]);
     test_whole_pages(argv[0], flags[i]);
     test_errors(argv[0], flags[i]);
   }

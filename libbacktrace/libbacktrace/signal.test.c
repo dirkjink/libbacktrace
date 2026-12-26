@@ -83,8 +83,7 @@ static void check_interrupted(const char *test, const struct info *all,
       failed = 1;
     }
   }
-  printf("%s: %s\n", failed ? "FAIL" : "PASS", test);
-  failures += failed;
+  check_that(test, !failed);
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {

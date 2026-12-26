@@ -10,6 +10,7 @@
 #include <libbacktrace/private/internal.h>
 #include <libbacktrace/private/platform_config.h>
 
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
@@ -254,9 +255,9 @@ struct macho_symbol {
 // Information to pass to macho_syminfo.
 
 struct macho_syminfo_data {
-  struct macho_syminfo_data *next;  // Next module
-  struct macho_symbol *symbols;     // Symbols sorted by address
-  size_t count;                     // Number of symbols
+  struct backtrace_list_entry link;  // Link to the next module
+  struct macho_symbol *symbols;      // Symbols sorted by address
+  size_t count;                      // Number of symbols
 };
 
 // Names of sections, indexed by enum dwarf_section in internal.h.
@@ -335,8 +336,7 @@ static int macho_add_dwarf_section(struct backtrace_state *state,
   int i;
 
   for (i = 0; i < (int)DEBUG_MAX; ++i) {
-    if (dwarf_section_names[i][0] != '\0' &&
-        strncmp(sectname, dwarf_section_names[i], MACH_O_NAMELEN) == 0) {
+    if (strncmp(sectname, dwarf_section_names[i], MACH_O_NAMELEN) == 0) {
       // The last section of a name counts.
       if (views->valid[i]) {
         backtrace_release_view(state, &views->view[i], error_callback, data);
@@ -613,40 +613,10 @@ static int macho_add_symtab(struct backtrace_state *state, int descriptor,
   backtrace_qsort(macho_symbols, ndefs + 1, sizeof(struct macho_symbol),
                   macho_symbol_compare);
 
-  sdata->next = NULL;
   sdata->symbols = macho_symbols;
   sdata->count = ndefs;
 
-  if (!state->threaded) {
-    struct macho_syminfo_data **pp;
-
-    for (pp = (struct macho_syminfo_data **)(void *)&state->syminfo_data;
-         *pp != NULL; pp = &(*pp)->next) {
-      ;
-    }
-    *pp = sdata;
-  } else {
-    while (1) {
-      struct macho_syminfo_data **pp;
-
-      pp = (struct macho_syminfo_data **)(void *)&state->syminfo_data;
-
-      while (1) {
-        struct macho_syminfo_data *p;
-
-        p = backtrace_atomic_load_pointer(pp);
-        if (p == NULL) {
-          break;
-        }
-
-        pp = &p->next;
-      }
-
-      if (__sync_bool_compare_and_swap(pp, NULL, sdata)) {
-        break;
-      }
-    }
-  }
+  backtrace_list_append(state, &state->syminfo_data, &sdata->link);
 
   return 1;
 
@@ -670,40 +640,22 @@ static void macho_syminfo(
     struct backtrace_state *state, uintptr_t addr,
     backtrace_syminfo_callback callback,
     backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
-  struct macho_syminfo_data *sdata;
+  struct backtrace_list_entry *entry;
   struct macho_symbol *sym;
   void *mdata;
   struct backtrace_moredata md;
 
   sym = NULL;
-  if (!state->threaded) {
-    for (sdata = (struct macho_syminfo_data *)state->syminfo_data;
-         sdata != NULL; sdata = sdata->next) {
-      sym = ((struct macho_symbol *)bsearch(&addr, sdata->symbols, sdata->count,
-                                            sizeof(struct macho_symbol),
-                                            macho_symbol_search));
-      if (sym != NULL) {
-        break;
-      }
-    }
-  } else {
-    struct macho_syminfo_data **pp;
+  for (entry = backtrace_list_load(state, &state->syminfo_data); entry != NULL;
+       entry = backtrace_list_load(state, &entry->next)) {
+    const struct macho_syminfo_data *sdata =
+        (const struct macho_syminfo_data *)entry;
 
-    pp = (struct macho_syminfo_data **)(void *)&state->syminfo_data;
-    while (1) {
-      sdata = backtrace_atomic_load_pointer(pp);
-      if (sdata == NULL) {
-        break;
-      }
-
-      sym = ((struct macho_symbol *)bsearch(&addr, sdata->symbols, sdata->count,
-                                            sizeof(struct macho_symbol),
-                                            macho_symbol_search));
-      if (sym != NULL) {
-        break;
-      }
-
-      pp = &sdata->next;
+    sym = ((struct macho_symbol *)bsearch(&addr, sdata->symbols, sdata->count,
+                                          sizeof(struct macho_symbol),
+                                          macho_symbol_search));
+    if (sym != NULL) {
+      break;
     }
   }
 
@@ -908,9 +860,7 @@ fail:
   if (arch_view_valid) {
     backtrace_release_view(state, &arch_view, error_callback, data);
   }
-  if (descriptor != -1) {
-    backtrace_close(descriptor, error_callback, data);
-  }
+  backtrace_close(descriptor, error_callback, data);
   return 0;
 }
 
@@ -948,7 +898,6 @@ static int macho_add_dsym(struct backtrace_state *state, const char *filename,
     dirnamelen = 1;
     basename = filename;
     basenamelen = strlen(basename);
-    diralc = NULL;
   } else {
     dirnamelen = (size_t)(p - filename);
     diralc = backtrace_alloc(state, dirnamelen + 1, error_callback, data);

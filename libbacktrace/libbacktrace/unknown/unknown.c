@@ -9,6 +9,7 @@
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
 
+#include <stdint.h>
 #include <string.h>
 #include <sys/types.h>
 
@@ -47,11 +48,7 @@ int backtrace_initialize(struct backtrace_state *state,
                          backtrace_error_callback error_callback, void *data,
                          fileline *fileline_fn) {
   backtrace_close(descriptor, error_callback, data);
-  if (!state->threaded) {
-    state->syminfo_fn = unknown_syminfo;
-  } else {
-    backtrace_atomic_store_pointer(&state->syminfo_fn, unknown_syminfo);
-  }
+  backtrace_store_syminfo_fn(state, unknown_syminfo);
   *fileline_fn = unknown_fileline;
   return 1;
 }

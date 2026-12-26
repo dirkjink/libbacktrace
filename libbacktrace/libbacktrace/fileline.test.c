@@ -10,19 +10,16 @@
 #include <libbacktrace/private/internal.h>
 #include <libbacktrace/testing/testlib.h>
 
-#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <sys/types.h>
 
-static int test1(void)
+static int test_full(void)
     __attribute__((noinline,
                    unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE ATTRIBUTE_NOIPA;
 extern int f2(int) ATTRIBUTE_NOIPA;
 extern int f3(int f1line, int f2line) ATTRIBUTE_NOIPA;
 
-static int test1(void) {
+static int test_full(void) {
   // Returning a value here and elsewhere avoids a tailcall which
   // would mess up the backtrace.
   return f2(__LINE__) + 1;
@@ -43,26 +40,24 @@ int f3(int f1line, int f2line) {
   i = backtrace_full(state, 0, callback_one, error_callback_one, &data);
 
   if (i != 0) {
-    fprintf(stderr, "test1: unexpected return value %d\n", i);
+    fprintf(stderr, "test_full: unexpected return value %d\n", i);
     data.failed = 1;
   }
 
   if (data.index < 3) {
-    fprintf(stderr, "test1: not enough frames; got %zu, expected at least 3\n",
+    fprintf(stderr,
+            "test_full: not enough frames; got %zu, expected at least 3\n",
             data.index);
     data.failed = 1;
   }
 
-  check("test1", 0, all, f3line, "f3", "fileline.test.c", &data.failed);
-  check("test1", 1, all, f2line, "f2", "fileline_other_directory.c",
+  check("test_full", 0, all, f3line, "f3", "fileline.test.c", &data.failed);
+  check("test_full", 1, all, f2line, "f2", "fileline_other_directory.c",
         &data.failed);
-  check("test1", 2, all, f1line, "test1", "fileline.test.c", &data.failed);
+  check("test_full", 2, all, f1line, "test_full", "fileline.test.c",
+        &data.failed);
 
-  printf("%s: backtrace_full alloc stress\n", data.failed ? "FAIL" : "PASS");
-
-  if (data.failed) {
-    ++failures;
-  }
+  check_that("backtrace_full alloc stress", !data.failed);
 
   return failures;
 }
@@ -87,7 +82,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   state_internal->lock_alloc = 1;
 
   // Kick off the test
-  test1();
+  test_full();
 
   exit(failures > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
 }

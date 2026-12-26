@@ -10,12 +10,11 @@
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
 #include <libbacktrace/private/config.h>
-#include <libbacktrace/private/filenames.h>
 #include <libbacktrace/private/internal.h>
 #include <libbacktrace/testing/testlib.h>
 
-#include <assert.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,7 +45,7 @@ static void pass_gate(struct gate *gate) {
 // Test that a simple backtrace works.  This is called via
 // pthread_create.  It returns the number of failures, as void *.
 
-static void *test1_thread(void *arg) {
+static void *backtrace_in_thread(void *arg) {
   if (arg != NULL) {
     pass_gate((struct gate *)arg);
   }
@@ -72,19 +71,20 @@ static int f3(int f1line, int f2line) {
   i = backtrace_full(state, 0, callback_one, error_callback_one, &data);
 
   if (i != 0) {
-    fprintf(stderr, "test1: unexpected return value %d\n", i);
+    fprintf(stderr, "test_threads: unexpected return value %d\n", i);
     data.failed = 1;
   }
 
   if (data.index < 3) {
-    fprintf(stderr, "test1: not enough frames; got %zu, expected at least 3\n",
+    fprintf(stderr,
+            "test_threads: not enough frames; got %zu, expected at least 3\n",
             data.index);
     data.failed = 1;
   }
 
-  check("test1", 0, all, f3line, "f3", "threads.test.c", &data.failed);
-  check("test1", 1, all, f2line, "f2", "threads.test.c", &data.failed);
-  check("test1", 2, all, f1line, "test1_thread", "threads.test.c",
+  check("test_threads", 0, all, f3line, "f3", "threads.test.c", &data.failed);
+  check("test_threads", 1, all, f2line, "f2", "threads.test.c", &data.failed);
+  check("test_threads", 2, all, f1line, "backtrace_in_thread", "threads.test.c",
         &data.failed);
 
   return data.failed;
@@ -106,7 +106,7 @@ static int run_threads(void) {
   void *ret;
 
   for (i = 0; i < THREAD_COUNT; i++) {
-    errnum = pthread_create(&atid[i], NULL, test1_thread, &gate);
+    errnum = pthread_create(&atid[i], NULL, backtrace_in_thread, &gate);
     if (errnum != 0) {
       fprintf(stderr, "pthread_create %d: %s\n", i, strerror(errnum));
       exit(EXIT_FAILURE);
@@ -125,9 +125,9 @@ static int run_threads(void) {
   return this_fail;
 }
 
-static void test1(const char *program) __attribute__((unused));
+static void test_threads(const char *program) __attribute__((unused));
 
-static void test1(const char *program) {
+static void test_threads(const char *program) {
   int this_fail = 0;
 
   for (int round = 0; round < ROUND_COUNT; ++round) {
@@ -136,10 +136,7 @@ static void test1(const char *program) {
     this_fail += run_threads();
   }
 
-  printf("%s: threaded backtrace_full noinline\n",
-         this_fail > 0 ? "FAIL" : "PASS");
-
-  failures += this_fail;
+  check_that("threaded backtrace_full noinline", this_fail == 0);
 }
 
 // Test that a state stays in use if one of the threads that initialized it at
@@ -153,12 +150,10 @@ static void test_failed_thread(void) {
 
   // What the failing thread leaves behind.
   thread_state->fileline_initialization_failed = 1;
-  failed = (int)(uintptr_t)test1_thread(NULL);
+  failed = (int)(uintptr_t)backtrace_in_thread(NULL);
   thread_state->fileline_initialization_failed = 0;
 
-  printf("%s: backtrace_full after a failure in another thread\n",
-         failed ? "FAIL" : "PASS");
-  failures += failed;
+  check_that("backtrace_full after a failure in another thread", !failed);
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
@@ -176,7 +171,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 
 #if BACKTRACE_SUPPORTED
 #  if BACKTRACE_SUPPORTS_THREADS
-  test1(argv[0]);
+  test_threads(argv[0]);
   test_failed_thread();
 #  endif
 #endif

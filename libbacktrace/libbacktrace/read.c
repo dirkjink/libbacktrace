@@ -10,6 +10,7 @@
 #include <libbacktrace/private/internal.h>
 
 #include <errno.h>
+#include <stdint.h>
 #include <sys/types.h>
 #include <unistd.h>
 

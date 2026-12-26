@@ -6,6 +6,7 @@
 #include <libbacktrace/backtrace_supported.h>
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
+#include <libbacktrace/testing/testlib.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -92,7 +93,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   static const char zeros[256];
   char path[4096];
   FILE *file;
-  int failures = 0;
+  int passed = 1;
 
   (void)snprintf(path, sizeof path, "%s.input", argv[0]);
   file = fopen(path, "wb");
@@ -104,7 +105,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 
   if (backtrace_create_state(NULL, 1 << 30, NULL, NULL) != NULL) {
     fprintf(stderr, "backtrace_create_state accepted an unsupported flag\n");
-    ++failures;
+    passed = 0;
   }
 
   for (int threaded = 0; threaded <= BACKTRACE_SUPPORTS_THREADS; ++threaded) {
@@ -118,16 +119,16 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
       (void)call_twice(function, path, threaded, count_error, &errors);
       if (errors == 0 && has_error) {
         fprintf(stderr, "%s reported no error\n", names[i]);
-        ++failures;
+        passed = 0;
       }
       if (!call_twice(function, path, threaded, NULL, NULL)) {
         fprintf(stderr, "%s returned another value than 0\n", names[i]);
-        ++failures;
+        passed = 0;
       }
     }
   }
 
   (void)remove(path);
-  printf("%s: NULL error callback\n", failures ? "FAIL" : "PASS");
+  check_that("NULL error callback", passed);
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

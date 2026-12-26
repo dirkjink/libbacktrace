@@ -10,7 +10,7 @@
 #include <libbacktrace/private/internal.h>
 
 #include <errno.h>
-#include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/types.h>
@@ -94,13 +94,13 @@ void *backtrace_alloc(struct backtrace_state *state, size_t size,
 
   // If we can acquire the lock, then see if there is space on the
   // free list.  If we can't acquire the lock, drop straight into
-  // using mmap.  __sync_lock_test_and_set returns the old state of
+  // using mmap.  backtrace_sync_lock_test_and_set returns the old state of
   // the lock, so we have acquired it if it returns 0.
 
   if (!state->threaded) {
     locked = 1;
   } else {
-    locked = __sync_lock_test_and_set(&state->lock_alloc, 1) == 0;
+    locked = backtrace_sync_lock_test_and_set(&state->lock_alloc, 1) == 0;
   }
 
   if (locked) {
@@ -125,7 +125,7 @@ void *backtrace_alloc(struct backtrace_state *state, size_t size,
     }
 
     if (state->threaded) {
-      __sync_lock_release(&state->lock_alloc);
+      backtrace_sync_lock_release(&state->lock_alloc);
     }
   }
 
@@ -188,20 +188,20 @@ void backtrace_free(struct backtrace_state *state, void *mem, size_t size,
 
   // If we can acquire the lock, add the new space to the free list.
   // If we can't acquire the lock, just leak the memory.
-  // __sync_lock_test_and_set returns the old state of the lock, so we
+  // backtrace_sync_lock_test_and_set returns the old state of the lock, so we
   // have acquired it if it returns 0.
 
   if (!state->threaded) {
     locked = 1;
   } else {
-    locked = __sync_lock_test_and_set(&state->lock_alloc, 1) == 0;
+    locked = backtrace_sync_lock_test_and_set(&state->lock_alloc, 1) == 0;
   }
 
   if (locked) {
     backtrace_free_locked(state, mem, size);
 
     if (state->threaded) {
-      __sync_lock_release(&state->lock_alloc);
+      backtrace_sync_lock_release(&state->lock_alloc);
     }
   }
 }

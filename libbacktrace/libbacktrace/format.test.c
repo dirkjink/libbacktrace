@@ -9,18 +9,11 @@
 
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/filenames.h>
 #include <libbacktrace/testing/testlib.h>
 
 #include <assert.h>
-#include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
-
-static void ignore_error(void *data ATTRIBUTE_UNUSED,
-                         const char *message ATTRIBUTE_UNUSED,
-                         int errnum ATTRIBUTE_UNUSED) {}
 
 static int ignore_frame(void *data ATTRIBUTE_UNUSED,
                         uintptr_t pc ATTRIBUTE_UNUSED,

@@ -8,11 +8,11 @@
 #include <libbacktrace/private/config.h>
 
 #include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/types.h>
 
 #ifdef HAVE_ZLIB
 #  include <zlib.h>
@@ -21,31 +21,12 @@
 #include <libbacktrace/backtrace.h>
 #include <libbacktrace/backtrace_supported.h>
 #include <libbacktrace/private/internal.h>
+#include <libbacktrace/testing/compressed_sample.h>
 #include <libbacktrace/testing/testlib.h>
 
 // Some tests for the local zlib inflation code.
 
-struct zlib_test {
-  const char *name;
-  const char *uncompressed;
-  size_t uncompressed_len;
-  const char *compressed;
-  size_t compressed_len;
-};
-
-// Error callback.
-
-static void error_callback_compress(void *vdata ATTRIBUTE_UNUSED,
-                                    const char *msg, int errnum) {
-  fprintf(stderr, "%s", msg);
-  if (errnum > 0) {
-    fprintf(stderr, ": %s", strerror(errnum));
-  }
-  fprintf(stderr, "\n");
-  exit(EXIT_FAILURE);
-}
-
-static const struct zlib_test tests[] = {
+static const struct compressed_sample tests[] = {
     {
         "empty",
         "",
@@ -149,21 +130,15 @@ static const struct zlib_test tests[] = {
         38,
     }};
 
-static void ignore_error(void *data ATTRIBUTE_UNUSED,
-                         const char *message ATTRIBUTE_UNUSED,
-                         int errnum ATTRIBUTE_UNUSED) {}
-
 // Uncompress the first SIZE bytes of TEST with the bits MASK of byte INDEX
 // changed. The copy has the exact size, so that the address sanitizer notices
 // a read beyond it. Return 0 for a wrong result that is not reported: the
 // format has a checksum.
 
 static int test_damaged(struct backtrace_state *state,
-                        const struct zlib_test *test, size_t size, size_t index,
-                        unsigned char mask) {
-  const size_t length = test->uncompressed_len != 0
-                            ? test->uncompressed_len
-                            : strlen(test->uncompressed);
+                        const struct compressed_sample *test, size_t size,
+                        size_t index, unsigned char mask) {
+  const size_t length = sample_length(test);
   unsigned char *copy = malloc(12 + size);
   unsigned char *uncompressed = NULL;
   size_t uncompressed_len = 0;
@@ -191,103 +166,46 @@ static int test_damaged(struct backtrace_state *state,
   return right;
 }
 
-// Test each sample cut off at every length, and with each byte changed.
-
-static void test_damaged_samples(struct backtrace_state *state) {
-  int passed = 1;
-
-  for (size_t i = 0; i < sizeof tests / sizeof tests[0]; ++i) {
-    const size_t size = tests[i].compressed_len;
-
-    for (size_t cut = 0; cut < size; ++cut) {
-      if (!test_damaged(state, &tests[i], cut, 0, 0)) {
-        fprintf(stderr, "test %s: cut off at %zu\n", tests[i].name, cut);
-        passed = 0;
-      }
-    }
-    for (size_t j = 0; j < size; ++j) {
-      for (unsigned mask = 1; mask <= 0x80; mask <<= 1) {
-        if (!test_damaged(state, &tests[i], size, j, (unsigned char)mask)) {
-          fprintf(stderr, "test %s: byte %zu changed by %#x\n", tests[i].name,
-                  j, mask);
-          passed = 0;
-        }
-      }
-    }
-  }
-  if (!passed) {
-    ++failures;
-  }
-  printf("%s: damaged samples\n", passed ? "PASS" : "FAIL");
-}
-
 // Test the hand coded samples.
 
 static void test_samples(struct backtrace_state *state) {
-  size_t i;
+  for (size_t i = 0; i < sizeof tests / sizeof tests[0]; ++i) {
+    const struct compressed_sample *test = &tests[i];
+    const size_t length = sample_length(test);
+    const size_t size = 12 + test->compressed_len;
+    unsigned char *copy = malloc(size);
+    unsigned char *uncompressed = NULL;
+    size_t uncompressed_len = 0;
+    char name[64];
+    int passed;
 
-  for (i = 0; i < sizeof tests / sizeof tests[0]; ++i) {
-    char *p;
-    size_t v;
-    size_t j;
-    unsigned char *uncompressed;
-    size_t uncompressed_len;
-
-    p = malloc(12 + tests[i].compressed_len);
-    memcpy(p, "ZLIB", 4);
-    v = tests[i].uncompressed_len;
-    if (v == 0) {
-      v = strlen(tests[i].uncompressed);
+    assert(copy != NULL);
+    // Four bytes without a terminating zero, as the format has them.
+    // NOLINTNEXTLINE(bugprone-not-null-terminated-result)
+    memcpy(copy, "ZLIB", 4);
+    for (size_t j = 0; j < 8; ++j) {
+      copy[4 + j] = (unsigned char)((uint64_t)length >> (8 * (7 - j)));
     }
-    for (j = 0; j < 8; ++j) {
-      p[j + 4] = (char)(((uint64_t)v >> ((7 - j) * 8)) & 0xff);
-    }
-    memcpy(p + 12, tests[i].compressed, tests[i].compressed_len);
-    uncompressed = NULL;
-    uncompressed_len = 0;
-    if (!backtrace_uncompress_zdebug(
-            state, (unsigned char *)p, tests[i].compressed_len + 12,
-            error_callback_compress, NULL, &uncompressed, &uncompressed_len)) {
-      fprintf(stderr, "test %s: uncompress failed\n", tests[i].name);
-      ++failures;
-    } else {
-      // Without a result, the function returns 1 and leaves the variables.
-      if (uncompressed == NULL) {
-        fprintf(stderr, "test %s: no result\n", tests[i].name);
-        ++failures;
-      } else if (uncompressed_len != v) {
-        fprintf(stderr, "test %s: got uncompressed length %zu, want %zu\n",
-                tests[i].name, uncompressed_len, v);
-        ++failures;
-      } else if (memcmp(tests[i].uncompressed, uncompressed, v) != 0) {
-        size_t j;
-
-        fprintf(stderr, "test %s: uncompressed data mismatch\n", tests[i].name);
-        for (j = 0; j < v; ++j) {
-          if ((unsigned char)tests[i].uncompressed[j] != uncompressed[j]) {
-            fprintf(stderr, "  %zu: got %#x want %#x\n", j, uncompressed[j],
-                    tests[i].uncompressed[j]);
-          }
-        }
-        ++failures;
-      } else {
-        printf("PASS: inflate %s\n", tests[i].name);
-      }
-
-      backtrace_free(state, uncompressed, uncompressed_len,
-                     error_callback_compress, NULL);
-    }
+    memcpy(copy + 12, test->compressed, test->compressed_len);
+    // Without a result, the function returns 1 and leaves the variables.
+    passed =
+        backtrace_uncompress_zdebug(state, copy, size, error_callback_create,
+                                    NULL, &uncompressed, &uncompressed_len) &&
+        uncompressed != NULL &&
+        sample_matches(test, uncompressed, uncompressed_len);
+    (void)snprintf(name, sizeof name, "inflate %s", test->name);
+    check_that(name, passed);
+    backtrace_free(state, uncompressed, uncompressed_len, error_callback_create,
+                   NULL);
+    free(copy);
   }
 }
-
-#ifdef HAVE_ZLIB
-
-#endif
 
 // Test a larger text, if available.
 
 static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
 #ifdef HAVE_ZLIB
+  int passed = 0;
   unsigned char *orig_buf;
   size_t orig_bufsize;
   size_t i;
@@ -381,7 +299,7 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
   }
 
   if (!backtrace_uncompress_zdebug(state, (unsigned char *)compressed_buf,
-                                   compressed_bufsize, error_callback_compress,
+                                   compressed_bufsize, error_callback_create,
                                    NULL, &uncompressed_buf,
                                    &uncompressed_bufsize)) {
     fprintf(stderr, "inflate large: backtrace_uncompress_zdebug failed\n");
@@ -399,15 +317,10 @@ static void test_large(struct backtrace_state *state ATTRIBUTE_UNUSED) {
     goto fail;
   }
 
-  printf("PASS: inflate large\n");
-
-  goto done;
+  passed = 1;
 
 fail:
-  printf("FAIL: inflate large\n");
-  ++failures;
-
-done:
+  check_that("inflate large", passed);
   free(orig_buf);
   free(compressed_buf);
   // UNCOMPRESSED_BUF belongs to STATE.
@@ -433,7 +346,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
                                  error_callback_create, NULL);
 
   test_samples(state);
-  test_damaged_samples(state);
+  test_damaged_samples(state, tests, sizeof tests / sizeof tests[0],
+                       test_damaged);
   test_large(state);
 
   exit(failures != 0 ? EXIT_FAILURE : EXIT_SUCCESS);

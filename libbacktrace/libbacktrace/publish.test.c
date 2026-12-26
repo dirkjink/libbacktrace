@@ -9,9 +9,7 @@
 #include <libbacktrace/testing/testlib.h>
 
 #include <stdint.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 // Functions of which only the addresses count.
 

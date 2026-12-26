@@ -16,8 +16,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <sys/types.h>
 #include <unistd.h>
 
 enum { DESCRIPTOR = 1000, NAMES_MAX = 16, ADDRESS = 0x1000 };

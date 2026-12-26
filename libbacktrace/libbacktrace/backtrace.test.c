@@ -11,10 +11,9 @@
 #include <libbacktrace/backtrace.h>
 
 #include <libbacktrace/backtrace_supported.h>
-#include <libbacktrace/private/filenames.h>
 #include <libbacktrace/testing/testlib.h>
 
-#include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,13 +22,13 @@
 
 // Test the backtrace function with non-inlined functions.
 
-static int test1(void)
+static int test_full(void)
     __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
 static int f2(int f1line) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 static int f3(int f1line, int f2line)
     __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
-static int test1(void) {
+static int test_full(void) {
   // Returning a value here and elsewhere avoids a tailcall which
   // would mess up the backtrace.
   return f2(__LINE__) + 1;
@@ -52,36 +51,34 @@ static int f3(int f1line, int f2line) {
   i = backtrace_full(state, 0, callback_one, error_callback_one, &data);
 
   if (i != 0) {
-    fprintf(stderr, "test1: unexpected return value %d\n", i);
+    fprintf(stderr, "test_full: unexpected return value %d\n", i);
     data.failed = 1;
   }
 
   if (data.index < 3) {
-    fprintf(stderr, "test1: not enough frames; got %zu, expected at least 3\n",
+    fprintf(stderr,
+            "test_full: not enough frames; got %zu, expected at least 3\n",
             data.index);
     data.failed = 1;
   }
 
-  check("test1", 0, all, f3line, "f3", "backtrace.test.c", &data.failed);
-  check("test1", 1, all, f2line, "f2", "backtrace.test.c", &data.failed);
-  check("test1", 2, all, f1line, "test1", "backtrace.test.c", &data.failed);
+  check("test_full", 0, all, f3line, "f3", "backtrace.test.c", &data.failed);
+  check("test_full", 1, all, f2line, "f2", "backtrace.test.c", &data.failed);
+  check("test_full", 2, all, f1line, "test_full", "backtrace.test.c",
+        &data.failed);
 
-  printf("%s: backtrace_full noinline\n", data.failed ? "FAIL" : "PASS");
-
-  if (data.failed) {
-    ++failures;
-  }
+  check_that("backtrace_full noinline", !data.failed);
 
   return failures;
 }
 
 // Test the backtrace function with inlined functions.
 
-static inline int test2(void) __attribute__((always_inline, unused));
+static inline int test_full_inline(void) __attribute__((always_inline, unused));
 static inline int f12(int f1line) __attribute__((always_inline));
 static inline int f13(int f1line, int f2line) __attribute__((always_inline));
 
-static inline int test2(void) { return f12(__LINE__) + 1; }
+static inline int test_full_inline(void) { return f12(__LINE__) + 1; }
 
 static inline int f12(int f1line) { return f13(f1line, __LINE__) + 2; }
 
@@ -100,32 +97,31 @@ static inline int f13(int f1line, int f2line) {
   i = backtrace_full(state, 0, callback_one, error_callback_one, &data);
 
   if (i != 0) {
-    fprintf(stderr, "test2: unexpected return value %d\n", i);
+    fprintf(stderr, "test_full_inline: unexpected return value %d\n", i);
     data.failed = 1;
   }
 
-  check("test2", 0, all, f3line, "f13", "backtrace.test.c", &data.failed);
-  check("test2", 1, all, f2line, "f12", "backtrace.test.c", &data.failed);
-  check("test2", 2, all, f1line, "test2", "backtrace.test.c", &data.failed);
+  check("test_full_inline", 0, all, f3line, "f13", "backtrace.test.c",
+        &data.failed);
+  check("test_full_inline", 1, all, f2line, "f12", "backtrace.test.c",
+        &data.failed);
+  check("test_full_inline", 2, all, f1line, "test_full_inline",
+        "backtrace.test.c", &data.failed);
 
-  printf("%s: backtrace_full inline\n", data.failed ? "FAIL" : "PASS");
-
-  if (data.failed) {
-    ++failures;
-  }
+  check_that("backtrace_full inline", !data.failed);
 
   return failures;
 }
 
 // Test the backtrace_simple function with non-inlined functions.
 
-static int test3(void)
+static int test_simple(void)
     __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
 static int f22(int f1line) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 static int f23(int f1line, int f2line)
     __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
-static int test3(void) { return f22(__LINE__) + 1; }
+static int test_simple(void) { return f22(__LINE__) + 1; }
 
 static int f22(int f1line) { return f23(f1line, __LINE__) + 2; }
 
@@ -144,7 +140,7 @@ static int f23(int f1line, int f2line) {
   i = backtrace_simple(state, 0, callback_two, error_callback_two, &data);
 
   if (i != 0) {
-    fprintf(stderr, "test3: unexpected return value %d\n", i);
+    fprintf(stderr, "test_simple: unexpected return value %d\n", i);
     data.failed = 1;
   }
 
@@ -163,7 +159,7 @@ static int f23(int f1line, int f2line) {
                            &bdata);
       if (i != 0) {
         fprintf(stderr,
-                ("test3: unexpected return value "
+                ("test_simple: unexpected return value "
                  "from backtrace_pcinfo %d\n"),
                 i);
         bdata.failed = 1;
@@ -177,9 +173,12 @@ static int f23(int f1line, int f2line) {
       }
     }
 
-    check("test3", 0, all, f3line, "f23", "backtrace.test.c", &bdata.failed);
-    check("test3", 1, all, f2line, "f22", "backtrace.test.c", &bdata.failed);
-    check("test3", 2, all, f1line, "test3", "backtrace.test.c", &bdata.failed);
+    check("test_simple", 0, all, f3line, "f23", "backtrace.test.c",
+          &bdata.failed);
+    check("test_simple", 1, all, f2line, "f22", "backtrace.test.c",
+          &bdata.failed);
+    check("test_simple", 2, all, f1line, "test_simple", "backtrace.test.c",
+          &bdata.failed);
 
     if (bdata.failed) {
       data.failed = 1;
@@ -197,7 +196,7 @@ static int f23(int f1line, int f2line) {
                             error_callback_three, &symdata);
       if (i == 0) {
         fprintf(stderr,
-                ("test3: [%d]: unexpected return value "
+                ("test_simple: [%d]: unexpected return value "
                  "from backtrace_syminfo %d\n"),
                 j, i);
         symdata.failed = 1;
@@ -214,21 +213,21 @@ static int f23(int f1line, int f2line) {
             expected = "f22";
             break;
           case 2:
-            expected = "test3";
+            expected = "test_simple";
             break;
           default:
             abort();
         }
 
         if (symdata.name == NULL) {
-          fprintf(stderr, "test3: [%d]: NULL syminfo name\n", j);
+          fprintf(stderr, "test_simple: [%d]: NULL syminfo name\n", j);
           symdata.failed = 1;
         }
         // Use strncmp, not strcmp, because GCC might create a
         // clone.
         else if (strncmp(symdata.name, expected, strlen(expected)) != 0) {
           fprintf(stderr,
-                  ("test3: [%d]: unexpected syminfo name "
+                  ("test_simple: [%d]: unexpected syminfo name "
                    "got %s expected %s\n"),
                   j, symdata.name, expected);
           symdata.failed = 1;
@@ -241,22 +240,19 @@ static int f23(int f1line, int f2line) {
     }
   }
 
-  printf("%s: backtrace_simple noinline\n", data.failed ? "FAIL" : "PASS");
-
-  if (data.failed) {
-    ++failures;
-  }
+  check_that("backtrace_simple noinline", !data.failed);
 
   return failures;
 }
 
 // Test the backtrace_simple function with inlined functions.
 
-static inline int test4(void) __attribute__((always_inline, unused));
+static inline int test_simple_inline(void)
+    __attribute__((always_inline, unused));
 static inline int f32(int f1line) __attribute__((always_inline));
 static inline int f33(int f1line, int f2line) __attribute__((always_inline));
 
-static inline int test4(void) { return f32(__LINE__) + 1; }
+static inline int test_simple_inline(void) { return f32(__LINE__) + 1; }
 
 static inline int f32(int f1line) { return f33(f1line, __LINE__) + 2; }
 
@@ -275,7 +271,7 @@ static inline int f33(int f1line, int f2line) {
   i = backtrace_simple(state, 0, callback_two, error_callback_two, &data);
 
   if (i != 0) {
-    fprintf(stderr, "test4: unexpected return value %d\n", i);
+    fprintf(stderr, "test_simple_inline: unexpected return value %d\n", i);
     data.failed = 1;
   }
 
@@ -292,84 +288,32 @@ static inline int f33(int f1line, int f2line) {
                          &bdata);
     if (i != 0) {
       fprintf(stderr,
-              ("test4: unexpected return value "
+              ("test_simple_inline: unexpected return value "
                "from backtrace_pcinfo %d\n"),
               i);
       bdata.failed = 1;
     }
 
-    check("test4", 0, all, f3line, "f33", "backtrace.test.c", &bdata.failed);
-    check("test4", 1, all, f2line, "f32", "backtrace.test.c", &bdata.failed);
-    check("test4", 2, all, f1line, "test4", "backtrace.test.c", &bdata.failed);
+    check("test_simple_inline", 0, all, f3line, "f33", "backtrace.test.c",
+          &bdata.failed);
+    check("test_simple_inline", 1, all, f2line, "f32", "backtrace.test.c",
+          &bdata.failed);
+    check("test_simple_inline", 2, all, f1line, "test_simple_inline",
+          "backtrace.test.c", &bdata.failed);
 
     if (bdata.failed) {
       data.failed = 1;
     }
   }
 
-  printf("%s: backtrace_simple inline\n", data.failed ? "FAIL" : "PASS");
-
-  if (data.failed) {
-    ++failures;
-  }
+  check_that("backtrace_simple inline", !data.failed);
 
   return failures;
 }
 
-static int test5(void) __attribute__((unused));
+// A variable to look up.
 
 int global = 1;
-
-static int test5(void) {
-  struct symdata symdata;
-  int i;
-  uintptr_t addr = (uintptr_t)&global;
-
-  if (sizeof(global) > 1) {
-    addr += 1;
-  }
-
-  symdata.name = NULL;
-  symdata.val = 0;
-  symdata.size = 0;
-  symdata.failed = 0;
-
-  i = backtrace_syminfo(state, addr, callback_three, error_callback_three,
-                        &symdata);
-  if (i == 0) {
-    fprintf(stderr,
-            "test5: unexpected return value from backtrace_syminfo %d\n", i);
-    symdata.failed = 1;
-  }
-
-  if (!symdata.failed) {
-    if (symdata.name == NULL) {
-      fprintf(stderr, "test5: NULL syminfo name\n");
-      symdata.failed = 1;
-    } else if (!(strncmp(symdata.name, "global", 6) == 0 &&
-                 (symdata.name[6] == '\0' || symdata.name[6] == '.'))) {
-      fprintf(stderr, "test5: unexpected syminfo name got %s expected %s\n",
-              symdata.name, "global");
-      symdata.failed = 1;
-    } else if (symdata.val != (uintptr_t)&global) {
-      fprintf(stderr, "test5: unexpected syminfo value got %lx expected %lx\n",
-              (unsigned long)symdata.val, (unsigned long)(uintptr_t)&global);
-      symdata.failed = 1;
-    } else if (symdata.size != sizeof(global) && symdata.size != 0) {
-      fprintf(stderr, "test5: unexpected syminfo size got %lx expected %lx\n",
-              (unsigned long)symdata.size, (unsigned long)sizeof(global));
-      symdata.failed = 1;
-    }
-  }
-
-  printf("%s: backtrace_syminfo variable\n", symdata.failed ? "FAIL" : "PASS");
-
-  if (symdata.failed) {
-    ++failures;
-  }
-
-  return failures;
-}
 
 #define MIN_DESCRIPTOR 3
 #define MAX_DESCRIPTOR 10
@@ -388,7 +332,7 @@ static void check_available_files(void) {
 // Test that backtrace_full counts inlined functions when skipping
 // frames.
 
-static inline int test6(int skip, int moredata)
+static inline int test_skip_inline(int skip, int moredata)
     __attribute__((always_inline, unused));
 static inline int f42(int skip, int moredata, int f1line)
     __attribute__((always_inline));
@@ -408,7 +352,7 @@ static int callback_moredata(void *vdata, uintptr_t pc, const char *filename,
   return callback_one(md->backtrace_data, pc, filename, lineno, function);
 }
 
-static inline int test6(int skip, int moredata) {
+static inline int test_skip_inline(int skip, int moredata) {
   return f42(skip, moredata, __LINE__) + 1;
 }
 
@@ -419,6 +363,7 @@ static inline int f42(int skip, int moredata, int f1line) {
 static inline int f43(int skip, int moredata, int f1line, int f2line) {
   struct info all[20] = {0};
   struct bdata data;
+  char test[64];
   int i;
 
   data.all = &all[0];
@@ -431,22 +376,20 @@ static inline int f43(int skip, int moredata, int f1line, int f2line) {
                      error_callback_one, &data);
 
   if (i != 0) {
-    fprintf(stderr, "test6: unexpected return value %d\n", i);
+    fprintf(stderr, "test_skip_inline: unexpected return value %d\n", i);
     data.failed = 1;
   }
 
   if (skip == 1) {
-    check("test6", 0, all, f2line, "f42", "backtrace.test.c", &data.failed);
+    check("test_skip_inline", 0, all, f2line, "f42", "backtrace.test.c",
+          &data.failed);
   }
-  check("test6", 2 - skip, all, f1line, "test6", "backtrace.test.c",
-        &data.failed);
+  check("test_skip_inline", 2 - skip, all, f1line, "test_skip_inline",
+        "backtrace.test.c", &data.failed);
 
-  printf("%s: backtrace_full inline skip %d%s\n", data.failed ? "FAIL" : "PASS",
-         skip, moredata ? " moredata" : "");
-
-  if (data.failed) {
-    ++failures;
-  }
+  (void)snprintf(test, sizeof test, "backtrace_full inline skip %d%s", skip,
+                 moredata ? " moredata" : "");
+  check_that(test, !data.failed);
 
   return failures;
 }
@@ -481,19 +424,19 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
                                  error_callback_create, NULL);
 
 #if BACKTRACE_SUPPORTED
-  test1();
-  test2();
-  test3();
-  test4();
+  test_full();
+  test_full_inline();
+  test_simple();
+  test_simple_inline();
   moredata_state = backtrace_create_state(
       argv[0], BACKTRACE_SUPPORTS_THREADS | BACKTRACE_FLAG_MOREDATA,
       error_callback_create, NULL);
-  test6(1, 0);
-  test6(2, 0);
-  test6(1, 1);
-  test6(2, 1);
+  test_skip_inline(1, 0);
+  test_skip_inline(2, 0);
+  test_skip_inline(1, 1);
+  test_skip_inline(2, 1);
 #  if BACKTRACE_SUPPORTS_DATA
-  test5();
+  check_variable("global", &global, sizeof global, callback_three);
 #  endif
 #endif
 

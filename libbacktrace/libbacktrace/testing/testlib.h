@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <libbacktrace/backtrace.h>
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -35,7 +37,8 @@
 #  define ATTRIBUTE_OPTNONE
 #endif
 
-// Used to collect backtrace info.
+// Used to collect backtrace info.  The names are copies, which stay in memory
+// until the program ends.
 
 struct info {
   char *filename;
@@ -61,12 +64,26 @@ struct sdata {
   int failed;
 };
 
-// Passed to backtrace_syminfo callback function.
+// Passed to backtrace_syminfo callback function.  The name is a copy, which
+// stays in memory until the program ends.
 
 struct symdata {
   const char *name;
   uintptr_t val, size;
   int failed;
+};
+
+// The additional info of a frame from a state with BACKTRACE_FLAG_MOREDATA.
+
+struct mdinfo {
+  int decl_lineno;
+};
+
+// Passed to backtrace callback function with such a state.
+
+struct mddata {
+  struct bdata bdata;
+  struct mdinfo *mdall;
 };
 
 // The backtrace state.
@@ -90,3 +107,20 @@ extern void callback_three(void *vdata, uintptr_t pc, const char *symname,
                            uintptr_t symval, uintptr_t symsize);
 extern void error_callback_three(void *vdata, const char *msg, int errnum);
 extern void error_callback_create(void *data, const char *msg, int errnum);
+
+// The backtrace callback function for a state with BACKTRACE_FLAG_MOREDATA.
+// VDATA leads to a struct mddata.
+extern int md_callback_one(void *vdata, uintptr_t pc, const char *filename,
+                           int lineno, const char *function);
+
+// An error callback that does nothing.
+extern void ignore_error(void *data, const char *msg, int errnum);
+
+// Prints a line with PASS or FAIL and TEST, and counts a failure if PASSED is
+// 0.
+extern void check_that(const char *test, int passed);
+
+// Checks with check_that() that backtrace_syminfo() finds the variable NAME at
+// VARIABLE with SIZE.  CALLBACK must fill in the struct symdata.
+extern void check_variable(const char *name, const void *variable, size_t size,
+                           backtrace_syminfo_callback callback);

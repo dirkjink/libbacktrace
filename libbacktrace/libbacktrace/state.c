@@ -6,7 +6,6 @@
 // Create the backtrace state.
 
 #include <libbacktrace/backtrace.h>
-#include <libbacktrace/backtrace_supported.h>
 #include <libbacktrace/private/config.h>
 #include <libbacktrace/private/internal.h>
 
@@ -18,6 +17,29 @@
 void backtrace_ignore_error(void *data ATTRIBUTE_UNUSED,
                             const char *msg ATTRIBUTE_UNUSED,
                             int errnum ATTRIBUTE_UNUSED) {}
+
+// Append an entry to a list of the state.
+
+void backtrace_list_append(struct backtrace_state *state,
+                           struct backtrace_list_entry **head,
+                           struct backtrace_list_entry *entry) {
+  struct backtrace_list_entry **link;
+
+  entry->next = NULL;
+  link = head;
+  do {
+    struct backtrace_list_entry *present;
+
+    while ((present = backtrace_list_load(state, link)) != NULL) {
+      link = &present->next;
+    }
+    if (!state->threaded) {
+      *link = entry;
+      return;
+    }
+    // If another thread has appended an entry here, go on behind it.
+  } while (!backtrace_sync_bool_compare_and_swap(link, NULL, entry));
+}
 
 // Create the backtrace state.  This will then be passed to all the
 // other routines.

@@ -9,6 +9,7 @@
 #include <libbacktrace/private/internal.h>
 
 #include <errno.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -149,8 +150,6 @@ typedef struct {
 
 #endif  // BACKTRACE_XCOFF_SIZE != 32
 
-#define SYMESZ 18
-
 #define C_EXT 2        // External symbol.
 #define C_FCN 101      // Beginning or end of function.
 #define C_FILE 103     // Source file name.
@@ -282,8 +281,8 @@ struct xcoff_symbol {
 // Information to pass to xcoff_syminfo.
 
 struct xcoff_syminfo_data {
-  // Symbols for the next module.
-  struct xcoff_syminfo_data *next;
+  // The link to the symbols of the next module.
+  struct backtrace_list_entry link;
   // The XCOFF symbols, sorted by address.
   struct xcoff_symbol *symbols;
   // The number of symbols.
@@ -323,8 +322,6 @@ struct xcoff_func {
   const char *filename;
   // Pointer to first lnno entry.
   uintptr_t lnnoptr;
-  // Base address of containing section.
-  uintptr_t sect_base;
   // Starting source line number.
   int lnno;
 };
@@ -342,8 +339,8 @@ struct xcoff_func_vector {
 // The information we need to map a PC to a file and line.
 
 struct xcoff_fileline_data {
-  // The data for the next file we know about.
-  struct xcoff_fileline_data *next;
+  // The link to the data for the next file we know about.
+  struct backtrace_list_entry link;
   // Functions information.
   struct xcoff_func_vector func_vec;
   // Include files information.
@@ -363,8 +360,6 @@ struct dwsect_info {
   off_t offset;
   // Section size.
   size_t size;
-  // Section contents, after read from file.
-  const unsigned char *data;
 };
 
 // A dummy callback function used when we can't find a symbol
@@ -386,15 +381,8 @@ static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
 static int xcoff_nodebug(struct backtrace_state *state, uintptr_t pc,
                          backtrace_full_callback callback,
                          backtrace_error_callback error_callback, void *data) {
-  void *lines;
-
   // Another thread may have found line numbers, see backtrace_symbol_fileline.
-  if (!state->threaded) {
-    lines = state->xcoff_fileline_data;
-  } else {
-    lines = backtrace_atomic_load_pointer(&state->xcoff_fileline_data);
-  }
-  if (lines != NULL) {
+  if (backtrace_list_load(state, &state->xcoff_fileline_data) != NULL) {
     return xcoff_fileline(state, pc, callback, error_callback, data);
   }
 
@@ -436,83 +424,28 @@ static int xcoff_symbol_search(const void *vkey, const void *ventry) {
   return 0;
 }
 
-// Add XDATA to the list in STATE.
-
-static void xcoff_add_syminfo_data(struct backtrace_state *state,
-                                   struct xcoff_syminfo_data *xdata) {
-  if (!state->threaded) {
-    struct xcoff_syminfo_data **pp;
-
-    for (pp = (struct xcoff_syminfo_data **)(void *)&state->syminfo_data;
-         *pp != NULL; pp = &(*pp)->next) {
-      ;
-    }
-    *pp = xdata;
-  } else {
-    while (1) {
-      struct xcoff_syminfo_data **pp;
-
-      pp = (struct xcoff_syminfo_data **)(void *)&state->syminfo_data;
-
-      while (1) {
-        struct xcoff_syminfo_data *p;
-
-        p = backtrace_atomic_load_pointer(pp);
-
-        if (p == NULL) {
-          break;
-        }
-
-        pp = &p->next;
-      }
-
-      if (__sync_bool_compare_and_swap(pp, NULL, xdata)) {
-        break;
-      }
-    }
-  }
-}
-
 // Return the symbol name and value for an ADDR.
 
 static void xcoff_syminfo(
     struct backtrace_state *state, uintptr_t addr,
     backtrace_syminfo_callback callback,
     backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data) {
-  struct xcoff_syminfo_data *edata;
+  struct backtrace_list_entry *entry;
   struct xcoff_symbol *sym = NULL;
   const char *name;
   void *mdata;
   struct backtrace_moredata md;
 
-  if (!state->threaded) {
-    for (edata = (struct xcoff_syminfo_data *)state->syminfo_data;
-         edata != NULL; edata = edata->next) {
-      sym = ((struct xcoff_symbol *)bsearch(&addr, edata->symbols, edata->count,
-                                            sizeof(struct xcoff_symbol),
-                                            xcoff_symbol_search));
-      if (sym != NULL) {
-        break;
-      }
-    }
-  } else {
-    struct xcoff_syminfo_data **pp;
+  for (entry = backtrace_list_load(state, &state->syminfo_data); entry != NULL;
+       entry = backtrace_list_load(state, &entry->next)) {
+    const struct xcoff_syminfo_data *edata =
+        (const struct xcoff_syminfo_data *)entry;
 
-    pp = (struct xcoff_syminfo_data **)(void *)&state->syminfo_data;
-    while (1) {
-      edata = backtrace_atomic_load_pointer(pp);
-      if (edata == NULL) {
-        break;
-      }
-
-      sym = ((struct xcoff_symbol *)bsearch(&addr, edata->symbols, edata->count,
-                                            sizeof(struct xcoff_symbol),
-                                            xcoff_symbol_search));
-      if (sym != NULL) {
-        break;
-      }
-
-      pp = &edata->next;
+    sym = ((struct xcoff_symbol *)bsearch(&addr, edata->symbols, edata->count,
+                                          sizeof(struct xcoff_symbol),
+                                          xcoff_symbol_search));
+    if (sym != NULL) {
+      break;
     }
   }
 
@@ -661,7 +594,6 @@ static int xcoff_initialize_syminfo(struct backtrace_state *state,
   backtrace_qsort(xcoff_symbols, xcoff_symbol_count,
                   sizeof(struct xcoff_symbol), xcoff_symbol_compare);
 
-  sdata->next = NULL;
   sdata->symbols = xcoff_symbols;
   sdata->count = xcoff_symbol_count;
 
@@ -721,13 +653,13 @@ static int xcoff_incl_compare(const void *v1, const void *v2) {
 static int xcoff_incl_search(const void *vkey, const void *ventry) {
   const uintptr_t *key = (const uintptr_t *)vkey;
   const struct xcoff_incl *entry = (const struct xcoff_incl *)ventry;
-  uintptr_t lnno;
+  uintptr_t lnnoptr;
 
-  lnno = *key;
-  if (lnno < entry->begin) {
+  lnnoptr = *key;
+  if (lnnoptr < entry->begin) {
     return -1;
   }
-  if (lnno > entry->end) {
+  if (lnnoptr > entry->end) {
     return 1;
   }
   return 0;
@@ -738,11 +670,12 @@ static int xcoff_incl_search(const void *vkey, const void *ventry) {
 // to 1 if the PC is found; if not, sets it to 0 and returns 0.  Nothing here
 // can fail, so ERROR_CALLBACK is not used.
 
-static int xcoff_lookup_pc(
-    struct backtrace_state *state, struct xcoff_fileline_data *fdata,
-    uintptr_t pc, backtrace_full_callback callback,
-    backtrace_error_callback error_callback ATTRIBUTE_UNUSED, void *data,
-    int *found) {
+static int xcoff_lookup_pc(const struct backtrace_state *state,
+                           const struct xcoff_fileline_data *fdata,
+                           uintptr_t pc, backtrace_full_callback callback,
+                           backtrace_error_callback error_callback
+                               ATTRIBUTE_UNUSED,
+                           void *data, int *found) {
   const struct xcoff_incl *incl;
   const struct xcoff_incl *bincl;
   const struct xcoff_func *fn;
@@ -848,36 +781,19 @@ static int xcoff_lookup_pc(
 static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
                           backtrace_full_callback callback,
                           backtrace_error_callback error_callback, void *data) {
-  struct xcoff_fileline_data *fdata;
+  struct backtrace_list_entry *entry;
   int found;
   int ret;
 
-  if (!state->threaded) {
-    for (fdata = (struct xcoff_fileline_data *)state->xcoff_fileline_data;
-         fdata != NULL; fdata = fdata->next) {
-      ret = xcoff_lookup_pc(state, fdata, pc, callback, error_callback, data,
-                            &found);
-      if (ret != 0 || found) {
-        return ret;
-      }
-    }
-  } else {
-    struct xcoff_fileline_data **pp;
+  for (entry = backtrace_list_load(state, &state->xcoff_fileline_data);
+       entry != NULL; entry = backtrace_list_load(state, &entry->next)) {
+    const struct xcoff_fileline_data *fdata =
+        (const struct xcoff_fileline_data *)entry;
 
-    pp = (struct xcoff_fileline_data **)(void *)&state->xcoff_fileline_data;
-    while (1) {
-      fdata = backtrace_atomic_load_pointer(pp);
-      if (fdata == NULL) {
-        break;
-      }
-
-      ret = xcoff_lookup_pc(state, fdata, pc, callback, error_callback, data,
-                            &found);
-      if (ret != 0 || found) {
-        return ret;
-      }
-
-      pp = &fdata->next;
+    ret = xcoff_lookup_pc(state, fdata, pc, callback, error_callback, data,
+                          &found);
+    if (ret != 0 || found) {
+      return ret;
     }
   }
 
@@ -892,8 +808,8 @@ static int xcoff_fileline(struct backtrace_state *state, uintptr_t pc,
 
 static int xcoff_initialize_fileline(
     struct backtrace_state *state, struct backtrace_base_address base_address,
-    const b_xcoff_scnhdr *sects, size_t nscns, const b_xcoff_syment *syms,
-    size_t nsyms, const unsigned char *strtab, size_t strtab_size,
+    size_t nscns, const b_xcoff_syment *syms, size_t nsyms,
+    const unsigned char *strtab, size_t strtab_size,
     const unsigned char *linenos, size_t linenos_size, uint64_t lnnoptr0,
     backtrace_error_callback error_callback, void *data) {
   struct xcoff_fileline_data *fdata;
@@ -1033,7 +949,6 @@ static int xcoff_initialize_fileline(
             state, xcoff_symname(fsym, strtab, strtab_size, buf), buf,
             error_callback, data);
         fn->filename = filename;
-        fn->sect_base = sects[fsym->n_scnum - 1].s_paddr;
         fn->pc = backtrace_add_base(fsym->n_value, base_address);
         fn->size = fsize;
         fn->lnno = (int)lnno;
@@ -1062,38 +977,7 @@ static int xcoff_initialize_fileline(
   backtrace_qsort(fdata->incl_vec.vec.base, fdata->incl_vec.count,
                   sizeof(struct xcoff_incl), xcoff_incl_compare);
 
-  if (!state->threaded) {
-    struct xcoff_fileline_data **pp;
-
-    for (pp =
-             (struct xcoff_fileline_data **)(void *)&state->xcoff_fileline_data;
-         *pp != NULL; pp = &(*pp)->next) {
-      ;
-    }
-    *pp = fdata;
-  } else {
-    while (1) {
-      struct xcoff_fileline_data **pp;
-
-      pp = (struct xcoff_fileline_data **)(void *)&state->xcoff_fileline_data;
-
-      while (1) {
-        struct xcoff_fileline_data *p;
-
-        p = backtrace_atomic_load_pointer(pp);
-
-        if (p == NULL) {
-          break;
-        }
-
-        pp = &p->next;
-      }
-
-      if (__sync_bool_compare_and_swap(pp, NULL, fdata)) {
-        break;
-      }
-    }
-  }
+  backtrace_list_append(state, &state->xcoff_fileline_data, &fdata->link);
 
   return 1;
 
@@ -1289,7 +1173,7 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
 
     *found_sym = 1;
 
-    xcoff_add_syminfo_data(state, sdata);
+    backtrace_list_append(state, &state->syminfo_data, &sdata->link);
 
     // The names in the list point into the string table, so it has to stay,
     // even if a later step fails.
@@ -1355,29 +1239,16 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     }
     dwarf_view_valid = 1;
 
-    for (i = 0; i < (int)DEBUG_MAX; ++i) {
-      if (dwsect[i].offset == 0) {
-        dwsect[i].data = NULL;
-      } else {
-        dwsect[i].data = ((const unsigned char *)dwarf_view.data +
-                          (dwsect[i].offset - min_offset));
-      }
-    }
-
     fileline dwarf_fileline_fn;
 
     memset(&dwarf_sections, 0, sizeof dwarf_sections);
-
-    dwarf_sections.data[DEBUG_INFO] = dwsect[DEBUG_INFO].data;
-    dwarf_sections.size[DEBUG_INFO] = dwsect[DEBUG_INFO].size;
-    dwarf_sections.data[DEBUG_LINE] = dwsect[DEBUG_LINE].data;
-    dwarf_sections.size[DEBUG_LINE] = dwsect[DEBUG_LINE].size;
-    dwarf_sections.data[DEBUG_ABBREV] = dwsect[DEBUG_ABBREV].data;
-    dwarf_sections.size[DEBUG_ABBREV] = dwsect[DEBUG_ABBREV].size;
-    dwarf_sections.data[DEBUG_RANGES] = dwsect[DEBUG_RANGES].data;
-    dwarf_sections.size[DEBUG_RANGES] = dwsect[DEBUG_RANGES].size;
-    dwarf_sections.data[DEBUG_STR] = dwsect[DEBUG_STR].data;
-    dwarf_sections.size[DEBUG_STR] = dwsect[DEBUG_STR].size;
+    for (i = 0; i < (int)DEBUG_MAX; ++i) {
+      if (dwsect[i].offset != 0) {
+        dwarf_sections.data[i] = ((const unsigned char *)dwarf_view.data +
+                                  (dwsect[i].offset - min_offset));
+        dwarf_sections.size[i] = dwsect[i].size;
+      }
+    }
 
     if (!backtrace_dwarf_add(state, base_address, &dwarf_sections,
                              1,     // big endian
@@ -1407,8 +1278,8 @@ static int xcoff_add(struct backtrace_state *state, int descriptor,
     }
 
     if (xcoff_initialize_fileline(
-            state, base_address, sects, fhdr.f_nscns, syms_view.data,
-            fhdr.f_nsyms, str_view.data, (size_t)str_size, linenos_view.data,
+            state, base_address, fhdr.f_nscns, syms_view.data, fhdr.f_nsyms,
+            str_view.data, (size_t)str_size, linenos_view.data,
             (size_t)linenos_size, lnnoptr, error_callback, data)) {
       // The state refers to the view now.
       *fileline_fn = xcoff_fileline;

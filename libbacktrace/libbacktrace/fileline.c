@@ -12,10 +12,10 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -175,23 +175,45 @@ fileline backtrace_publish(struct backtrace_state *state, int found_sym,
                            fileline nodebug) {
   fileline present;
 
-  if (!state->threaded) {
-    if (found_sym) {
-      state->syminfo_fn = syms;
-    } else if (state->syminfo_fn == NULL) {
+  if (found_sym) {
+    backtrace_store_syminfo_fn(state, syms);
+  } else if (!state->threaded) {
+    if (state->syminfo_fn == NULL) {
       state->syminfo_fn = nosyms;
     }
-    present = state->fileline_fn;
   } else {
-    if (found_sym) {
-      backtrace_atomic_store_pointer(&state->syminfo_fn, syms);
-    } else {
-      (void)__sync_bool_compare_and_swap(&state->syminfo_fn, NULL, nosyms);
-    }
-    present = backtrace_atomic_load_pointer(&state->fileline_fn);
+    (void)backtrace_sync_bool_compare_and_swap(&state->syminfo_fn, NULL,
+                                               nosyms);
   }
+  present = backtrace_load_fileline_fn(state);
 
   return present == NULL || present == nodebug ? own : present;
+}
+
+// Return whether STATE could not be initialized before.
+
+static int has_failed(struct backtrace_state *state) {
+  if (!state->threaded) {
+    return state->fileline_initialization_failed;
+  }
+  return backtrace_atomic_load_int(&state->fileline_initialization_failed);
+}
+
+static void set_failed(struct backtrace_state *state) {
+  if (!state->threaded) {
+    state->fileline_initialization_failed = 1;
+  } else {
+    backtrace_atomic_store_int(&state->fileline_initialization_failed, 1);
+  }
+}
+
+static void store_fileline_fn(struct backtrace_state *state,
+                              fileline fileline_fn) {
+  if (!state->threaded) {
+    state->fileline_fn = fileline_fn;
+  } else {
+    backtrace_atomic_store_pointer(&state->fileline_fn, fileline_fn);
+  }
 }
 
 // Initialize the fileline information from the executable.  Returns 1
@@ -211,28 +233,19 @@ static int fileline_initialize(struct backtrace_state *state,
 
   // Look at the function first.  If several threads initialize the state at
   // once and one of them fails, the result of the others still counts.
-  if (!state->threaded) {
-    fileline_fn = state->fileline_fn;
-  } else {
-    fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
-  }
+  fileline_fn = backtrace_load_fileline_fn(state);
   if (fileline_fn != NULL) {
     return 1;
   }
 
-  if (!state->threaded) {
-    failed = state->fileline_initialization_failed;
-  } else {
-    failed = backtrace_atomic_load_int(&state->fileline_initialization_failed);
-  }
-
-  if (failed) {
+  if (has_failed(state)) {
     error_callback(data, "failed to read executable information", -1);
     return 0;
   }
 
   // We have not initialized the information.  Do it now.
 
+  failed = 0;
   descriptor = -1;
   called_error_callback = 0;
   given_errno = ENOENT;
@@ -334,22 +347,13 @@ static int fileline_initialize(struct backtrace_state *state,
   }
 
   if (failed) {
-    if (!state->threaded) {
-      state->fileline_initialization_failed = 1;
-    } else {
-      backtrace_atomic_store_int(&state->fileline_initialization_failed, 1);
-    }
+    set_failed(state);
     return 0;
   }
 
-  if (!state->threaded) {
-    state->fileline_fn = fileline_fn;
-  } else {
-    backtrace_atomic_store_pointer(&state->fileline_fn, fileline_fn);
-
-    // Note that if two threads initialize at once, one of the data
-    // sets may be leaked.
-  }
+  // Note that if two threads initialize at once, one of the data sets may be
+  // leaked.
+  store_fileline_fn(state, fileline_fn);
 
   return 1;
 }
@@ -359,8 +363,6 @@ static int fileline_initialize(struct backtrace_state *state,
 int backtrace_pcinfo(struct backtrace_state *state, uintptr_t pc,
                      backtrace_full_callback callback,
                      backtrace_error_callback error_callback, void *data) {
-  fileline fileline_fn;
-
   if (error_callback == NULL) {
     error_callback = backtrace_ignore_error;
   }
@@ -369,13 +371,8 @@ int backtrace_pcinfo(struct backtrace_state *state, uintptr_t pc,
     return 0;
   }
 
-  if (!state->threaded) {
-    fileline_fn = state->fileline_fn;
-  } else {
-    fileline_fn = backtrace_atomic_load_pointer(&state->fileline_fn);
-  }
-
-  return fileline_fn(state, pc, callback, error_callback, data);
+  return backtrace_load_fileline_fn(state)(state, pc, callback, error_callback,
+                                           data);
 }
 
 // Given a PC, find the symbol for it, and its value.
@@ -383,8 +380,6 @@ int backtrace_pcinfo(struct backtrace_state *state, uintptr_t pc,
 int backtrace_syminfo(struct backtrace_state *state, uintptr_t addr,
                       backtrace_syminfo_callback callback,
                       backtrace_error_callback error_callback, void *data) {
-  syminfo syminfo_fn;
-
   if (error_callback == NULL) {
     error_callback = backtrace_ignore_error;
   }
@@ -393,13 +388,7 @@ int backtrace_syminfo(struct backtrace_state *state, uintptr_t addr,
     return 0;
   }
 
-  if (!state->threaded) {
-    syminfo_fn = state->syminfo_fn;
-  } else {
-    syminfo_fn = backtrace_atomic_load_pointer(&state->syminfo_fn);
-  }
-
-  syminfo_fn(state, addr, callback, error_callback, data);
+  backtrace_load_syminfo_fn(state)(state, addr, callback, error_callback, data);
   return 1;
 }
 
@@ -453,23 +442,15 @@ int backtrace_symbol_fileline(struct backtrace_state *state, uintptr_t pc,
                               backtrace_error_callback error_callback,
                               void *data) {
   struct symbol_fileline_data sdata;
-  void *fileline_data;
   syminfo syminfo_fn;
-
-  if (!state->threaded) {
-    fileline_data = state->fileline_data;
-    syminfo_fn = state->syminfo_fn;
-  } else {
-    fileline_data = backtrace_atomic_load_pointer(&state->fileline_data);
-    syminfo_fn = backtrace_atomic_load_pointer(&state->syminfo_fn);
-  }
 
   // If two threads initialize at once, the one that found no debug info may
   // have been the last to store its function.
-  if (fileline_data != NULL) {
+  if (backtrace_list_load(state, &state->fileline_data) != NULL) {
     return backtrace_dwarf_fileline(state, pc, callback, error_callback, data);
   }
 
+  syminfo_fn = backtrace_load_syminfo_fn(state);
   if (syminfo_fn == NULL || syminfo_fn == nosyms) {
     error_callback(data, message, -1);
     return 0;

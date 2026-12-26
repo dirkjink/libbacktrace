@@ -10,6 +10,7 @@
 #include <libbacktrace/private/internal.h>
 
 #include <errno.h>
+#include <stdint.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -95,17 +96,11 @@ void backtrace_release_view(struct backtrace_state *state ATTRIBUTE_UNUSED,
                             struct backtrace_view *view,
                             backtrace_error_callback error_callback,
                             void *data) {
-  union {
-    const void *cv;
-    void *v;
-  } const_cast;
-
   if (view->len == 0) {
     return;
   }
 
-  const_cast.cv = view->base;
-  if (munmap(const_cast.v, view->len) < 0) {
+  if (munmap(view->base, view->len) < 0) {
     error_callback(data, "munmap", errno);
   }
 }

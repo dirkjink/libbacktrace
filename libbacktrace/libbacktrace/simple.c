@@ -10,6 +10,7 @@
 #include <libbacktrace/private/internal.h>
 
 #include <limits.h>
+#include <stdint.h>
 #include <unwind.h>
 
 // The backtrace_simple routine.

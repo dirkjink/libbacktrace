@@ -140,6 +140,8 @@ static void check_file(const char *input_directory,
   char input[LINE_SIZE];
   char path[LINE_SIZE];
   char line[LINE_SIZE];
+  char test[LINE_SIZE];
+  int passed = 0;
   FILE *stream;
   struct backtrace_state *state;
 
@@ -166,13 +168,14 @@ static void check_file(const char *input_directory,
 
   if (expected.size == 0) {
     (void)fprintf(stderr, "%s: no lookups\n", path);
-    ++failures;
   } else if (strcmp(expected.data, actual.data) != 0) {
     print_difference(name);
-    ++failures;
   } else {
-    printf("PASS: %s%s\n", name, flags != 0 ? " (threaded)" : "");
+    passed = 1;
   }
+  (void)snprintf(test, sizeof test, "%s%s", name,
+                 flags != 0 ? " (threaded)" : "");
+  check_that(test, passed);
 }
 
 int main(int argc, char **argv) {

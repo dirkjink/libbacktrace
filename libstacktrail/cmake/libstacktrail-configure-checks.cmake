@@ -97,6 +97,8 @@ if(HAVE_LINK_H)
 elseif(HAVE_SYS_LINK_H)
   check_symbol_exists(dl_iterate_phdr "sys/link.h" HAVE_DL_ITERATE_PHDR)
 endif()
+# glibc 2.35 and later: finds a module without a lock.
+check_symbol_exists(_dl_find_object "dlfcn.h" HAVE_DL_FIND_OBJECT)
 check_symbol_exists(fcntl "fcntl.h" HAVE_FCNTL)
 check_symbol_exists(strnlen "string.h" HAVE_DECL_STRNLEN)
 check_symbol_exists(getpagesize "unistd.h" HAVE_DECL_GETPAGESIZE)

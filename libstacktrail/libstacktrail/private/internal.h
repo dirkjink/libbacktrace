@@ -312,15 +312,50 @@ extern const char *stacktrail_module_name(
     struct stacktrail_state *state, const char *name,
     stacktrail_error_callback error_callback, void *data);
 
+// A module that the dynamic linker has loaded, for a platform that looks at
+// each lookup whether it is still there.
+
+struct stacktrail_loaded {
+  // The path for stacktrail_module.
+  const char *filename;
+  // The name and the address that the dynamic linker has for it.
+  const char *name;
+  uintptr_t base;
+  // Whether another module was found at its address.  Accessed with
+  // stacktrail_atomic_*.
+  int unloaded;
+};
+
+// Return the module that was recorded for ADDR and is not known to be unloaded,
+// or NULL.
+
+extern struct stacktrail_loaded *stacktrail_loaded_at(
+    struct stacktrail_state *state, uintptr_t addr);
+
+// Return the module with NAME at BASE, which can be unloaded, or NULL.
+
+extern struct stacktrail_loaded *stacktrail_find_loaded(
+    struct stacktrail_state *state, const char *name, uintptr_t base);
+
+// LOADED is now at the SIZE bytes from START: it is loaded, and other modules
+// there are not.
+
+extern void stacktrail_replace_loaded(struct stacktrail_state *state,
+                                      struct stacktrail_loaded *loaded,
+                                      uintptr_t start, uintptr_t size);
+
 // Record that SIZE bytes at START belong to the module FILENAME, whose file has
 // them at FILE_ADDRESS.  The readers call this for a state without FILE_ONLY.
-// FILENAME must stay valid.
+// FILENAME must stay valid.  LOADED is NULL if the platform does not use it.
+// Returns 1 on success, 0 on error.
 
-extern void stacktrail_add_segment(struct stacktrail_state *state,
-                                   const char *filename, uintptr_t start,
-                                   uintptr_t size, uintptr_t file_address,
-                                   stacktrail_error_callback error_callback,
-                                   void *data);
+extern int stacktrail_add_segment(struct stacktrail_state *state,
+                                  const char *filename,
+                                  struct stacktrail_loaded *loaded,
+                                  uintptr_t start, uintptr_t size,
+                                  uintptr_t file_address,
+                                  stacktrail_error_callback error_callback,
+                                  void *data);
 
 // Pass the module of ADDR to CALLBACK.  STATE is initialized.
 
@@ -329,10 +364,12 @@ extern void stacktrail_find_module(struct stacktrail_state *state,
                                    stacktrail_module_callback callback,
                                    void *data);
 
-// Record the modules that were loaded since the last lookup, if the platform
-// follows them.  Like stacktrail_initialize, each file format has its own.
+// Record the modules that were loaded since the last lookup, or at least the
+// one at ADDR, if the platform follows them.  Like stacktrail_initialize, each
+// file format has its own.
 
-extern void stacktrail_update_modules(struct stacktrail_state *state);
+extern void stacktrail_update_modules(struct stacktrail_state *state,
+                                      uintptr_t addr);
 
 // The last step of stacktrail_initialize: store the function that returns
 // symbols in STATE, SYMS if FOUND_SYM and else NOSYMS, unless another thread
@@ -387,6 +424,7 @@ struct dwarf_data;
 
 struct stacktrail_base_address {
   struct elf32_fdpic_loadaddr m;
+  const int *unloaded;
 };
 
 #  define stacktrail_add_base(pc, base) \
@@ -398,11 +436,22 @@ struct stacktrail_base_address {
 
 struct stacktrail_base_address {
   uintptr_t m;
+  // The member of struct stacktrail_loaded, or NULL if nobody looks whether the
+  // module is still there.
+  const int *unloaded;
 };
 
 #  define stacktrail_add_base(pc, base) ((pc) + (base).m)
 
 #endif  // not LIBSTACKTRAIL_IS(ABI_FDPIC)
+
+// Return whether what was read about a module does not count any more, because
+// another one is at its address.  UNLOADED is a member of struct
+// stacktrail_base_address.
+
+static inline int stacktrail_is_unloaded(const int *unloaded) {
+  return unloaded != NULL && stacktrail_atomic_load_int(unloaded);
+}
 
 // Return whether a section with SIZE bytes at OFFSET can be in a file and in
 // memory: not at the start of the file, where the header is, with an end that

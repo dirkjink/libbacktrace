@@ -332,8 +332,9 @@ typedef void (*stacktrail_module_callback)(void *data, uintptr_t addr,
 /// This will call either \p callback or \p error_callback exactly once, except
 /// that the first use of a state also reads the loaded modules, as with
 /// stacktrail_syminfo(). It requires neither debug info nor a symbol table. It
-/// knows the modules that were loaded at the first use of the state; on
-/// Windows, a state with the THREADED flag also knows those loaded later.
+/// knows the modules that were loaded at the first use of the state. With glibc
+/// 2.35 or newer, and on Windows with the THREADED flag, it also knows those
+/// loaded later.
 /// \param state The state from stacktrail_create_state(), without the
 /// FILE_ONLY flag.
 /// \param addr The address of a function or a variable, or a program counter.

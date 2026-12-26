@@ -34,8 +34,8 @@ static void unknown_syminfo(
 
 // No modules are known.
 
-void stacktrail_update_modules(
-    struct stacktrail_state *state ATTRIBUTE_UNUSED) {}
+void stacktrail_update_modules(struct stacktrail_state *state ATTRIBUTE_UNUSED,
+                               uintptr_t addr ATTRIBUTE_UNUSED) {}
 
 // Initialize the backtrace data when we don't know how to read the
 // debug info.  This closes descriptor.

@@ -129,6 +129,40 @@ static const struct compressed_sample tests[] = {
          "\x3e\x30\x0d\x8b\x02\x00\x00\x00\x00\x01\x59\x5a"),
         140,
     },
+    {
+        // Matches at each of the last four distances.
+        "older distances",
+        "1101001010100000100000100100000010000",
+        0,
+        ("\xfd\x37\x7a\x58\x5a\x00\x00\x01\x69\x22\xde\x36\x02\x00\x21\x01"
+         "\x1c\x00\x00\x00\x10\xcf\x58\xcc\xe0\x00\x24\x00\x10\x5d\x00\x18"
+         "\xe0\xbe\x00\x60\x0d\xa5\x72\xb6\x31\xff\xbe\x7a\x5e\xa0\x00\x00"
+         "\x75\x9c\xad\x7e\x00\x01\x28\x25\xc6\xcf\xdf\x36\x90\x42\x99\x0d"
+         "\x01\x00\x00\x00\x00\x01\x59\x5a"),
+        72,
+    },
+    {
+        // As xz writes it with several threads, -T2.
+        "sizes in the block header",
+        "hello, world\n",
+        0,
+        ("\xfd\x37\x7a\x58\x5a\x00\x00\x01\x69\x22\xde\x36\x04\xc0\x11\x0d"
+         "\x21\x01\x16\x00\x00\x00\x00\x00\x00\x00\x00\x00\x88\x88\xcd\x68"
+         "\x01\x00\x0c\x68\x65\x6c\x6c\x6f\x2c\x20\x77\x6f\x72\x6c\x64\x0a"
+         "\x00\x00\x00\x00\x53\x74\x24\xf4\x00\x01\x29\x0d\x7d\x56\x71\x1a"
+         "\x90\x42\x99\x0d\x01\x00\x00\x00\x00\x01\x59\x5a"),
+        76,
+    },
+    {
+        "no checksum",
+        "hello, world\n",
+        0,
+        ("\xfd\x37\x7a\x58\x5a\x00\x00\x00\xff\x12\xd9\x41\x02\x00\x21\x01"
+         "\x16\x00\x00\x00\x74\x2f\xe5\xa3\x01\x00\x0c\x68\x65\x6c\x6c\x6f"
+         "\x2c\x20\x77\x6f\x72\x6c\x64\x0a\x00\x00\x00\x00\x00\x01\x1d\x0d"
+         "\x8a\xa5\x5b\xa1\x06\x72\x9e\x7a\x01\x00\x00\x00\x00\x00\x59\x5a"),
+        64,
+    },
 };
 
 // Files with valid checksums that the decoder has to reject.
@@ -372,9 +406,9 @@ fail:
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: the LZMA decompressor of elf_decompress.c on small samples,
-  // one of
-  //   them with several blocks, and
-  //   on a book that liblzma compresses, where liblzma is installed.
+  //   among them some with several blocks, with sizes in the block header and
+  //   with matches at each of the last four distances, and on a book that
+  //   liblzma compresses, where liblzma is installed.
   // Success criteria: the decompressed bytes are the original ones; a sample
   //   that is cut off is reported, and so is one that is changed at any byte
   //   if its checksum is CRC32, the only one that the decoder verifies.

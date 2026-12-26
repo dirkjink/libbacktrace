@@ -185,7 +185,7 @@ static const struct compressed_sample tests[] = {
          "\x01"    // literal length code: 1
          "\x00"    // offset code: repeat offset 1
          "\x00"    // match length code: 3
-         "\x80"),  // bitstream end marker
+         "\x01"),  // bitstream end marker
         17,
     },
     {
@@ -208,6 +208,109 @@ static const struct compressed_sample tests[] = {
          "\x00"          // match length code: 3
          "\x16"),        // end marker, then the bits 0, 1, 1, 0
         27,
+    },
+    {
+        // Tables for all three codes, with runs of unused codes in between, and
+        // long literals with one Huffman stream.
+        "own sequence tables",
+        ("202300222012300230102131111223301300000130002221032131220323"
+         "000130313213122032300013031320303122213001311001110310033202"
+         "002120322231202001322300200123320313031100030012202200203231"
+         "103321303223310202333312000130331212010330130000013000222103"
+         "21312203230001303130232012130223111321"),
+        0,
+        ("\x28\xb5\x2f\xfd\x60\x16\x00\xcc\x01\x00\xc2\x84\x06\x05\xf0\x0d"
+         "\x39\x31\x06\x07\x62\x6b\x82\xf8\xd0\x54\x50\xd3\xa3\x93\xca\xf1"
+         "\x5a\x75\x12\x87\x0a\x8b\x01\x0b\x20\x10\x22\x4c\x1f\x2b\xc1\x26"
+         "\xae\x1e\xa1\x83\x6b\x1f\x57\x0b\x52\x23\x21\x2b\xb5\x41\x5c\x81"
+         "\x42\x98\x03\x45\x02\x00\xe8\x32\x30\x31\x30\x30\x30\x32\x32\x30"
+         "\x32\x33\x33\x31\x30\x33\x33\x33\x31\x30\x32\x33\x32\x33\x31\x31"
+         "\x31\x33\x32\x31\x12\xa8\x20\xab\x76\x10\x1c\x81\x52\x7b\x10\xc8"
+         "\x5d\xff\xff\x37\x04\x08\x68\x0d\x36\xf2\x1e\x03\xb0\xca\x36\x16"
+         "\x6c\x5b\xe9\x54\x2f\x11\x76\x59\x50\x18\xfd\x04\x14\x4f"),
+        142,
+    },
+    {
+        // A code for the literal length that covers several lengths.
+        "long literal run",
+        ("shteoeoseososeseeteeoseoseoseoseeoseseosesa sesa eeossa eose"
+         "seeosesa sesa eeossa eohtee eaeseeteeoa eeeoseoa eeeossrsose"
+         "seetseoseoseoseeoseseosesa sesa eeossa eoseserosesseslseee e"
+         "aeseeeteeoa eeeoseoa eeeossrsoseseetseoseoseeoseseaseeeoesle"
+         "sa sesa eeossa eoseserosesseslseee eaeseatsa eeossa eoseseeo"
+         "seeaeseeeseoeoseetsa s esa a ntn sesa eese eoseseeoseeaeseee"),
+        0,
+        ("\x28\xb5\x2f\xfd\x60\x68\x00\x8c\x02\x00\xa4\x02\x73\x68\x74\x65"
+         "\x6f\x65\x6f\x73\x65\x6f\x73\x6f\x73\x65\x73\x65\x65\x74\x65\x73"
+         "\x61\x20\x68\x74\x65\x65\x20\x65\x61\x73\x72\x72\x73\x65\x73\x6c"
+         "\x73\x65\x65\x65\x20\x65\x10\x80\x70\xb7\xe5\x7a\x07\x10\xa4\x06"
+         "\x94\x36\x10\x96\x0c\xba\x67\x21\x84\xdf\x3c\x69\x54\x58\xc5\x6a"
+         "\x9a\xa3\x34\x2c\xb2\x0b\x75\xd9\xc6\x30\x53\xa5\x01\x00\x90\x61"
+         "\x6f\x65\x73\x6c\x61\x74\x73\x65\x73\x20\x61\x20\x6e\x74\x6e\x73"
+         "\x65\x0c\x20\x10\xee\x64\x1e\xd6\xe3\x0e\x69\xc9\xc0\x73\x81\xd9"
+         "\x1c\xe2\x27\x03\xef\x34\x36\x0e\x44\xd9\x23\x86\xf0\x29\xe0\x09"
+         "\x11\x08"),
+        146,
+    },
+    {
+        // Two blocks; the second one has a Treeless_Literals_Block.
+        "literals with the previous Huffman table",
+        ("010131101331331100333311010033003333300033333300032131330303"
+         "300333010131012003213133030330033301013101233111330323110133"),
+        0,
+        ("\x28\xb5\x2f\xfd\x20\x78\xc4\x00\x00\xc2\x03\x05\x05\xf0\x39\x52"
+         "\x7a\x0c\xdb\x88\xac\xfe\xea\xd7\x85\x80\x2f\x60\x8c\x80\x08\x05"
+         "\x00\x85\x00\x00\x03\x02\x02\x23\x60\x36\x80\x83\x10\xa1\xd7\x01"
+         "\x00\xcf\xcc\x3a"),
+        52,
+    },
+    {
+        // Three blocks; the last one has Repeat_Mode for the literal lengths.
+        "sequences with the previous table",
+        ("eeteoeeteoeeteoeeteeteeteerteoeteeetoeeteoeeteoeeteeteeteteo"
+         "eeteteteooeeteoeeeoeteeetoeeteoeeteoeteoeooeoeooeeteooeeaeoe"
+         "eetoeeteetteoeoeooeooeeaeoeeetoeeteetto toeeteoeooeeaeoeeeto"
+         "eeteetto toeeteteoeee eteeoeteeeteetoeeteeeoeooeooeeaeoeeeto"
+         "eeteetto toeeteoeooeeaeoteoeeeetteoeoeooeooeeaeoeeetoeet"),
+        0,
+        ("\x28\xb5\x2f\xfd\x60\x28\x00\xbc\x01\x00\x90\x65\x65\x74\x65\x6f"
+         "\x72\x74\x65\x65\x65\x74\x6f\x6f\x61\x65\x74\x74\x65\x0f\xa0\x30"
+         "\x6d\x61\x07\x30\x02\x06\xe1\x03\xae\x40\x30\x4b\x34\x77\x5f\xb9"
+         "\x81\xb9\x01\x3a\xfd\x3f\x2e\x00\x19\x06\x1f\xa1\xb5\xac\x90\x57"
+         "\x0b\xdd\x00\x00\x18\x6f\x20\x20\x0a\xc0\x11\xb3\x48\x60\x72\x01"
+         "\x42\x5a\x0c\x4c\x06\x96\x1f\x86\x40\xc3\x3f\xe1\x71\x78\x8a"),
+        95,
+    },
+    {
+        "all tables repeated",
+        "AAAABBBB",
+        0,
+        ("\x28\xb5\x2f\xfd\x20\x08\x44\x00\x00\x08\x41\x01\x54\x01\x00\x00"
+         "\x01\x2d\x00\x00\x08\x42\x01\xfc\x01"),
+        25,
+    },
+    {
+        "less than one",
+        "AAAAA",
+        0,
+        ("\x28\xb5\x2f\xfd\x20\x05\x4d\x00\x00\x08\x41\x01\x58\x01\x00\xe0"
+         "\x03\x3f"),
+        18,
+    },
+    {
+        "RLE",
+        "yyyyyzzz",
+        0,
+        ("\x28\xb5\x2f\xfd\x20\x08\x1c\x00\x00\x29\x79\x00\x1b\x00\x00\x7a"),
+        16,
+    },
+    {
+        "content size of 8 bytes",
+        "hello, world\n",
+        0,
+        ("\x28\xb5\x2f\xfd\xe0\x0d\x00\x00\x00\x00\x00\x00\x00\x69\x00\x00"
+         "\x68\x65\x6c\x6c\x6f\x2c\x20\x77\x6f\x72\x6c\x64\x0a"),
+        29,
     },
 };
 
@@ -261,54 +364,199 @@ static int test_damaged(struct stacktrail_state *state,
   return right;
 }
 
-// A block with so many sequences that their number takes three bytes. Each one
-// copies three bytes from the third last offset, so 8, 4 and 1 in turn.
-static void test_many_sequences(struct stacktrail_state *state) {
-  enum {
-    SEQUENCES = 0x7f00 + 0x0105,
-    START = 8,
-    SIZE = START + (3 * SEQUENCES)
-  };
-  static const size_t offsets[] = {8, 4, 1};
-  static const unsigned char header[] = {
-      0x28, 0xb5, 0x2f, 0xfd,
-      0xa0,  // Single_Segment_flag; Frame_Content_Size_flag = 2
-      SIZE & 0xff, (SIZE >> 8) & 0xff, (SIZE >> 16) & 0xff, 0,
-      // Raw_Block, size 8
-      0x40, 0x00, 0x00, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'};
-  static const unsigned char block[] = {
-      0x00,              // Raw_Literals_Block, Regenerated_Size 0
-      0xff, 0x05, 0x01,  // Number_of_Sequences
-      0x54,              // RLE literals length, offset, match length tables
-      0x00, 0x01, 0x00};
-  static unsigned char
-      compressed[sizeof header + 3 + sizeof block + (SEQUENCES / 8) + 1];
-  static unsigned char expected[SIZE];
-  static unsigned char uncompressed[SIZE];
-  // Of the block: Last_Block, Compressed_Block.
-  const size_t block_size = sizeof block + (SEQUENCES / 8) + 1;
-  const size_t block_header = (block_size << 3) | (2 << 1) | 1;
-  size_t size = sizeof header;
-  int passed;
+// The size of the blocks that the tests build, and their buffers.
+enum { BUILT_MAX = 120000 };
 
-  // One bit for each sequence, all 0, and the end marker above them.
-  memcpy(compressed, header, sizeof header);
-  for (int i = 0; i < 3; ++i) {
-    compressed[size] = (unsigned char)(block_header >> (8 * i));
-    ++size;
+static unsigned char built[BUILT_MAX + 64];
+static size_t built_size;
+
+// Append VALUE with WIDTH bytes in little-endian order to the built frame.
+static void append(size_t value, size_t width) {
+  for (size_t i = 0; i < width; ++i) {
+    built[built_size] = (unsigned char)(value >> (8 * i));
+    ++built_size;
   }
-  memcpy(compressed + size, block, sizeof block);
-  compressed[sizeof compressed - 1] = 1 << (SEQUENCES % 8);
+}
 
+// Start a frame that has CONTENT_SIZE bytes in the end.
+static void start_frame(size_t content_size) {
+  built_size = 0;
+  append(0xfd2fb528, 4);
+  append(0xa0, 1);  // Single_Segment_flag; Frame_Content_Size_flag = 2
+  append(content_size, 4);
+}
+
+// Append the header of a Compressed_Block of SIZE bytes.
+static void append_block_header(size_t size, int is_last) {
+  append((size << 3) | (2 << 1) | (size_t)is_last, 3);
+}
+
+// Uncompress the built frame and compare it with the SIZE bytes at EXPECTED.
+static void check_built(struct stacktrail_state *state, const char *what,
+                        size_t count, const unsigned char *expected,
+                        size_t size) {
+  // The exact sizes, so that the address sanitizer notices an access beyond.
+  unsigned char *compressed = malloc(built_size);
+  unsigned char *uncompressed = malloc(size);
+  char name[64];
+
+  assert(compressed != NULL && uncompressed != NULL);
+  memcpy(compressed, built, built_size);
+  (void)snprintf(name, sizeof name, "%zu %s", count, what);
+  check_that(name, stacktrail_uncompress_zstd(state, compressed, built_size,
+                                              error_callback_create, NULL,
+                                              uncompressed, size) &&
+                       memcmp(uncompressed, expected, size) == 0);
+  free(compressed);
+  free(uncompressed);
+}
+
+// A block with COUNT sequences, a number that takes NUMBER_WIDTH bytes. Each
+// one copies three bytes from the third last offset, so 8, 4 and 1 in turn.
+static void test_sequences(struct stacktrail_state *state, size_t count,
+                           size_t number_width) {
+  enum { START = 8 };
+  static const size_t offsets[] = {8, 4, 1};
+  static unsigned char expected[BUILT_MAX];
+  const size_t size = START + (3 * count);
+
+  assert(size <= BUILT_MAX);
+  start_frame(size);
+  append(START << 3, 3);  // Raw_Block
   memcpy(expected, "abcdefgh", START);
-  for (size_t i = START; i < SIZE; ++i) {
+  memcpy(built + built_size, expected, START);
+  built_size += START;
+
+  append_block_header(1 + number_width + 4 + (count / 8) + 1, 1);
+  append(0, 1);  // Raw_Literals_Block, Regenerated_Size 0
+  // Number_of_Sequences
+  if (number_width == 1) {
+    append(count, 1);
+  } else if (number_width == 2) {
+    append((count >> 8) + 0x80, 1);
+    append(count & 0xff, 1);
+  } else {
+    append(0xff, 1);
+    append(count - 0x7f00, 2);
+  }
+  append(0x54, 1);  // RLE literals length, offset, match length tables
+  append(0x000100, 3);
+  // One bit for each sequence, all 0, and the end marker above them.
+  memset(built + built_size, 0, count / 8);
+  built_size += count / 8;
+  append((size_t)1 << (count % 8), 1);
+
+  for (size_t i = START; i < size; ++i) {
     expected[i] = expected[i - offsets[((i - START) / 3) % 3]];
   }
-  passed = stacktrail_uncompress_zstd(state, compressed, sizeof compressed,
-                                      error_callback_create, NULL, uncompressed,
-                                      SIZE) &&
-           memcmp(uncompressed, expected, SIZE) == 0;
-  check_that("many sequences", passed);
+  check_built(state, "sequences", count, expected, size);
+}
+
+// The literals of the tests below, each one 0 or 1.
+static unsigned char literal(size_t index) {
+  return (index % 3 == 0) ^ (index % 7 < 3);
+}
+
+// Append the COUNT literals from START as a Huffman stream, one bit for each.
+// The first one is below the end marker in the last byte.
+static void append_stream(size_t start, size_t count) {
+  memset(built + built_size, 0, (count / 8) + 1);
+  built[built_size + (count / 8)] = (unsigned char)(1U << (count % 8));
+  for (size_t i = 0; i < count; ++i) {
+    const size_t bit = count - 1 - i;
+
+    built[built_size + (bit / 8)] |=
+        (unsigned char)(literal(start + i) << (bit % 8));
+  }
+  built_size += (count / 8) + 1;
+}
+
+// Append a block without sequences of the COUNT literals from START, which has
+// STREAMS Huffman streams. It has the table itself or, if IS_TREELESS, uses the
+// one of the block before. SIZE_FORMAT is that of the literals header.
+static void append_huffman_block(size_t start, size_t count, size_t size_format,
+                                 int is_treeless, int is_last) {
+  const size_t streams = size_format == 0 ? 1 : 4;
+  // The bits of a size.
+  static const size_t widths[] = {10, 10, 14, 18};
+  const size_t width = widths[size_format];
+  const size_t header_size = (4 + (2 * width)) / 8;
+  const size_t part = (count + streams - 1) / streams;
+  const size_t last_part = count - (part * (streams - 1));
+  const size_t part_size = (part / 8) + 1;
+  const size_t compressed_size =
+      (is_treeless ? 0U : 2U) + (streams == 1 ? 0U : 6U) +
+      (part_size * (streams - 1)) + (last_part / 8) + 1;
+  const uint64_t header = (is_treeless ? 3U : 2U) | (size_format << 2) |
+                          ((uint64_t)count << 4) |
+                          ((uint64_t)compressed_size << (4 + width));
+
+  append_block_header(header_size + compressed_size + 1, is_last);
+  append((size_t)(header & 0xffff), 2);
+  append((size_t)(header >> 16), header_size - 2);
+  if (!is_treeless) {
+    append(0x1080, 2);  // Direct weights: 1 for the 0, and so 1 for the 1
+  }
+  if (streams == 4) {
+    append(part_size, 2);
+    append(part_size, 2);
+    append(part_size, 2);
+  }
+  for (size_t i = 0; i + 1 < streams; ++i) {
+    append_stream(start + (i * part), part);
+  }
+  append_stream(start + (part * (streams - 1)), last_part);
+  append(0, 1);  // Number_of_Sequences
+}
+
+// Two blocks of COUNT literals with the same Huffman table.
+static void test_huffman_literals(struct stacktrail_state *state, size_t count,
+                                  size_t size_format) {
+  static unsigned char expected[BUILT_MAX];
+  const size_t size = 2 * count;
+
+  assert(size <= BUILT_MAX);
+  for (size_t i = 0; i < size; ++i) {
+    expected[i] = literal(i);
+  }
+  start_frame(size);
+  append_huffman_block(0, count, size_format, 0, 0);
+  append_huffman_block(count, count, size_format, 1, 1);
+  check_built(state, "Huffman literals in two blocks", count, expected, size);
+}
+
+// A block of COUNT equal literals, whose header takes HEADER_SIZE bytes.
+static void test_rle_literals(struct stacktrail_state *state, size_t count,
+                              size_t header_size) {
+  static unsigned char expected[BUILT_MAX];
+
+  assert(count <= BUILT_MAX);
+  memset(expected, 'x', count);
+  start_frame(count);
+  append_block_header(header_size + 2, 1);
+  // RLE_Literals_Block with the Size_Format 0, 1 or 3
+  if (header_size == 1) {
+    append((count << 3) | 1, 1);
+  } else {
+    append((count << 4) | (header_size == 2 ? 5U : 13U), header_size);
+  }
+  append('x', 1);
+  append(0, 1);  // Number_of_Sequences
+  check_built(state, "equal literals", count, expected, count);
+}
+
+// Blocks with each width of the sizes in them.
+static void test_built_blocks(struct stacktrail_state *state) {
+  test_sequences(state, 100, 1);
+  test_sequences(state, 300, 2);
+  test_sequences(state, 0x7f00 + 0x0105, 3);
+  test_huffman_literals(state, 200, 0);
+  test_huffman_literals(state, 1000, 1);
+  test_huffman_literals(state, 5000, 2);
+  test_huffman_literals(state, 50000, 3);
+  test_rle_literals(state, 20, 1);
+  test_rle_literals(state, 2000, 2);
+  test_rle_literals(state, 100000, 3);
 }
 
 // Test the hand coded samples.
@@ -425,9 +673,11 @@ fail:
 }
 
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
-  // What is tested: the zstd decompressor of elf_decompress.c on small samples
-  // and
-  //   on a book that libzstd compresses, where libzstd is installed.
+  // What is tested: the zstd decompressor of elf_decompress.c on small samples,
+  //   which have every kind of block, of literals and of tables, on blocks that
+  //   the test builds with every size of a literals header and of the number of
+  //   sequences, and on a book that libzstd compresses, where libzstd is
+  //   installed.
   // Success criteria: the decompressed bytes are the original ones; a sample
   //   that is cut off or changed at any byte ends without a crash, and one
   //   that is cut off is reported.
@@ -439,7 +689,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
                                   error_callback_create, NULL);
 
   test_samples(state);
-  test_many_sequences(state);
+  test_built_blocks(state);
   test_damaged_samples(state, tests, sizeof tests / sizeof tests[0],
                        test_damaged);
   test_large(state);

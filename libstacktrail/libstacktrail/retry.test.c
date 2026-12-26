@@ -14,9 +14,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-// The memory that the lines and functions of this file take at most, and the
-// steps in which a state gets it.
-enum { BLOCK = 1 << 18, STEP = 2048 };
+// More memory than the lines and functions of this file take. With link-time
+// optimization, those of the whole program are in one unit, about 1 MiB.
+enum { BLOCK = 1 << 23 };
 
 // How far a lookup has got.
 enum progress { NOTHING, LINES, EVERYTHING };
@@ -85,9 +85,11 @@ static void test_retry(const char *program, int flags) {
   int is_kept = 1;
   int is_read_again = 1;
 
-  for (size_t size = 0; !reached[EVERYTHING] && size < BLOCK; size += STEP) {
+  for (size_t size = 0; !reached[EVERYTHING] && size < BLOCK;
+       size += (size / 8) + 512) {
+    // Never whole pages: the state would give them back to the system.
     struct stacktrail_state *const test_state =
-        state_with_memory(program, flags, size);
+        state_with_memory(program, flags, (size / 16 * 16) + 8);
     struct lookup result = trace(test_state);
     const enum progress progress = progress_of(&result);
 

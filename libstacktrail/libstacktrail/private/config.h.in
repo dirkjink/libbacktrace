@@ -19,6 +19,9 @@
 #cmakedefine HAVE_PSAPI_H 1
 #cmakedefine HAVE_WINDOWS_H 1
 
+// Whether mmap.c takes its memory from VirtualAlloc() of Windows, not mmap().
+#cmakedefine USE_VIRTUAL_ALLOC 1
+
 // Functions and variables. HAVE_DECL_* is always defined, to 0 or 1.
 #cmakedefine01 HAVE_DECL_GETPAGESIZE
 #cmakedefine01 HAVE_DECL_STRNLEN

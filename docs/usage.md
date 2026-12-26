@@ -292,7 +292,9 @@ consequences:
    `stacktrail_full()` with a callback that calls `write()`.
 3. **Check `STACKTRAIL_USES_MALLOC`.** If it is 1, only `stacktrail_simple()` is
    safe in a handler. It is 0 on systems with an anonymous `mmap()`, such as
-   GNU/Linux.
+   GNU/Linux, and on Windows. There, a state with the flag THREADED also reads
+   the DLLs that were loaded since the last lookup, which is not safe in a
+   handler: make a lookup after loading one.
 
 ```c
 #include <libstacktrail/stacktrail.h>
@@ -429,8 +431,8 @@ stacktrail_reserve(state, 1024 * 1024, on_error, NULL);
 - **Any later lookup uses it,** not only one after a crash. Call the function again to
   fill it up; it does nothing if the reserve still has that size in one piece.
 - **Do not call it in a signal handler.**
-- **It needs `mmap()`.** Where `STACKTRAIL_USES_MALLOC` is 1, such as on Windows, it
-  reports an error.
+- **It needs `mmap()`, or `VirtualAlloc()` on Windows.** Where
+  `STACKTRAIL_USES_MALLOC` is 1, it reports an error.
 
 ## C++ programs
 
@@ -563,7 +565,7 @@ macro is 1 or 0:
 | `STACKTRAIL_SUPPORTS_MOREDATA` | `STACKTRAIL_FLAG_MOREDATA` is allowed | never 0 |
 | `STACKTRAIL_SUPPORTS_FILE_ONLY` | `STACKTRAIL_FLAG_FILE_ONLY` is allowed | the target uses the FDPIC ABI |
 | `STACKTRAIL_SUPPORTS_DATA` | `stacktrail_syminfo()` also finds variables | it finds functions only: Windows |
-| `STACKTRAIL_USES_MALLOC` | the library calls `malloc()`; see [crashes](#print-a-backtrace-when-the-program-crashes) | it gets its memory from `mmap()` |
+| `STACKTRAIL_USES_MALLOC` | the library calls `malloc()`; see [crashes](#print-a-backtrace-when-the-program-crashes) | it gets its memory from `mmap()`, or from `VirtualAlloc()` on Windows |
 
 Check the macro before you use a flag that is not allowed everywhere:
 

@@ -10,6 +10,10 @@
 // Let all requests to the system fail from now on, or none.
 extern void set_mmap_fails(int fails);
 
+// The function that is replaced, as error messages name it: mmap, or
+// VirtualAlloc on Windows.
+extern const char *failing_mmap_name(void);
+
 // The number of requests so far, the failed ones included.
 extern int get_nr_mmaps(void);
 

@@ -2,12 +2,14 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-# Attaches verifiable artifacts to every GitHub release: the source archive
-# and the SBOM, built from the release tag, plus SLSA build provenance signed
-# via Sigstore. The provenance (*.intoto.jsonl) lets consumers verify that an
-# asset was built by this repository's workflow from this tag
-# (slsa-verifier), and is what the OpenSSF Scorecard Signed-Releases check
-# looks for.
+# Prepares a GitHub release as a draft when a tag vX.Y.Z is pushed: the source
+# archive and the SBOM, built from the tag, plus SLSA build provenance signed
+# via Sigstore. A maintainer publishes the draft. So a release is never public
+# without its assets, and this also works if the repository has immutable
+# releases, where nothing can be attached to a published one. The provenance
+# (*.intoto.jsonl) lets consumers verify that an asset was built by this workflow from this tag
+# (SECURITY.md), and is what the OpenSSF Scorecard Signed-Releases check looks
+# for.
 #
 # For a C++ workspace the source archive is the published artifact - a vcpkg
 # port or a package build downloads it. It is reproducible: the same tag
@@ -17,17 +19,16 @@
 name: Release
 
 on:
-  release:
-    types: [published]
-  # Backfill or retry for an existing release: rebuilds from its tag and
-  # replaces the release assets (--clobber). Since the assets are
+  push:
+    tags: ['v*']
+  # Retry: choose the tag, not a branch, as the ref to run from. The provenance
+  # names that ref. Replaces the assets of the draft; since they are
   # reproducible, the checksums stay the same.
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing release tag to (re)build and attest
-        required: true
-        type: string
+
+# Two runs for a tag must not create two drafts.
+concurrency:
+  group: release-${{ github.ref }}
 
 permissions:
   contents: read
@@ -56,7 +57,7 @@ jobs:
       - name: Resolve tag and version
         id: meta
         env:
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          TAG: ${{ github.ref_name }}
         run: |
           case "$TAG" in
             v[0-9]*.[0-9]*.[0-9]*) ;;
@@ -69,8 +70,6 @@ jobs:
             echo "base=${version%%-*}"
           } >> "$GITHUB_OUTPUT"
 
-      # Checks out the RELEASE TAG, not the triggering ref, so a
-      # workflow_dispatch backfill builds the released state too.
       - name: Check out the release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -144,19 +143,57 @@ jobs:
         id: hash
         run: |
           cd dist
-          sha256sum *
-          echo "hashes=$(sha256sum * | base64 -w0)" >> "$GITHUB_OUTPUT"
+          sha256sum -- *
+          echo "hashes=$(sha256sum -- * | base64 -w0)" >> "$GITHUB_OUTPUT"
+
+  # Signs for the assets by their digests. Like the upload, it runs no
+  # third-party code besides GitHub's actions.
+  provenance:
+    name: Provenance
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write # keyless Sigstore signing of the provenance
+      attestations: write # store the provenance in the repository, too
+    steps:
+      - name: Write the digests to a file
+        env:
+          HASHES: ${{ needs.build.outputs.hashes }}
+        run: base64 -d <<<"$HASHES" > checksums.txt
+
+      - name: Sign the provenance
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: checksums.txt
+
+      - name: Name the provenance after the release
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          mkdir provenance
+          cp "$BUNDLE" provenance/stacktrail-"$VERSION".intoto.jsonl
+
+      - name: Keep the provenance for the upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-provenance
+          path: provenance/
+          if-no-files-found: error
+          retention-days: 1
 
   # The only job with write access to the release, and it runs nothing but
   # the upload. The digests are checked again before: the bytes uploaded are
   # the bytes the provenance names.
   upload:
     name: Upload
-    needs: build
+    needs: [build, provenance]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write # upload the assets to the release
+      contents: write # create the draft and upload the assets to it
     steps:
       - name: Get the assets
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -164,32 +201,30 @@ jobs:
           name: release-assets
           path: dist
 
-      - name: Upload assets to the release
+      - name: Get the provenance
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-provenance
+          path: provenance
+
+      - name: Upload the assets to a draft of the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.build.outputs.tag }}
           HASHES: ${{ needs.build.outputs.hashes }}
         run: |
-          cd dist
-          base64 -d <<<"$HASHES" | sha256sum --check --strict
-          gh release upload "$TAG" ./* --clobber --repo "$GITHUB_REPOSITORY"
-
-  provenance:
-    name: Provenance
-    needs: build
-    permissions:
-      actions: read # read the run context that goes into the provenance
-      id-token: write # keyless Sigstore signing of the provenance
-      contents: write # upload the *.intoto.jsonl to the release
-    # Referenced by TAG deliberately, unlike every other action here: the
-    # SLSA trusted builder only supports semantic-version tag references -
-    # calling it by commit SHA is unsupported and breaks the build and its
-    # verification. Scorecard's Pinned-Dependencies check flags this one
-    # reference; that is the accepted price for verifiable provenance, not
-    # an oversight.
-    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
-    with:
-      base64-subjects: ${{ needs.build.outputs.hashes }}
-      provenance-name: stacktrail-${{ needs.build.outputs.version }}.intoto.jsonl
-      upload-assets: true
-      upload-tag-name: ${{ needs.build.outputs.tag }}
+          (cd dist && base64 -d <<<"$HASHES" | sha256sum --check --strict)
+          draft=$(gh release list --limit 1000 --json tagName,isDraft \
+            --jq ".[] | select(.tagName == \"$TAG\") | .isDraft")
+          case "$draft" in
+            true) ;;
+            "")
+              options=(--draft --verify-tag --title "$TAG" --generate-notes)
+              case "$TAG" in *-*) options+=(--prerelease) ;; esac
+              gh release create "$TAG" "${options[@]}"
+              ;;
+            *) echo "::error::the release $TAG is published already; its assets are not replaced"; exit 1 ;;
+          esac
+          gh release upload "$TAG" dist/* provenance/* --clobber
+          echo "The draft of $TAG is ready: check and publish it." >> "$GITHUB_STEP_SUMMARY"

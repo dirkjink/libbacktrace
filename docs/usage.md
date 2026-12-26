@@ -282,7 +282,7 @@ Windows. Functions always work.
 
 ## Print a backtrace when the program crashes
 
-A signal handler may call only async-signal-safe functions. That has three
+A signal handler may call only async-signal-safe functions. That has four
 consequences:
 
 1. **Take one backtrace before installing the handler.** The first one loads
@@ -295,6 +295,9 @@ consequences:
    GNU/Linux, and on Windows. There, a state with the flag THREADED also reads
    the DLLs that were loaded since the last lookup, which is not safe in a
    handler: make a lookup after loading one.
+4. **Create the state with THREADED**, even if the program has only one thread.
+   The signal can interrupt a lookup, and without the flag the handler would
+   then use the memory lists of the state while they are being changed.
 
 ```c
 #include <libstacktrail/stacktrail.h>

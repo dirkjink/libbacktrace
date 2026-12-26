@@ -102,6 +102,11 @@ libstacktrail_add_variant(alloc ${libstacktrail_unwind_sources} ${libstacktrail_
 # Allocations that fail on request.
 libstacktrail_add_variant(instrumented_alloc ${libstacktrail_unwind_sources} ${libstacktrail_platform_source}
   libstacktrail/read.c libstacktrail/testing/instrumented_alloc.c)
+# An mmap() for memory that fails on request.
+if(NOT STACKTRAIL_USES_MALLOC)
+  libstacktrail_add_variant(failing_mmap ${libstacktrail_unwind_sources} ${libstacktrail_platform_source}
+    ${libstacktrail_view_sources} libstacktrail/testing/failing_mmap.c)
+endif()
 # No unwinder: every backtrace reports an error.
 libstacktrail_add_variant(nounwind libstacktrail/nounwind.c ${libstacktrail_platform_source}
   ${libstacktrail_view_sources} ${libstacktrail_alloc_sources})
@@ -477,6 +482,10 @@ endforeach()
 libstacktrail_add_unit_test(libstacktrail/module.test.c SOURCES ${libstacktrail_object_file_sources})
 libstacktrail_add_unit_test(libstacktrail/moredata.test.c OPTIONS -O)
 libstacktrail_add_unit_test(libstacktrail/print.test.c SOURCES ${libstacktrail_object_file_sources})
+if(NOT STACKTRAIL_USES_MALLOC)
+  libstacktrail_add_unit_test(libstacktrail/reserve.test.c LIBRARY libstacktrail_failing_mmap
+    SOURCES ${libstacktrail_object_file_sources})
+endif()
 libstacktrail_add_unit_test(libstacktrail/publish.test.c SOURCES ${libstacktrail_object_file_sources})
 if(HAVE_GETIPINFO AND NOT WIN32 AND NOT CYGWIN)
   # Signals of POSIX, and an unwinder that knows an interrupted frame.

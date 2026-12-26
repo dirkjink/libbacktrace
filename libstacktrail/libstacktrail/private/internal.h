@@ -96,7 +96,9 @@ struct stacktrail_state {
   struct stacktrail_freelist_struct *freelist;
   // What stacktrail_free_state has to release.  Only a state with FILE_ONLY
   // records it: any other state stays until the program ends.  The memory from
-  // mmap or from malloc, this structure included, and the views of files.
+  // mmap or from malloc, this structure included, and the views of files.  In
+  // another state, BLOCKS has the memory of stacktrail_reserve, which must not
+  // go back to the system.
   struct stacktrail_block *blocks;
   struct stacktrail_view_record *views;
 };

@@ -162,14 +162,14 @@ int __attribute__((noinline)) stacktrail_full(
   bdata.data = data;
   bdata.ret = 0;
 
-  // If we can't allocate any memory at all, don't try to produce
-  // file/line information.
-  p = stacktrail_alloc(state, 4096, NULL, NULL);
-  if (p == NULL) {
-    bdata.can_alloc = 0;
-  } else {
-    stacktrail_free(state, p, 4096, NULL, NULL);
+  // If we can't allocate any memory at all, don't try to read the
+  // file/line information.  What was read before needs no memory.
+  if (stacktrail_load_fileline_fn(state) != NULL) {
     bdata.can_alloc = 1;
+  } else {
+    p = stacktrail_alloc(state, 4096, NULL, NULL);
+    bdata.can_alloc = p != NULL;
+    stacktrail_free(state, p, 4096, NULL, NULL);
   }
 
   bdata.missing = 0;

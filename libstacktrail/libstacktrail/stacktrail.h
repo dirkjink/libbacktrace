@@ -127,6 +127,27 @@ LIBSTACKTRAIL_EXPORT extern void stacktrail_free_state(
     struct stacktrail_state *state, stacktrail_error_callback error_callback,
     void *data);
 
+/// \brief Sets memory aside for later calls, such as a backtrace after the
+/// system has run out of memory.
+///
+/// Later calls take their memory from it, and ask the system only for what does
+/// not fit into the rest. So this makes a request less likely, but does not
+/// rule it out. Call it after a first backtrace, which needs far more memory
+/// than the later ones. If the reserve still has \p size bytes in one piece,
+/// this does nothing; so a program can call it again to fill the reserve up.
+/// It must not be called in a signal handler.
+///
+/// It requires that STACKTRAIL_USES_MALLOC is 0, and a state without the
+/// FILE_ONLY flag.
+/// \param state The state from stacktrail_create_state().
+/// \param size The number of bytes, for example 1 MiB.
+/// \param error_callback Called if an error occurs.
+/// \param data Passed to \p error_callback.
+/// \return 1 on success, 0 on error.
+LIBSTACKTRAIL_EXPORT extern int stacktrail_reserve(
+    struct stacktrail_state *state, size_t size,
+    stacktrail_error_callback error_callback, void *data);
+
 /// \brief The type of the callback argument to stacktrail_full() and
 /// stacktrail_pcinfo().
 ///

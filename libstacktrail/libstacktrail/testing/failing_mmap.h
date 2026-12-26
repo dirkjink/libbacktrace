@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 dirkjink
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+// The requests for memory in the variant "failing_mmap" of the library.
+
+#ifndef LIBSTACKTRAIL_TESTING_FAILING_MMAP_H
+#define LIBSTACKTRAIL_TESTING_FAILING_MMAP_H
+
+// Let all requests to the system fail from now on, or none.
+extern void set_mmap_fails(int fails);
+
+// The number of requests so far, the failed ones included.
+extern int get_nr_mmaps(void);
+
+#endif

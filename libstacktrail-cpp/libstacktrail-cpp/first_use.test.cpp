@@ -54,9 +54,9 @@ void on_first_error([[maybe_unused]] const char* message,
 
 bool check(bool condition, const char* what) {
   if (!condition) {
-    (void)std::fputs("failed: ", stderr);
-    (void)std::fputs(what, stderr);
-    (void)std::fputs("\n", stderr);
+    static_cast<void>(std::fputs("failed: ", stderr));
+    static_cast<void>(std::fputs(what, stderr));
+    static_cast<void>(std::fputs("\n", stderr));
   }
   return condition;
 }
@@ -85,15 +85,17 @@ int main() {
   //   short lack of memory must neither stop the program nor take away the
   //   traces for the rest of its life.
   const auto entry = stacktrail::stacktrace_entry::from_native_handle(0x10);
-  (void)stacktrail::set_error_handler(&on_first_error);
+  static_cast<void>(stacktrail::set_error_handler(&on_first_error));
   failures_left = 2;
   const bool is_empty{stacktrail::stacktrace::current().empty()};
-  (void)stacktrail::set_error_handler(nullptr);
+  static_cast<void>(stacktrail::set_error_handler(nullptr));
   if (!check(is_empty && handler_trace_is_empty && handler_calls == 2,
              "capture without memory") ||
-      !check(throws_bad_alloc([entry] { (void)entry.frames(); }) &&
-                 throws_bad_alloc([entry] { (void)entry.find_module(); }) &&
-                 throws_bad_alloc([entry] { (void)to_string(entry); }),
+      !check(throws_bad_alloc([entry] { static_cast<void>(entry.frames()); }) &&
+                 throws_bad_alloc(
+                     [entry] { static_cast<void>(entry.find_module()); }) &&
+                 throws_bad_alloc(
+                     [entry] { static_cast<void>(to_string(entry)); }),
              "lookup without memory")) {
     return 1;
   }

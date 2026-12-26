@@ -47,7 +47,7 @@ int main() {
     return 5;
   }
   try {
-    (void)demangle("_ZN3app3runEi", &demangle_without_memory);
+    static_cast<void>(demangle("_ZN3app3runEi", &demangle_without_memory));
     return 6;
   } catch (const std::bad_alloc&) {
     return 0;

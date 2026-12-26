@@ -72,9 +72,9 @@ using test_trace =
 
 bool check(bool condition, const char* what) {
   if (!condition) {
-    (void)std::fputs("failed: ", stderr);
-    (void)std::fputs(what, stderr);
-    (void)std::fputs("\n", stderr);
+    static_cast<void>(std::fputs("failed: ", stderr));
+    static_cast<void>(std::fputs(what, stderr));
+    static_cast<void>(std::fputs("\n", stderr));
   }
   return condition;
 }
@@ -140,7 +140,7 @@ bool check_container() {
     return false;
   }
   try {
-    (void)trace.at(trace.size());
+    static_cast<void>(trace.at(trace.size()));
     return check(false, "container: at");
   } catch (const std::out_of_range&) {
     // As expected.
@@ -183,7 +183,7 @@ bool check_out_of_memory() {
   bool thrown{false};
   out_of_memory = true;
   try {
-    (void)trace.at(0).frames();
+    static_cast<void>(trace.at(0).frames());
   } catch (const std::bad_alloc&) {
     thrown = true;
   }
@@ -272,7 +272,7 @@ bool check_error_handler() {
       stacktrail::stacktrace::current(0, 0).empty()};
   const bool restored{stacktrail::set_error_handler(nullptr) == &count_error};
   const int count{errors};
-  (void)stacktrail::stacktrace::current(1000000);
+  static_cast<void>(stacktrail::stacktrace::current(1000000));
   return check(set && restored, "handler: previous") &&
          check(count > 0 && errors == count, "handler: calls") &&
          check(empty, "skip: everything");

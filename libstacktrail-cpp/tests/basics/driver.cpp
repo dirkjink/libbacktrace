@@ -64,9 +64,9 @@ namespace {
 
 bool check(bool condition, const char* what) {
   if (!condition) {
-    (void)std::fputs("failed: ", stderr);
-    (void)std::fputs(what, stderr);
-    (void)std::fputs("\n", stderr);
+    static_cast<void>(std::fputs("failed: ", stderr));
+    static_cast<void>(std::fputs(what, stderr));
+    static_cast<void>(std::fputs("\n", stderr));
   }
   return condition;
 }
@@ -208,7 +208,7 @@ int main() {
           "is_supported(), see LIBSTACKTRAIL_CPP_TESTS_SUPPORTED")) {
     return 1;
   }
-  (void)stacktrail::set_error_handler(&count_error);
+  static_cast<void>(stacktrail::set_error_handler(&count_error));
   const app::traces traces{app::outer()};
   const stacktrail::stacktrace& whole{traces.whole};
   if (!stacktrail::is_supported() && whole.empty()) {
@@ -234,7 +234,7 @@ int main() {
   const bool passed{check_lookup(whole) && check_text(whole) &&
                     check_module(whole) && check_new_standards(whole)};
   if (!passed) {
-    (void)std::fputs(to_string(whole).c_str(), stderr);
+    static_cast<void>(std::fputs(to_string(whole).c_str(), stderr));
   }
   return passed ? 0 : 1;
 }

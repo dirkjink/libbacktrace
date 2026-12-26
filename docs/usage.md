@@ -157,7 +157,8 @@ void print_trace(struct backtrace_state *state) {
 - Both strings may become invalid when the callback returns. Copy them if you
   need them later.
 - `skip` counts from the function that calls `backtrace_full()`. A function
-  that was inlined counts as a frame of its own.
+  that was inlined counts as a frame of its own. Do not pass a negative number:
+  the first frame is then unspecified.
 - The error callback receives the same `data` pointer as the frame callback.
 - The last frame can be the end marker of the stack, with the address
   `0xffffffffffffffff` and no name. Drop it by checking for

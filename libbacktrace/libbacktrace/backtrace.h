@@ -140,6 +140,8 @@ typedef int (*backtrace_full_callback)(void *data, uintptr_t pc,
 /// \param state The state from backtrace_create_state().
 /// \param skip The number of frames to skip; passing 0 will start the trace
 /// with the function calling backtrace_full(). Skipping all frames is an error.
+/// The number should not be negative; if it is, the trace still works, but its
+/// first frame is unspecified.
 /// \param callback Called for each frame.
 /// \param error_callback Called if an error occurs.
 /// \param data Passed to the callback routines.

@@ -79,8 +79,8 @@ cannot open missing.conf
 
 The last frame has no debug information, so it shows the symbol and the offset in it, and the file with the address there.
 
-**C++ programs** can use the second library, `libstacktrail-cpp`, instead. It has the interface of `std::stacktrace` from
-C++23, but needs only C++17, and it shows inlined functions too:
+**C++ programs** can use the second library, [`libstacktrail-cpp`](libstacktrail-cpp/README.md), instead. It has the
+interface of `std::stacktrace` from C++23, but needs only C++17, and it shows inlined functions too:
 
 ```cpp
 #include <libstacktrail-cpp/stacktrace.hpp>

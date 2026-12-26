@@ -1,0 +1,470 @@
+[
+  {
+    "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+    "target": "x86_64-linux-gnu",
+    "system": [
+      "Linux",
+      "x86_64"
+    ],
+    "binutils": "GNU objcopy (GNU Binutils for Debian) 2.44",
+    "xz": "xz (XZ Utils) 5.8.1",
+    "options": [
+      "-std=c++2b",
+      "-O0",
+      "-fno-optimize-sibling-calls"
+    ],
+    "repetitions": 3,
+    "checks": {
+      "relative4": [
+        "<16>   DW_AT_comp_dir    : (indirect string, offset: 0x406): <ROOT>/build",
+        "1\t../src"
+      ],
+      "relative5": [
+        "<17>   DW_AT_comp_dir    : (indirect line string, offset: 0): <ROOT>/build",
+        "1\t(indirect line string, offset: 0x30): ../src"
+      ],
+      "dwarf5_line_table": [
+        "0\t(indirect line string, offset: 0x28): <ROOT>/build",
+        "2\t(indirect line string, offset: 0x40): /build",
+        "1\t2\t(indirect line string, offset: 0): <ROOT>/src/module.cpp"
+      ],
+      "addr2line_at_symbol_start": "trail_module\n<ROOT>/src/module.cpp:2",
+      "identical_text": true,
+      "debug_crc32": "c1e6496e",
+      "stale_crc32": "679476b3",
+      "dwarf_in_module_only": true,
+      "xz_crc32_single": {
+        "blocks": 1,
+        "check": "CRC32",
+        "identical_payload": true
+      },
+      "xz_crc64_single": {
+        "blocks": 1,
+        "check": "CRC64",
+        "identical_payload": true
+      },
+      "xz_sha256_single": {
+        "blocks": 1,
+        "check": "SHA-256",
+        "identical_payload": true
+      },
+      "xz_crc32_multi": {
+        "blocks": 4,
+        "check": "CRC32",
+        "identical_payload": true
+      }
+    },
+    "observations": {
+      "absolute4": [
+        [
+          "trail_marker",
+          "<ROOT>/src/probe.cpp",
+          24
+        ]
+      ],
+      "relative4": [
+        [
+          "trail_marker",
+          "../src/probe.cpp",
+          24
+        ]
+      ],
+      "absolute5": [
+        [
+          "trail_marker",
+          "<ROOT>/src/probe.cpp",
+          24
+        ]
+      ],
+      "relative5": [
+        [
+          "trail_marker",
+          "../src/probe.cpp",
+          24
+        ]
+      ],
+      "module_first": [
+        [
+          "trail_module",
+          "<ROOT>/src/module.cpp",
+          3
+        ]
+      ],
+      "module_after_capture": [
+        [
+          "trail_module",
+          "<ROOT>/src/module.cpp",
+          3
+        ]
+      ],
+      "module_after_name": [
+        [
+          "",
+          "",
+          0
+        ]
+      ],
+      "module_after_file": [
+        [
+          "",
+          "",
+          0
+        ]
+      ],
+      "module_after_line": [
+        [
+          "",
+          "",
+          0
+        ]
+      ],
+      "module_after_lookup": [
+        [
+          "trail_marker",
+          "<ROOT>/src/probe.cpp",
+          24
+        ],
+        [
+          "",
+          "",
+          0
+        ]
+      ],
+      "absolute_file_and_directory": [
+        [
+          "trail_module",
+          "/build/<ROOT>/src/module.cpp",
+          3
+        ]
+      ],
+      "no_dwarf_with_symbols": [
+        [
+          "trail_module",
+          "",
+          0
+        ]
+      ],
+      "debug_same": [
+        [
+          "trail_module",
+          "",
+          0
+        ]
+      ],
+      "debug_other": [
+        [
+          "trail_module",
+          "<ROOT>/src/module.cpp",
+          3
+        ]
+      ],
+      "debug_stale_first": [
+        [
+          "trail_module",
+          "",
+          0
+        ]
+      ],
+      "own_debug_and_symbol_only_link": [
+        [
+          "trail_module",
+          "",
+          0
+        ]
+      ],
+      "main_debug_same": [
+        [
+          "trail_marker",
+          "",
+          0
+        ]
+      ],
+      "main_debug_other": [
+        [
+          "trail_marker",
+          "",
+          0
+        ]
+      ],
+      "hidden_unstripped": [
+        [
+          "trail_hidden",
+          "",
+          0
+        ]
+      ],
+      "hidden_stripped": [
+        [
+          "",
+          "",
+          0
+        ]
+      ],
+      "xz_crc32_single": [
+        [
+          "trail_hidden",
+          "",
+          0
+        ]
+      ],
+      "xz_crc64_single": [
+        [
+          "trail_hidden",
+          "",
+          0
+        ]
+      ],
+      "xz_sha256_single": [
+        [
+          "",
+          "",
+          0
+        ]
+      ],
+      "xz_crc32_multi": [
+        [
+          "",
+          "",
+          0
+        ]
+      ]
+    },
+    "link_flag": "-lstdc++exp",
+    "archive": "/usr/lib/gcc/x86_64-linux-gnu/14/libstdc++exp.a",
+    "archive_sha256": "ff2d5d76345552e3438474de81fac6cec440bb667d07fd714f08251ace1b1312"
+  },
+  {
+    "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+    "target": "x86_64-linux-gnu",
+    "system": [
+      "Linux",
+      "x86_64"
+    ],
+    "binutils": "GNU objcopy (GNU Binutils for Debian) 2.44",
+    "xz": "xz (XZ Utils) 5.8.1",
+    "options": [
+      "-std=c++2b",
+      "-O2",
+      "-fno-optimize-sibling-calls"
+    ],
+    "repetitions": 3,
+    "checks": {
+      "relative4": [
+        "<16>   DW_AT_comp_dir    : (indirect string, offset: 0x5ec1): <ROOT>/build",
+        "1\t../src"
+      ],
+      "relative5": [
+        "<16>   DW_AT_comp_dir    : (indirect line string, offset: 0): <ROOT>/build",
+        "1\t(indirect line string, offset: 0x30): ../src"
+      ],
+      "dwarf5_line_table": [
+        "0\t(indirect line string, offset: 0): <ROOT>/build",
+        "2\t(indirect line string, offset: 0x18): /build",
+        "1\t2\t(indirect line string, offset: 0x1f): <ROOT>/src/module.cpp"
+      ],
+      "addr2line_at_symbol_start": "trail_module\n<ROOT>/src/module.cpp:2",
+      "identical_text": true,
+      "debug_crc32": "262f5f6f",
+      "stale_crc32": "0639ced2",
+      "dwarf_in_module_only": true,
+      "xz_crc32_single": {
+        "blocks": 1,
+        "check": "CRC32",
+        "identical_payload": true
+      },
+      "xz_crc64_single": {
+        "blocks": 1,
+        "check": "CRC64",
+        "identical_payload": true
+      },
+      "xz_sha256_single": {
+        "blocks": 1,
+        "check": "SHA-256",
+        "identical_payload": true
+      },
+      "xz_crc32_multi": {
+        "blocks": 4,
+        "check": "CRC32",
+        "identical_payload": true
+      }
+    },
+    "observations": {
+      "absolute4": [
+        [
+          "trail_marker",
+          "<ROOT>/src/probe.cpp",
+          24
+        ]
+      ],
+      "relative4": [
+        [
+          "trail_marker",
+          "../src/probe.cpp",
+          24
+        ]
+      ],
+      "absolute5": [
+        [
+          "trail_marker",
+          "<ROOT>/src/probe.cpp",
+          24
+        ]
+      ],
+      "relative5": [
+        [
+          "trail_marker",
+          "../src/probe.cpp",
+          24
+        ]
+      ],
+      "module_first": [
+        [
+          "trail_module",
+          "<ROOT>/src/module.cpp",
+          3
+        ]
+      ],
+      "module_after_capture": [
+        [
+          "trail_module",
+          "<ROOT>/src/module.cpp",
+          3
+        ]
+      ],
+      "module_after_name": [
+        [
+          "",
+          "",
+          0
+        ]
+      ],
+      "module_after_file": [
+        [
+          "",
+          "",
+          0
+        ]
+      ],
+      "module_after_line": [
+        [
+          "",
+          "",
+          0
+        ]
+      ],
+      "module_after_lookup": [
+        [
+          "trail_marker",
+          "<ROOT>/src/probe.cpp",
+          24
+        ],
+        [
+          "",
+          "",
+          0
+        ]
+      ],
+      "absolute_file_and_directory": [
+        [
+          "trail_module",
+          "/build/<ROOT>/src/module.cpp",
+          3
+        ]
+      ],
+      "no_dwarf_with_symbols": [
+        [
+          "trail_module",
+          "",
+          0
+        ]
+      ],
+      "debug_same": [
+        [
+          "trail_module",
+          "",
+          0
+        ]
+      ],
+      "debug_other": [
+        [
+          "trail_module",
+          "<ROOT>/src/module.cpp",
+          3
+        ]
+      ],
+      "debug_stale_first": [
+        [
+          "trail_module",
+          "",
+          0
+        ]
+      ],
+      "own_debug_and_symbol_only_link": [
+        [
+          "trail_module",
+          "",
+          0
+        ]
+      ],
+      "main_debug_same": [
+        [
+          "trail_marker",
+          "",
+          0
+        ]
+      ],
+      "main_debug_other": [
+        [
+          "trail_marker",
+          "",
+          0
+        ]
+      ],
+      "hidden_unstripped": [
+        [
+          "trail_hidden",
+          "",
+          0
+        ]
+      ],
+      "hidden_stripped": [
+        [
+          "",
+          "",
+          0
+        ]
+      ],
+      "xz_crc32_single": [
+        [
+          "trail_hidden",
+          "",
+          0
+        ]
+      ],
+      "xz_crc64_single": [
+        [
+          "trail_hidden",
+          "",
+          0
+        ]
+      ],
+      "xz_sha256_single": [
+        [
+          "",
+          "",
+          0
+        ]
+      ],
+      "xz_crc32_multi": [
+        [
+          "",
+          "",
+          0
+        ]
+      ]
+    },
+    "link_flag": "-lstdc++exp",
+    "archive": "/usr/lib/gcc/x86_64-linux-gnu/14/libstdc++exp.a",
+    "archive_sha256": "ff2d5d76345552e3438474de81fac6cec440bb667d07fd714f08251ace1b1312"
+  }
+]

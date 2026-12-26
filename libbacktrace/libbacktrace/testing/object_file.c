@@ -15,6 +15,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef HAVE_WINDOWS_H
+#  define WIN32_LEAN_AND_MEAN
+#  include <windows.h>
+#endif
 
 static int state_flags;
 
@@ -121,15 +125,35 @@ void object_file_path(char *path, size_t size, const char *argv0) {
   (void)snprintf(path, size, "./%s.input", name);
 }
 
-void object_file_write(const struct object_file *file, const char *path) {
+// Returns 1 on success, 0 on failure with the reason in errno.
+static int try_write(const struct object_file *file, const char *path) {
   FILE *stream = fopen(path, "wb");
 
   if (stream == NULL) {
-    perror(path);
-    exit(EXIT_FAILURE);
+    return 0;
   }
-  if (fwrite(file->data, 1, file->size, stream) != file->size ||
-      fclose(stream) != 0) {
+  if (fwrite(file->data, 1, file->size, stream) != file->size) {
+    const int reason = errno;
+
+    (void)fclose(stream);
+    errno = reason;
+    return 0;
+  }
+  return fclose(stream) == 0;
+}
+
+void object_file_write(const struct object_file *file, const char *path) {
+  int written = try_write(file, path);
+
+#ifdef HAVE_WINDOWS_H
+  // Another program, such as a virus scanner, can have the file open for a
+  // moment; Windows then refuses to write it. Wait for up to 5 seconds.
+  for (int i = 0; !written && i < 100; ++i) {
+    Sleep(50);
+    written = try_write(file, path);
+  }
+#endif
+  if (!written) {
     perror(path);
     exit(EXIT_FAILURE);
   }

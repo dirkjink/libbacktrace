@@ -22,21 +22,21 @@ SPDX-License-Identifier = "BSD-3-Clause"
 # Inputs of the fuzz targets, exact to the byte. The files gcc-* and clang-*
 # are debug information of a few lines written for them.
 [[annotations]]
-path = ["libbacktrace/fuzz/corpus/**"]
+path = ["libstacktrail/fuzz/corpus/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 dirkjink"
 SPDX-License-Identifier = "BSD-3-Clause"
 
 # Expected output, compared line by line.
 [[annotations]]
-path = ["libbacktrace/tests/data/foreign-program/*.txt"]
+path = ["libstacktrail/tests/data/foreign-program/*.txt"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 dirkjink"
 SPDX-License-Identifier = "BSD-3-Clause"
 
 # A long text for the tests of the decompressors.
 [[annotations]]
-path = ["libbacktrace/tests/data/isaac_newton_opticks.txt"]
+path = ["libstacktrail/tests/data/isaac_newton_opticks.txt"]
 precedence = "override"
 SPDX-FileCopyrightText = "NONE"
 SPDX-License-Identifier = "LicenseRef-Public-Domain"

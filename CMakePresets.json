@@ -16,7 +16,7 @@
         "docs-policy"
       ],
       "cacheVariables": {
-        "LIBBACKTRACE_BUILD_API_DOCS": "ON"
+        "LIBSTACKTRAIL_BUILD_API_DOCS": "ON"
       }
     },
     {
@@ -26,7 +26,7 @@
         "fuzz-policy"
       ],
       "cacheVariables": {
-        "LIBBACKTRACE_FUZZING": "ON"
+        "LIBSTACKTRAIL_FUZZING": "ON"
       }
     }
   ],
@@ -36,7 +36,7 @@
       "configurePreset": "docs",
       "targets": [
         "all",
-        "libbacktrace_api_docs"
+        "libstacktrail_api_docs"
       ]
     },
     {

@@ -35,7 +35,7 @@ from pathlib import Path
 OSV_BATCH = "https://api.osv.dev/v1/querybatch"
 GIT_LOCATION_RE = re.compile(r"^git\+(https://[^@]+?)(?:\.git)?@(.+)$")
 # The workspace and its packages: our own code, scanned by CodeQL, not OSV.
-OWN_LOCATION = "git+https://github.com/dirkjink/libbacktrace.git"
+OWN_LOCATION = "git+https://github.com/dirkjink/stacktrail.git"
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 
 

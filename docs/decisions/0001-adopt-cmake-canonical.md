@@ -18,9 +18,11 @@ the rules, each with an ID.
   `upstream-fixes`.
 - The project follows the template in full, formatting and names included.
   Most upstream changes must therefore be ported by hand.
-- Public headers are included as `<libbacktrace/...>` only. There are no
+- Public headers are included as `<libstacktrail/...>` only. There are no
   compatibility headers at the old paths.
-- The names of the public functions and types stay as they are.
+- The names of the public functions and types stay as they are. (Changed by
+  [decision 0003](0003-rename-to-stacktrail.md): all names have the prefix
+  `stacktrail`.)
 
 The migration came in separate commits: files moved without a change of
 their content, the build system, formatting (listed in
@@ -38,15 +40,15 @@ include the naming rules CODE-39 and CODE-40.
 | CODE-1 | C17 instead of C23 | The library is used where compilers are older; the code needs nothing newer. |
 | CODE-8 | No tool checks that a file includes what it uses; reviews do | misc-include-cleaner is off (see QA-6): which header is needed depends on the platform, and the check sees one of them. The rule itself applies. |
 | CODE-20 | Internal types, enumerators and macros have no common prefix | They are the vocabulary of the upstream code, and never clash with a program when linking. |
-| CODE-33 | No `nullptr`. Truth values are `int`, also in new code, not `bool`; only `libbacktrace/fuzz/regression_main.c` uses `bool` from `<stdbool.h>` | Both keywords need C23 (see CODE-1). The public functions must not change, and the internal ones and the tests follow them, so that the code has one form. `regression_main.c` is a copy from the standard and stays close to it. |
-| CODE-39 | `backtrace.h` is the main header, not `libbacktrace.h`: its names have the prefix `backtrace_` and no module part. The macros of `backtrace_supported.h` keep their names (`BACKTRACE_SUPPORTED`) instead of `LIBBACKTRACE_...` | They are the API of upstream, which programs already use. New public macros follow the rule. |
+| CODE-33 | No `nullptr`. Truth values are `int`, also in new code, not `bool`; only `libstacktrail/fuzz/regression_main.c` uses `bool` from `<stdbool.h>` | Both keywords need C23 (see CODE-1). The public functions must not change, and the internal ones and the tests follow them, so that the code has one form. `regression_main.c` is a copy from the standard and stays close to it. |
+| CODE-39 | `stacktrail.h` is the main header, not `libstacktrail.h`: its names have the prefix `stacktrail_` and no module part. The macros of `stacktrail_supported.h` keep their names (`STACKTRAIL_SUPPORTED`) instead of `LIBSTACKTRAIL_...` | The names differ from those of upstream only in the prefix, so a program can be moved over by replacing it. New public macros follow the rule. |
 | CODE-40 | Test support in `testing/` is declared there, without a prefix; an object that a test looks up as a symbol, and a function that replaces one of the system, are not `static` | No library contains this code, so its names cannot clash with those of a program. |
-| PLAT-1 | Only the object file format has platform directories (`elf/`, `macho/`, `pecoff/`, `unknown/`, chosen by `LIBBACKTRACE_PLATFORM`). `libbacktrace/cmake/libbacktrace-configure-checks.cmake` chooses the sources for the unwinder, for reading files and for allocating memory | These vary independently of the format and of each other: Cygwin, for example, has PE/COFF and `mmap`. A directory per combination would repeat them. |
-| PLAT-3 | With a directory of another format than the target's, the tests that read their own program do not run, and `BACKTRACE_SUPPORTED` is 0 | The library then cannot read the program it is part of. The unit test of each directory builds small files of its format instead, so it runs on Linux. |
+| PLAT-1 | Only the object file format has platform directories (`elf/`, `macho/`, `pecoff/`, `unknown/`, chosen by `LIBSTACKTRAIL_PLATFORM`). `libstacktrail/cmake/libstacktrail-configure-checks.cmake` chooses the sources for the unwinder, for reading files and for allocating memory | These vary independently of the format and of each other: Cygwin, for example, has PE/COFF and `mmap`. A directory per combination would repeat them. |
+| PLAT-3 | With a directory of another format than the target's, the tests that read their own program do not run, and `STACKTRAIL_SUPPORTED` is 0 | The library then cannot read the program it is part of. The unit test of each directory builds small files of its format instead, so it runs on Linux. |
 | TEST-7 | A test that runs a changed copy of a test program has its rationale in the source of that program | The copies differ only in where the debug information is. |
 | TEST-8 | The fuzz targets of the DWARF reader and the decompressors call internal functions, and all have an allocator of their own (`testing/fuzz_alloc.c`) | The public API takes files, not buffers; the targets for whole files write each input to a temporary file. The allocator shows whether a freed state leaves memory behind. |
 | QA-4 | clang-tidy does not see the code for Windows and macOS: parts of `pecoff/pecoff.c`, `macho/macho.c` and `fileline.c`, the tests `pecoff/pecoff_*.test.c` and `macho/macho_universal.test.c`, and the modules in `testing/` that they load. Nor does it see `testing/foreign_program/` | The preset `tidy` runs on Linux and checks what is compiled there; the program in `foreign_program/` is built by a script for other systems. The compilers of the Windows and macOS jobs check this code with warnings as errors; names and suppressions in it depend on reviews. |
-| QA-6 | More clang-tidy checks are off, with the reasons in `libbacktrace/.clang-tidy` | They ask for C++, or do not fit code that reads file formats. |
+| QA-6 | More clang-tidy checks are off, with the reasons in `libstacktrail/.clang-tidy` | They ask for C++, or do not fit code that reads file formats. |
 | REPO-4 | The main branch is `master`, not `main` | It is the name of the upstream branch and of the existing one. |
 | TOOL-2 | CI also builds for Windows, macOS, i386, arm64 and musl, and runs the test with threads with ThreadSanitizer | The library supports these platforms, and the upstream branches of this fork are tested there. Its threads share a state without a lock. |
 

@@ -128,7 +128,7 @@ jobs:
       CXX: ${{ matrix.compiler.cxx }}
       PACKAGES: ${{ matrix.compiler.packages }}
       TOOLS: ${{ matrix.compiler.tools }}
-      LIBBACKTRACE_OBJECT_TESTFILES_DIR: ${{ github.workspace }}/build/object-testfiles
+      LIBSTACKTRAIL_OBJECT_TESTFILES_DIR: ${{ github.workspace }}/build/object-testfiles
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -148,9 +148,9 @@ jobs:
         if: matrix.compiler.tools
         run: .github/scripts/apt-install.sh $TOOLS
 
-      # Input of the tests libbacktrace.object_testfiles.test.*. Not copied into
+      # Input of the tests libstacktrail.object_testfiles.test.*. Not copied into
       # this repository, because it has no license. With another commit, the
-      # expected output in libbacktrace/tests/data may have to change.
+      # expected output in libstacktrail/tests/data may have to change.
       - name: Check out the object files of gimli-rs/object-testfiles
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -167,7 +167,7 @@ jobs:
       # The workflow preset keeps the cached value.
       - name: Configure, build and test
         run: |
-          if [ -n "$TOOLS" ]; then cmake --preset ci -DLIBBACKTRACE_REQUIRE_ALL_TESTS=ON; fi
+          if [ -n "$TOOLS" ]; then cmake --preset ci -DLIBSTACKTRAIL_REQUIRE_ALL_TESTS=ON; fi
           cmake --workflow --preset ci
 
       # vcpkg's new packages for later runs, also when the step failed
@@ -176,7 +176,7 @@ jobs:
         uses: ./.github/actions/save-vcpkg
 
   # The platforms and settings that the template does not cover but
-  # libbacktrace supports: 32-bit and arm64, no optimization and link time
+  # libstacktrail supports: 32-bit and arm64, no optimization and link time
   # optimization, which change what a backtrace sees. Without the presets:
   # their vcpkg toolchain has nothing to install here, and the settings
   # differ.
@@ -198,7 +198,7 @@ jobs:
           # ThreadSanitizer fails to start with some randomized addresses.
           # If it finds a race while another thread lists the loaded modules,
           # it can hang instead of reporting it: a timeout is a finding too.
-          - { name: x86-64 gcc ThreadSanitizer, runner: ubuntu-24.04, flags: -O1 -g -fsanitize=thread, tests: '^libbacktrace\.threads\.test$', wrapper: setarch --addr-no-randomize, packages: clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64 }
+          - { name: x86-64 gcc ThreadSanitizer, runner: ubuntu-24.04, flags: -O1 -g -fsanitize=thread, tests: '^libstacktrail\.threads\.test$', wrapper: setarch --addr-no-randomize, packages: clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64 }
     env:
       CC: gcc
       CFLAGS: ${{ matrix.flags }}
@@ -224,9 +224,9 @@ jobs:
 
       - name: Configure, build and test
         run: |
-          cmake -S libbacktrace -B build/libbacktrace -G Ninja -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DLIBBACKTRACE_REQUIRE_ALL_TESTS=ON
-          cmake --build build/libbacktrace
-          $WRAPPER ctest --test-dir build/libbacktrace --output-on-failure --no-tests=error -j4 -R "$TESTS"
+          cmake -S libstacktrail -B build/libstacktrail -G Ninja -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DLIBSTACKTRAIL_REQUIRE_ALL_TESTS=ON
+          cmake --build build/libstacktrail
+          $WRAPPER ctest --test-dir build/libstacktrail --output-on-failure --no-tests=error -j4 -R "$TESTS"
 
   # musl instead of glibc: it lists the program with a name, unlike glibc. In a
   # container that is started here, because the checkout and the other steps
@@ -257,7 +257,7 @@ jobs:
 
       - name: Configure, build and test
         run: |
-          docker run --rm --platform "$PLATFORM" --volume "$PWD/libbacktrace:/src:ro" "$IMAGE" sh -e -c '
+          docker run --rm --platform "$PLATFORM" --volume "$PWD/libstacktrail:/src:ro" "$IMAGE" sh -e -c '
             apk add --no-cache build-base cmake samurai xz xz-dev zlib-dev zstd-dev
             cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
             cmake --build /build
@@ -285,12 +285,12 @@ jobs:
       - name: Configure, build and test
         run: |
           sw_vers && uname -m && cc --version && cmake --version
-          cmake -S libbacktrace -B build/libbacktrace -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-          cmake --build build/libbacktrace -j4
-          ctest --test-dir build/libbacktrace --output-on-failure --no-tests=error -j4
+          cmake -S libstacktrail -B build/libstacktrail -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build/libstacktrail -j4
+          ctest --test-dir build/libstacktrail --output-on-failure --no-tests=error -j4
 
   # The two tests of external debug files are expected to fail on Windows
-  # (libbacktrace/cmake/libbacktrace-unit-tests.cmake).
+  # (libstacktrail/cmake/libstacktrail-unit-tests.cmake).
   windows:
     name: Windows (${{ matrix.msystem }})
     needs: changes
@@ -326,9 +326,9 @@ jobs:
 
       - name: Configure, build and test
         run: |
-          cmake -S libbacktrace -B build/libbacktrace -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-          cmake --build build/libbacktrace
-          ctest --test-dir build/libbacktrace --output-on-failure --no-tests=error -j4
+          cmake -S libstacktrail -B build/libstacktrail -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build/libstacktrail
+          ctest --test-dir build/libstacktrail --output-on-failure --no-tests=error -j4
 
   # The other presets (docs/guide/quality.md, "Running the checks
   # locally"), with GCC 13, the compiler of the reference jobs. "multi",
@@ -359,7 +359,7 @@ jobs:
     env:
       CC: gcc-13
       CXX: g++-13
-      LIBBACKTRACE_OBJECT_TESTFILES_DIR: ${{ github.workspace }}/build/object-testfiles
+      LIBSTACKTRAIL_OBJECT_TESTFILES_DIR: ${{ github.workspace }}/build/object-testfiles
     steps:
       # tidy in a pull request diffs against the base branch: whole history.
       - name: Check out
@@ -381,9 +381,9 @@ jobs:
         if: matrix.preset == 'asan'
         run: .github/scripts/apt-install.sh dwz liblzma-dev libzstd-dev zlib1g-dev clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64
 
-      # Input of the tests libbacktrace.object_testfiles.test.*. Not copied into
+      # Input of the tests libstacktrail.object_testfiles.test.*. Not copied into
       # this repository, because it has no license. With another commit, the
-      # expected output in libbacktrace/tests/data may have to change.
+      # expected output in libstacktrail/tests/data may have to change.
       - name: Check out the object files of gimli-rs/object-testfiles
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -419,7 +419,7 @@ jobs:
               fi ;;
             *)
               all=$([ "$PRESET" = asan ] && echo ON || echo OFF)
-              cmake --preset "$PRESET" -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DLIBBACKTRACE_REQUIRE_ALL_TESTS="$all"
+              cmake --preset "$PRESET" -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DLIBSTACKTRAIL_REQUIRE_ALL_TESTS="$all"
               cmake --build --preset "$PRESET"
               ctest --preset "$PRESET" ;;
           esac
@@ -742,13 +742,13 @@ jobs:
         uses: ./.github/actions/save-vcpkg
 
       - name: Generate the SPDX SBOM
-        run: python3 .github/scripts/vcpkg-sbom.py build/sbom/vcpkg_installed/x64-linux build/sbom/libbacktrace.spdx.json
+        run: python3 .github/scripts/vcpkg-sbom.py build/sbom/vcpkg_installed/x64-linux build/sbom/stacktrail.spdx.json
 
       # Fails the job when a dependency is affected by a known advisory.
       # Exceptions go into osv-scanner.toml with reason and expiry date, see
       # the script.
       - name: Scan the SBOM against the OSV database
-        run: python3 .github/scripts/osv-scan.py build/sbom/libbacktrace.spdx.json
+        run: python3 .github/scripts/osv-scan.py build/sbom/stacktrail.spdx.json
 
       # Kept regardless of the scan result, so a red run leaves behind the
       # exact dependency set it judged.
@@ -757,7 +757,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-spdx
-          path: build/sbom/libbacktrace.spdx.json
+          path: build/sbom/stacktrail.spdx.json
           if-no-files-found: error
 
   # The rationale blocks of the tests feed the test-evidence page of the docs

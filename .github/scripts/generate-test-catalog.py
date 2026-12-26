@@ -72,8 +72,8 @@ BUILD_DIR = Path(ARGS[0] if len(ARGS) > 0 else "build/docs")
 OUTPUT = Path(ARGS[1] if len(ARGS) > 1 else "docs/tests/test-evidence.md")
 JUNIT = BUILD_DIR / "test-results.xml"
 COMPILE_COMMANDS = BUILD_DIR / "compile_commands.json"
-REPO_URL = "https://github.com/dirkjink/libbacktrace"
-SITE_URL = "https://dirkjink.github.io/libbacktrace"
+REPO_URL = "https://github.com/dirkjink/stacktrail"
+SITE_URL = "https://dirkjink.github.io/stacktrail"
 # Code that is not developed here, foreign or our own (rule DEP-22):
 # its tests, if any, are not part of the evidence.
 EXCLUDED_DIRS = ("third_party/", "external/")
@@ -88,7 +88,7 @@ TEST_HEAD_RE = re.compile(r"^\s*(?:TEST|TEST_F|TEST_P|TYPED_TEST|TYPED_TEST_P)\(
 MAIN_RE = re.compile(r"^\s*int\s+main\s*\(")
 # libFuzzer's entry point, with extern "C" in C++, without it in C, or a
 # package's macro that defines it
-# (LIBBACKTRACE_FUZZ_TARGET(Name) { ... }, rule TEST-8).
+# (LIBSTACKTRAIL_FUZZ_TARGET(Name) { ... }, rule TEST-8).
 FUZZ_RE = re.compile(r'^\s*(?:(?:extern\s+"C"\s+)?int\s+(LLVMFuzzerTestOneInput)|([A-Z][A-Z0-9_]*_FUZZ_TARGET))\s*\(')
 # A program below tests/ whose main() is no test but the input of one, which
 # the comment names (rule TEST-7).

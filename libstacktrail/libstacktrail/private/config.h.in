@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: 2026 dirkjink
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+// What cmake/libstacktrail-configure-checks.cmake found on the target.
+
+#pragma once
+
+// ELF size: 32 or 64, or "unused" for the other formats. The tests compile
+// elf/elf.c for both sizes and set it on the command line.
+#ifndef STACKTRAIL_ELF_SIZE
+#define STACKTRAIL_ELF_SIZE @libstacktrail_elf_size@
+#endif
+
+// Headers.
+#cmakedefine HAVE_LINK_H 1
+#cmakedefine HAVE_MACH_O_DYLD_H 1
+#cmakedefine HAVE_SYS_LINK_H 1
+#cmakedefine HAVE_PSAPI_H 1
+#cmakedefine HAVE_WINDOWS_H 1
+
+// Functions and variables. HAVE_DECL_* is always defined, to 0 or 1.
+#cmakedefine01 HAVE_DECL_GETPAGESIZE
+#cmakedefine01 HAVE_DECL_STRNLEN
+#cmakedefine01 HAVE_DECL__PGMPTR
+#cmakedefine HAVE_DL_ITERATE_PHDR 1
+#cmakedefine HAVE_FCNTL 1
+#cmakedefine HAVE_GETEXECNAME 1
+#cmakedefine HAVE_GETIPINFO 1
+#cmakedefine HAVE_KERN_PROC 1
+#cmakedefine HAVE_KERN_PROC_ARGS 1
+#cmakedefine HAVE_LSTAT 1
+#cmakedefine HAVE_READLINK 1

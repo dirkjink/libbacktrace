@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 OUTPUT = Path(sys.argv[1] if len(sys.argv) > 1 else "docs/project")
-REPO_URL = "https://github.com/dirkjink/libbacktrace"
+REPO_URL = "https://github.com/dirkjink/stacktrail"
 DOCUMENTS = [
     "SECURITY.md",
     "CONVENTION.md",

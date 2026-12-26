@@ -57,7 +57,7 @@ jobs:
 
       # From the signed Ubuntu archive; the version is fixed per Ubuntu
       # release (1.9.8 on 24.04, the minimum that
-      # libbacktrace/cmake/libbacktrace-api-docs.cmake asks for, docs/spec/toolset.md).
+      # libstacktrail/cmake/libstacktrail-api-docs.cmake asks for, docs/spec/toolset.md).
       - name: Install Doxygen
         run: .github/scripts/apt-install.sh doxygen
 
@@ -104,7 +104,7 @@ jobs:
             --exclude '.*\.test\.(c|cpp)$' --exclude '.*\.fuzz\.(c|cpp)$' \
             --exclude '.*/testing/.*' \
             --gcov-executable gcov-13 \
-            --html-details build/docs/coverage/index.html --html-title "libbacktrace – Coverage" \
+            --html-details build/docs/coverage/index.html --html-title "libstacktrail – Coverage" \
             --json-summary build/docs/coverage-summary.json \
             --print-summary \
             build/docs

@@ -23,7 +23,7 @@ rely on: which C standard, and whether a shared library keeps its ABI.
 
 ## Consequences
 
-- `LIBBACKTRACE_PLATFORM` no longer has the value `xcoff`. On AIX, the
+- `LIBSTACKTRAIL_PLATFORM` no longer has the value `xcoff`. On AIX, the
   configuration warns that there will be no backtraces.
 - Upstream changes to `xcoff.c` are not ported.
 - The API follows semantic versioning; nothing compares the ABI of two versions.

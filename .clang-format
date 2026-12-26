@@ -12,7 +12,7 @@ InsertBraces: true
 IndentPPDirectives: AfterHash
 # The include order of rule CODE-10, sorted and grouped by clang-format 19
 # or newer (MainIncludeChar): the header the file implements alone first
-# (found by its name: libbacktrace.cpp, libbacktrace.test.cpp, text.fuzz.cpp ->
+# (found by its name: libstacktrail.cpp, libstacktrail.test.cpp, text.fuzz.cpp ->
 # text.hpp), then the headers of the same package, of other packages and
 # third-party libraries, the C++ standard library, C and system headers.
 # The headers of the same package are known only to the package: each
@@ -29,7 +29,7 @@ IncludeCategories:
   # C and system headers: <unistd.h>, <sys/types.h>
   - Regex: '^<[^/]+\.h>$|^<(sys|arpa|net|netinet|linux)/'
     Priority: 4
-  # other packages and third-party libraries: <libbacktrace/...>, <fmt/...>
+  # other packages and third-party libraries: <libstacktrail/...>, <fmt/...>
   - Regex: '.*'
     Priority: 2
 ...

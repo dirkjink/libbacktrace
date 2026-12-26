@@ -122,6 +122,7 @@ generate_export_header(libstacktrail
 set(libstacktrail_common_sources
   libstacktrail/dwarf.c
   libstacktrail/fileline.c
+  libstacktrail/module.c
   libstacktrail/posix.c
   libstacktrail/print.c
   libstacktrail/sort.c

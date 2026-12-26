@@ -127,6 +127,10 @@ struct macho_load_command {
 
 #define MACH_O_NAMELEN (16)
 
+// The segment with the symbols, which the system libraries share.
+
+#define MACH_O_LINKEDIT "__LINKEDIT"
+
 // LC_SEGMENT load command.
 
 struct macho_segment_command {
@@ -1236,6 +1240,67 @@ fail:
 
 #ifdef HAVE_MACH_O_DYLD_H
 
+// Record the image NAME for stacktrail_module.  HEADER is in memory, SLIDE is
+// the distance of the image from the addresses in its file.
+
+static void macho_add_segments(struct stacktrail_state *state, const char *name,
+                               const struct mach_header *header,
+                               uintptr_t slide,
+                               stacktrail_error_callback error_callback,
+                               void *data) {
+  const char *filename;
+  const unsigned char *command;
+  uint32_t i;
+
+  filename = stacktrail_module_name(state, name, error_callback, data);
+  if (filename == NULL) {
+    return;
+  }
+
+  // The header with 64 bits has one more member.
+  command = (const unsigned char *)(header + 1);
+  if (header->magic == MACH_O_MH_MAGIC_64) {
+    command += sizeof(uint32_t);
+  }
+  for (i = 0; i < header->ncmds; ++i) {
+    struct macho_load_command load_command;
+    char segname[MACH_O_NAMELEN];
+    uintptr_t address;
+    uintptr_t size;
+    uint32_t initprot;
+
+    memcpy(&load_command, command, sizeof load_command);
+    if (load_command.cmd == MACH_O_LC_SEGMENT_64) {
+      struct macho_segment_64_command segment;
+
+      memcpy(&segment, command, sizeof segment);
+      memcpy(segname, segment.segname, sizeof segname);
+      address = (uintptr_t)segment.vmaddr;
+      size = (uintptr_t)segment.vmsize;
+      initprot = segment.initprot;
+    } else if (load_command.cmd == MACH_O_LC_SEGMENT) {
+      struct macho_segment_command segment;
+
+      memcpy(&segment, command, sizeof segment);
+      memcpy(segname, segment.segname, sizeof segname);
+      address = segment.vmaddr;
+      size = segment.vmsize;
+      initprot = segment.initprot;
+    } else {
+      command += load_command.cmdsize;
+      continue;
+    }
+    // Nothing can be at the start of the address space, which a program
+    // reserves without access.
+    if (initprot != 0 &&
+        strncmp(segname, MACH_O_LINKEDIT, sizeof segname) != 0) {
+      stacktrail_add_segment(state, filename, address + slide, size, address,
+                             error_callback, data);
+    }
+    command += load_command.cmdsize;
+  }
+}
+
 // Add the backtrace data of the images that dyld has loaded.  FILENAME, which
 // is open as DESCRIPTOR, is usually one of them.  This closes DESCRIPTOR.  The
 // caller has set *FILELINE_FN and *FOUND_SYM.
@@ -1269,6 +1334,14 @@ static void macho_add_images(struct stacktrail_state *state,
       continue;
     }
 
+    // The system libraries have no file, but they are modules, too.
+    base_address.m = _dyld_get_image_vmaddr_slide(i);
+    header = _dyld_get_image_header(i);
+    if (header != NULL) {
+      macho_add_segments(state, name, header, base_address.m, error_callback,
+                         data);
+    }
+
     if (strcmp(name, filename) == 0 && !closed_descriptor) {
       d = descriptor;
       closed_descriptor = 1;
@@ -1281,10 +1354,7 @@ static void macho_add_images(struct stacktrail_state *state,
       }
     }
 
-    base_address.m = _dyld_get_image_vmaddr_slide(i);
-
     // The header in memory tells which part of a fat file dyld has chosen.
-    header = _dyld_get_image_header(i);
     match_subtype = NULL;
     if (header != NULL) {
       cpusubtype = (uint32_t)header->cpusubtype;
@@ -1309,6 +1379,11 @@ static void macho_add_images(struct stacktrail_state *state,
 }
 
 #endif  // defined (HAVE_MACH_O_DYLD_H)
+
+// The images that are loaded later are not read.
+
+void stacktrail_update_modules(
+    struct stacktrail_state *state ATTRIBUTE_UNUSED) {}
 
 // Initialize the backtrace data we need from a Mach-O executable.
 // This closes descriptor.

@@ -81,8 +81,15 @@ Both frames have the same address because the compiler inlined `work()` into
 `main()`. The debug information still describes both.
 
 The format is that of the sanitizers of GCC and Clang. A frame without a line
-has its symbol and the offset in it, such as `in work+0x1c`, and one without a
-symbol `in ???`. For another format, see
+has its symbol and the offset in it, and one without a symbol `???`. Both end with
+the program or shared library and the address in its file:
+
+```text
+    #7 0x55b762a613f4 in _start+0x24 (/home/user/app/app+0x13f4)
+```
+
+`addr2line -e /home/user/app/app 0x13f4` looks that address up later, also in a copy
+of the file with debug information. For another format, see
 [Format the frames yourself](#format-the-frames-yourself).
 
 The rules for the state:
@@ -126,6 +133,7 @@ callback and returns `NULL`. The macros in the last column are described in
 | `stacktrail_simple()` | the current stack; a callback per frame with the address only | nothing |
 | `stacktrail_pcinfo()` | file, line and function of one code address | debug information |
 | `stacktrail_syminfo()` | symbol name, start and size for one address | symbol table |
+| `stacktrail_module()` | program or shared library of one address, and the address in its file | nothing |
 
 Where debug information is missing, the first three and `stacktrail_pcinfo()`
 fall back to the symbol table: you get the function name, but no file or line.
@@ -213,7 +221,39 @@ void print_stack(struct stacktrail_state *state, const struct stack *stack) {
 for each inlined function, innermost first.
 
 The addresses are valid only in the process that captured them. Resolve them
-there, not in another run of the program.
+there, or save them in a form that [another run](#save-addresses-for-another-run)
+can read.
+
+## Save addresses for another run
+
+The system loads a program at another address each time. `stacktrail_module()`
+turns an address into one that stays the same: the file, and the address in it.
+
+```c
+static void on_module(void *data, uintptr_t addr, const char *filename,
+                      uintptr_t file_address) {
+  if (filename != NULL) {
+    fprintf(data, "%s 0x%" PRIxPTR "\n", filename, file_address);
+  } else {
+    fprintf(data, "? 0x%" PRIxPTR "\n", addr);
+  }
+}
+
+void save_stack(struct stacktrail_state *state, const struct stack *stack,
+                FILE *report) {
+  for (int i = 0; i < stack->count; ++i) {
+    stacktrail_module(state, stack->pcs[i], on_module, on_error, report);
+  }
+}
+```
+
+Look the addresses up with [a state for the file](#look-into-another-file) or with
+`addr2line`. The file must be from the same build; it may be the copy with debug
+information of a program that was [shipped without](#ship-without-debug-information).
+
+After the first call that needs symbols or line numbers, `stacktrail_module()` only
+reads memory on GNU/Linux and macOS, so a signal handler may call it. `fprintf()` is
+not for signal handlers.
 
 ## Look up a symbol
 
@@ -419,9 +459,11 @@ void print_stack(stacktrail_state *state) {
 
 The same function serves in the callbacks of `stacktrail_full()` and the others.
 
-`__cxa_demangle()` allocates memory, so do not call it in a signal handler. Call
-`stacktrail_print()` there, and pipe the output through `c++filt`. Callbacks must not
-throw exceptions: they would pass through C code.
+`__cxa_demangle()` allocates memory, so do not call it in a signal handler. Write the
+mangled names there, as in
+[Print a backtrace when the program crashes](#print-a-backtrace-when-the-program-crashes),
+and pipe the output through `c++filt`. Callbacks must not throw exceptions: they
+would pass through C code.
 
 ## Get more data per frame
 
@@ -478,8 +520,9 @@ void print_line(const char *path, uintptr_t address) {
 - **Only this file is read**, together with its separate debug information. The
   modules of the running program do not count, and a missing file is an error.
 - **The path is required.** With `NULL`, `stacktrail_create_state()` fails.
-- **`stacktrail_full()` and `stacktrail_print()` report an error**, because the
-  stack belongs to the running program. Keep a second state for that.
+- **`stacktrail_full()`, `stacktrail_print()` and `stacktrail_module()` report an
+  error**, because the stack and the modules belong to the running program. Keep a
+  second state for that.
 - **The file must fit the library:** the object file format it was built for
   (see `LIBSTACKTRAIL_PLATFORM` in the README), the byte order of the host and,
   with ELF, the size of its addresses. Of a universal Mach-O file, the
@@ -553,10 +596,13 @@ with `clang -dynamiclib` if the program that loads it allows that.
 ## Programs that unload modules
 
 The library keeps what it has read about a shared library or DLL, also after
-the program has unloaded it. Two limits follow:
+the program has unloaded it. Three limits follow:
 
 - **A module at the address of an unloaded one** can get the names of the old
   one.
+- **On GNU/Linux and macOS, and on Windows without the flag THREADED**, a module
+  that is loaded after the first lookup is unknown: `stacktrail_module()` gives no
+  name for it.
 - **On Windows, a state with the flag THREADED** also knows DLLs that are loaded
   after its first lookup. It reads them at the next one, which takes longer
   then. A DLL that is unloaded before that is not read, so its addresses have no

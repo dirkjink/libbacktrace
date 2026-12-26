@@ -33,6 +33,12 @@ static struct lookup look_up(uintptr_t address) {
   return result;
 }
 
+static void on_module(void *data, uintptr_t addr ATTRIBUTE_UNUSED,
+                      const char *filename,
+                      uintptr_t file_address ATTRIBUTE_UNUSED) {
+  *(const char **)data = filename;
+}
+
 int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // What is tested: a DLL that is loaded after the first lookup of a state with
   //   the flag THREADED: when the library reads it, and what happens if it is
@@ -41,7 +47,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   // Success criteria: the library allocates nothing while Windows loads the
   //   DLL; the next lookup finds its function; a DLL that is gone is no error;
   //   the same one at the same address is not read again; the one before many
-  //   others is found.
+  //   others is found, and stacktrail_module() names it.
   // Why it matters: Windows calls the library while it holds the lock of the
   //   loader. Whoever allocates memory or opens a file there can wait for a
   //   thread that waits for that lock, and the program hangs.
@@ -54,6 +60,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   uint64_t count;
   HMODULE other;
   char other_path[1024];
+  const char *module_name = NULL;
 
   memset(&result, 0, sizeof result);
   follow_state = stacktrail_create_state(argv[0], STACKTRAIL_FLAG_THREADED,
@@ -103,6 +110,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   result = look_up(address);
   check_symbol("DLL before 300 other ones", &result, "loaded_module_function",
                address);
+  (void)stacktrail_module(follow_state, address, on_module, NULL, &module_name);
+  check_that("the module of that DLL",
+             module_name != NULL && strstr(module_name, ".other.dll") != NULL);
   (void)FreeLibrary(other);
   (void)DeleteFileA(other_path);
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;

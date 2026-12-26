@@ -32,6 +32,11 @@ static void unknown_syminfo(
   error_callback(data, "no symbol table: unknown executable format", -1);
 }
 
+// No modules are known.
+
+void stacktrail_update_modules(
+    struct stacktrail_state *state ATTRIBUTE_UNUSED) {}
+
 // Initialize the backtrace data when we don't know how to read the
 // debug info.  This closes descriptor.
 

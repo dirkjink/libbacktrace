@@ -156,56 +156,111 @@ static int windows_open(struct stacktrail_state *state, const wchar_t *path,
   return descriptor;
 }
 
+// The path of a module, with room for a prefix in front of it.
+
+struct module_path {
+  wchar_t fixed[LONG_PATH_ROOM + MAX_PATH];
+  // FIXED or, for a long path, memory for SIZE characters behind the room.
+  wchar_t *start;
+  size_t size;
+  size_t length;
+};
+
+static void windows_release_path(struct stacktrail_state *state,
+                                 struct module_path *path,
+                                 stacktrail_error_callback error_callback,
+                                 void *data) {
+  if (path->start != path->fixed) {
+    stacktrail_free(state, path->start,
+                    (LONG_PATH_ROOM + path->size) * sizeof *path->start,
+                    error_callback, data);
+  }
+}
+
+// Set *PATH to the path of MODULE, which the caller releases.  Return 0 after
+// an error; then there is nothing to release.
+
+static int windows_get_path(struct stacktrail_state *state, void *module,
+                            struct module_path *path,
+                            stacktrail_error_callback error_callback,
+                            void *data) {
+  char message[100];
+
+  path->start = path->fixed;
+  path->size = MAX_PATH;
+  path->length = GetModuleFileNameW(
+      (HMODULE)module, path->start + LONG_PATH_ROOM, (DWORD)path->size);
+  if (path->length >= path->size) {
+    path->size = LONG_PATH_MAX;
+    path->start = ((wchar_t *)stacktrail_alloc(
+        state, (LONG_PATH_ROOM + path->size) * sizeof *path->start,
+        error_callback, data));
+    if (path->start == NULL) {
+      return 0;
+    }
+    path->length = GetModuleFileNameW(
+        (HMODULE)module, path->start + LONG_PATH_ROOM, (DWORD)path->size);
+  }
+  if (path->length != 0 && path->length < path->size) {
+    return 1;
+  }
+
+  // The code is not an errno value, so it cannot be the last argument.
+  snprintf(message, sizeof message,
+           "could not get the filename of a module: Windows error %lu",
+           GetLastError());
+  error_callback(data, message, 0);
+  windows_release_path(state, path, error_callback, data);
+  return 0;
+}
+
 // Open the file of MODULE.
 
 int stacktrail_open_module(struct stacktrail_state *state, void *module,
                            stacktrail_error_callback error_callback, void *data,
                            int *does_not_exist) {
-  wchar_t fixed[LONG_PATH_ROOM + MAX_PATH];
-  wchar_t *path;
-  size_t size;
-  DWORD length;
+  struct module_path path;
   int descriptor;
 
   if (does_not_exist != NULL) {
     *does_not_exist = 0;
   }
 
-  path = fixed;
-  size = MAX_PATH;
-  length =
-      GetModuleFileNameW((HMODULE)module, path + LONG_PATH_ROOM, (DWORD)size);
-  if (length >= size) {
-    size = LONG_PATH_MAX;
-    path = ((wchar_t *)stacktrail_alloc(
-        state, (LONG_PATH_ROOM + size) * sizeof *path, error_callback, data));
-    if (path == NULL) {
-      return -1;
-    }
-    length =
-        GetModuleFileNameW((HMODULE)module, path + LONG_PATH_ROOM, (DWORD)size);
+  if (!windows_get_path(state, module, &path, error_callback, data)) {
+    return -1;
   }
-
-  if (length == 0 || length >= size) {
-    char message[100];
-
-    // The code is not an errno value, so it cannot be the last argument.
-    snprintf(message, sizeof message,
-             "could not get the filename of a module: Windows error %lu",
-             GetLastError());
-    error_callback(data, message, 0);
-    descriptor = -1;
-  } else {
-    descriptor =
-        windows_open(state, windows_long_path(path + LONG_PATH_ROOM, length),
-                     error_callback, data, does_not_exist);
-  }
-
-  if (path != fixed) {
-    stacktrail_free(state, path, (LONG_PATH_ROOM + size) * sizeof *path,
-                    error_callback, data);
-  }
+  descriptor = windows_open(
+      state, windows_long_path(path.start + LONG_PATH_ROOM, path.length),
+      error_callback, data, does_not_exist);
+  windows_release_path(state, &path, error_callback, data);
   return descriptor;
+}
+
+// Return the path of MODULE in UTF-8.
+
+char *stacktrail_module_path(struct stacktrail_state *state, void *module,
+                             stacktrail_error_callback error_callback,
+                             void *data) {
+  struct module_path path;
+  const wchar_t *wide;
+  char *name = NULL;
+  int size;
+
+  if (!windows_get_path(state, module, &path, error_callback, data)) {
+    return NULL;
+  }
+  wide = path.start + LONG_PATH_ROOM;
+  size = WideCharToMultiByte(CP_UTF8, 0, wide, -1, NULL, 0, NULL, NULL);
+  if (size <= 0) {
+    error_callback(data, "could not convert the path of a module", 0);
+  } else {
+    name = (char *)stacktrail_alloc(state, (size_t)size, error_callback, data);
+  }
+  if (name != NULL) {
+    (void)WideCharToMultiByte(CP_UTF8, 0, wide, -1, name, size, NULL, NULL);
+  }
+  windows_release_path(state, &path, error_callback, data);
+  return name;
 }
 
 #endif  // defined(HAVE_WINDOWS_H)

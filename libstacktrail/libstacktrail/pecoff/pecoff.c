@@ -529,6 +529,37 @@ static void coff_syminfo(
   }
 }
 
+#ifdef HAVE_WINDOWS_H
+
+// The offset of the size of the image in the optional header, which is the same
+// for 32 and 64 bits.
+
+enum { SIZE_OF_IMAGE_OFFSET = 56 };
+
+// Record the module HANDLE, whose file has the optional header OPT_HDR with
+// OPT_HDR_SIZE bytes and prefers the address IMAGE_BASE.
+
+static void coff_add_segment(struct stacktrail_state *state, HMODULE handle,
+                             const b_coff_optional_header *opt_hdr,
+                             size_t opt_hdr_size, uintptr_t image_base,
+                             stacktrail_error_callback error_callback,
+                             void *data) {
+  char *filename;
+
+  if (opt_hdr_size < SIZE_OF_IMAGE_OFFSET + 4) {
+    return;
+  }
+  filename = stacktrail_module_path(state, handle, error_callback, data);
+  if (filename != NULL) {
+    stacktrail_add_segment(
+        state, filename, (uintptr_t)handle,
+        coff_read4((const unsigned char *)opt_hdr + SIZE_OF_IMAGE_OFFSET),
+        image_base, error_callback, data);
+  }
+}
+
+#endif  // defined(HAVE_WINDOWS_H)
+
 // Add the backtrace data for one PE/COFF file.  Returns 1 on success,
 // 0 on failure (in both cases descriptor is closed).  MODULE_HANDLE is the
 // address where the file is loaded, or 0 for the preferred one.
@@ -654,6 +685,14 @@ static int coff_add(struct stacktrail_state *state, int descriptor,
       goto fail;
     }
   }
+
+#ifdef HAVE_WINDOWS_H
+  if (module_handle != 0) {
+    coff_add_segment(state, (HMODULE)module_handle, opt_hdr,
+                     fhdr.size_of_optional_header, image_base.m, error_callback,
+                     data);
+  }
+#endif
 
   // Read the symbol table and the string table.
 
@@ -1254,6 +1293,10 @@ static HMODULE coff_module_handle(const char *filename) {
   return GetModuleHandle(NULL);
 }
 #endif  // defined(HAVE_WINDOWS_H)
+
+void stacktrail_update_modules(struct stacktrail_state *state) {
+  (void)coff_update(state);
+}
 
 // Initialize the backtrace data we need from a PE/COFF executable: its symbols
 // and debug info and, on Windows, those of the loaded DLLs, unless the state is

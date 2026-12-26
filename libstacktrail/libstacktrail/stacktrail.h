@@ -194,7 +194,8 @@ LIBSTACKTRAIL_EXPORT extern int stacktrail_simple(
 ///
 /// Each frame is one line, like those of the sanitizers of GCC and Clang: its
 /// number, its address, and the function with file and line. Without a line it
-/// has the symbol and the offset in it, and without a symbol "???". The end
+/// has the symbol and the offset in it, or "???" without a symbol, and then the
+/// module and the address in its file, as from stacktrail_module(). The end
 /// marker of the stack is left out. Use stacktrail_full() for another format.
 ///
 /// Any error messages are printed to stderr. This function requires debug info
@@ -222,8 +223,10 @@ typedef const char *(*stacktrail_demangle_callback)(void *data,
 /// that a callback makes readable.
 ///
 /// The library has no demangler: a C++ program can pass one that calls
-/// abi::__cxa_demangle(). That function allocates memory, so a signal handler
-/// must not use it; call stacktrail_print() there.
+/// abi::__cxa_demangle(). A signal handler must call neither that function,
+/// which allocates memory, nor this one, which calls fprintf() like
+/// stacktrail_print(); use stacktrail_full() with a callback that calls write()
+/// there.
 /// \param state The state from stacktrail_create_state().
 /// \param skip The number of frames to skip, as in stacktrail_full().
 /// \param file The file to print to.
@@ -286,6 +289,40 @@ typedef void (*stacktrail_syminfo_callback)(void *data, uintptr_t pc,
 LIBSTACKTRAIL_EXPORT extern int stacktrail_syminfo(
     struct stacktrail_state *state, uintptr_t addr,
     stacktrail_syminfo_callback callback,
+    stacktrail_error_callback error_callback, void *data);
+
+/// \brief The type of the callback argument to stacktrail_module().
+/// \param data The argument passed to stacktrail_module(), also with the
+/// MOREDATA flag.
+/// \param addr The argument passed to stacktrail_module().
+/// \param filename The path of the program or the shared library that contains
+/// the address, in UTF-8 on Windows; NULL if no module does. It is valid as
+/// long as the state.
+/// \param file_address The address in that file, as nm and addr2line show it
+/// and as a state with the FILE_ONLY flag expects it; 0 without a module.
+/// Unlike \p addr, it is the same in every run of the program.
+typedef void (*stacktrail_module_callback)(void *data, uintptr_t addr,
+                                           const char *filename,
+                                           uintptr_t file_address);
+
+/// \brief Finds the module of an address: the program or the shared library
+/// that contains it.
+///
+/// This will call either \p callback or \p error_callback exactly once, except
+/// that the first use of a state also reads the loaded modules, as with
+/// stacktrail_syminfo(). It requires neither debug info nor a symbol table. It
+/// knows the modules that were loaded at the first use of the state; on
+/// Windows, a state with the THREADED flag also knows those loaded later.
+/// \param state The state from stacktrail_create_state(), without the
+/// FILE_ONLY flag.
+/// \param addr The address of a function or a variable, or a program counter.
+/// \param callback Called with the module.
+/// \param error_callback Called if an error occurs.
+/// \param data Passed to the callback routines.
+/// \return 1 on success, 0 on error.
+LIBSTACKTRAIL_EXPORT extern int stacktrail_module(
+    struct stacktrail_state *state, uintptr_t addr,
+    stacktrail_module_callback callback,
     stacktrail_error_callback error_callback, void *data);
 
 /// \brief What the \p data argument of \ref stacktrail_full_callback and

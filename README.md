@@ -46,7 +46,8 @@ int main(void) {
 }
 ```
 
-`backtrace_print()` writes one line per frame. Compiled with `-g`, the program prints:
+`backtrace_print()` writes one line per frame, in the format of the sanitizers of GCC and Clang (such as
+AddressSanitizer). Compiled with `-g`, the program prints:
 
 ```text
     #0 0x5e7b4f2134c0 in work /home/user/main.c:4

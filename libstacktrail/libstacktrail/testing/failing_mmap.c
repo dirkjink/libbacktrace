@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Memory allocation with an mmap() that fails when requested, for testing
-// purposes.
+// Memory allocation with an mmap(), or VirtualAlloc() on Windows, that fails
+// when requested, for testing purposes.
 
 // All header files of mmap.c, so that only its own calls are replaced.
 
@@ -16,18 +16,7 @@
 #include <errno.h>
 #include <stdint.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <sys/types.h>
-#include <unistd.h>
-
-static void *failing_mmap(void *addr, size_t length, int prot, int flags,
-                          int fd, off_t offset);
-
-#define mmap failing_mmap
-// The same code with the function replaced.
-// NOLINTNEXTLINE(bugprone-suspicious-include)
-#include <libstacktrail/mmap.c>
-#undef mmap
 
 static int mmap_fails;
 static int nr_mmaps;
@@ -35,6 +24,25 @@ static int nr_mmaps;
 void set_mmap_fails(int fails) { mmap_fails = fails; }
 
 int get_nr_mmaps(void) { return nr_mmaps; }
+
+#ifdef USE_VIRTUAL_ALLOC
+
+#  define WIN32_LEAN_AND_MEAN
+#  define NOMINMAX
+#  include <windows.h>
+
+static void *failing_virtual_alloc(void *address, size_t size, DWORD type,
+                                   DWORD protection) {
+  ++nr_mmaps;
+  return mmap_fails ? NULL : VirtualAlloc(address, size, type, protection);
+}
+
+#  define VirtualAlloc failing_virtual_alloc
+
+#else
+
+#  include <sys/mman.h>
+#  include <unistd.h>
 
 static void *failing_mmap(void *addr, size_t length, int prot, int flags,
                           int fd, off_t offset) {
@@ -45,3 +53,13 @@ static void *failing_mmap(void *addr, size_t length, int prot, int flags,
   }
   return mmap(addr, length, prot, flags, fd, offset);
 }
+
+#  define mmap failing_mmap
+
+#endif
+
+// The same code with the function replaced.
+// NOLINTNEXTLINE(bugprone-suspicious-include)
+#include <libstacktrail/mmap.c>
+
+const char *failing_mmap_name(void) { return PAGES_FUNCTION; }

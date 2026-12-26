@@ -15,10 +15,9 @@
 #include <stdlib.h>
 #include <sys/types.h>
 
-// Allocation routines to use on systems that do not support anonymous
-// mmap.  This implementation just uses malloc, which means that the
-// backtrace functions may not be safely invoked from a signal
-// handler.
+// Allocation routines to use on systems that support neither anonymous
+// mmap nor VirtualAlloc.  This implementation just uses malloc, which means
+// that the backtrace functions may not be safely invoked from a signal handler.
 
 // The head of a block of a state with FILE_ONLY, whose blocks are in a list.
 // The content follows it.

@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Memory allocation with mmap.
+// Memory allocation with mmap or VirtualAlloc.
 
 #include <libstacktrail/private/config.h>
 #include <libstacktrail/private/internal.h>
@@ -12,25 +12,107 @@
 #include <errno.h>
 #include <stdint.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <sys/types.h>
-#include <unistd.h>
 
-#if !HAVE_DECL_GETPAGESIZE
+#ifdef USE_VIRTUAL_ALLOC
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+
+#  include <windows.h>
+#else
+#  include <sys/mman.h>
+#  include <unistd.h>
+#endif
+
+// Memory allocation on systems that provide anonymous mmap, and on Windows with
+// VirtualAlloc, which does the same.  This permits the backtrace functions to
+// be invoked from a signal handler, assuming that mmap is async-signal safe:
+// they do not need the heap, which the program may have damaged or locked.
+
+#ifdef USE_VIRTUAL_ALLOC
+
+// For error messages.
+#  define PAGES_FUNCTION "VirtualAlloc"
+
+// Windows starts each allocation at a multiple of this, so a smaller one would
+// waste addresses.  It has been the same on all versions of Windows.
+
+static size_t page_size(void) { return 64 * (size_t)1024; }
+
+// Return SIZE bytes in new pages, or NULL and set errno.  SIZE is a multiple of
+// page_size.
+
+static void *get_pages(size_t size) {
+  void *pages =
+      VirtualAlloc(NULL, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+
+  if (pages == NULL) {
+    errno = ENOMEM;
+  }
+  return pages;
+}
+
+// Give SIZE bytes at PAGES back to the system.  They can be a part of what
+// get_pages returned.  Return whether that worked.  Windows can release the
+// addresses only of a whole allocation, so here they stay in use.
+
+static int release_pages(void *pages, size_t size) {
+  return VirtualFree(pages, size, MEM_DECOMMIT) != 0;
+}
+
+// Give back all that one call of get_pages returned.
+
+static void release_allocation(void *pages, size_t size ATTRIBUTE_UNUSED) {
+  (void)VirtualFree(pages, 0, MEM_RELEASE);
+}
+
+#else  // !defined(USE_VIRTUAL_ALLOC)
+
+#  define PAGES_FUNCTION "mmap"
+
+#  if !HAVE_DECL_GETPAGESIZE
 extern int getpagesize(void);
-#endif
+#  endif
 
-// Memory allocation on systems that provide anonymous mmap.  This
-// permits the backtrace functions to be invoked from a signal
-// handler, assuming that mmap is async-signal safe.
+#  ifndef MAP_ANONYMOUS
+#    define MAP_ANONYMOUS MAP_ANON
+#  endif
 
-#ifndef MAP_ANONYMOUS
-#  define MAP_ANONYMOUS MAP_ANON
-#endif
+#  ifndef MAP_FAILED
+#    define MAP_FAILED ((void *)-1)
+#  endif
 
-#ifndef MAP_FAILED
-#  define MAP_FAILED ((void *)-1)
-#endif
+static size_t page_size(void) { return (size_t)getpagesize(); }
+
+// Return SIZE bytes in new pages, or NULL and set errno.  SIZE is a multiple of
+// page_size.
+
+static void *get_pages(size_t size) {
+  void *pages = mmap(NULL, size, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+
+  return pages == MAP_FAILED ? NULL : pages;
+}
+
+// Give SIZE bytes at PAGES back to the system.  They can be a part of what
+// get_pages returned.  Return whether that worked.
+
+static int release_pages(void *pages, size_t size) {
+  return munmap(pages, size) == 0;
+}
+
+// Give back all that one call of get_pages returned.
+
+static void release_allocation(void *pages, size_t size) {
+  (void)munmap(pages, size);
+}
+
+#endif  // !defined(USE_VIRTUAL_ALLOC)
 
 // A list of free memory blocks.
 
@@ -131,8 +213,8 @@ void *stacktrail_alloc(struct stacktrail_state *state, size_t size,
 
   // If we can acquire the lock, then see if there is space on the
   // free list.  If we can't acquire the lock, drop straight into
-  // using mmap.  stacktrail_sync_lock_test_and_set returns the old state of
-  // the lock, so we have acquired it if it returns 0.
+  // using new pages.  stacktrail_sync_lock_test_and_set returns the old state
+  // of the lock, so we have acquired it if it returns 0.
 
   if (!state->threaded) {
     locked = 1;
@@ -174,19 +256,18 @@ void *stacktrail_alloc(struct stacktrail_state *state, size_t size,
   if (ret == NULL) {
     // Allocate a new page.
 
-    pagesize = (size_t)getpagesize();
+    pagesize = page_size();
     head = state->file_only ? (size_t)BLOCK_HEAD_SIZE : 0;
     if (size > SIZE_MAX - head - (pagesize - 1)) {
-      page = MAP_FAILED;
+      page = NULL;
       errno = ENOMEM;
     } else {
       asksize = (head + size + pagesize - 1) & ~(pagesize - 1);
-      page = mmap(NULL, asksize, PROT_READ | PROT_WRITE,
-                  MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+      page = get_pages(asksize);
     }
-    if (page == MAP_FAILED) {
+    if (page == NULL) {
       if (error_callback) {
-        error_callback(data, "mmap", errno);
+        error_callback(data, PAGES_FUNCTION, errno);
       }
     } else {
       if (state->file_only) {
@@ -222,20 +303,20 @@ void stacktrail_free(struct stacktrail_state *state, void *mem, size_t size,
 
   // If we are freeing a large aligned block, just release it back to
   // the system.  This case arises when growing a vector for a large
-  // binary with lots of debug info.  Calling munmap here may cause us
-  // to call mmap again if there is also a large shared library; we
+  // binary with lots of debug info.  Releasing it may cause us to
+  // ask for memory again if there is also a large shared library; we
   // just live with that.  A state with FILE_ONLY gives back whole blocks, when
   // it is freed.  What was reserved stays.
   if (!state->file_only && size >= (size_t)16 * 4096 &&
       !is_reserved(state, mem)) {
     size_t pagesize;
 
-    pagesize = (size_t)getpagesize();
+    pagesize = page_size();
     if (((uintptr_t)mem & (pagesize - 1)) == 0 &&
         (size & (pagesize - 1)) == 0) {
-      // If munmap fails for some reason, just add the block to
+      // If this fails for some reason, just add the block to
       // the freelist.
-      if (munmap(mem, size) == 0) {
+      if (release_pages(mem, size)) {
         return;
       }
     }
@@ -295,16 +376,15 @@ int stacktrail_reserve(struct stacktrail_state *state, size_t size,
     return 1;
   }
 
-  pagesize = (size_t)getpagesize();
+  pagesize = page_size();
   if (size > SIZE_MAX - BLOCK_HEAD_SIZE - (pagesize - 1)) {
-    error_callback(data, "mmap", ENOMEM);
+    error_callback(data, PAGES_FUNCTION, ENOMEM);
     return 0;
   }
   asksize = (BLOCK_HEAD_SIZE + size + pagesize - 1) & ~(pagesize - 1);
-  page = mmap(NULL, asksize, PROT_READ | PROT_WRITE,
-              MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  if (page == MAP_FAILED) {
-    error_callback(data, "mmap", errno);
+  page = get_pages(asksize);
+  if (page == NULL) {
+    error_callback(data, PAGES_FUNCTION, errno);
     return 0;
   }
   // Without this, many systems provide a page only when it is used.
@@ -335,7 +415,7 @@ void *stacktrail_vector_grow(struct stacktrail_state *state,
     size_t alc;
     void *base;
 
-    pagesize = (size_t)getpagesize();
+    pagesize = page_size();
     alc = vec->size + size;
     if (vec->size == 0) {
       alc = 16 * size;
@@ -416,6 +496,6 @@ void stacktrail_free_all(struct stacktrail_state *state) {
 
   for (block = state->blocks; block != NULL; block = next) {
     next = block->next;
-    (void)munmap(block, block->size);
+    release_allocation(block, block->size);
   }
 }

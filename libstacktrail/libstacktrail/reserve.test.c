@@ -171,14 +171,14 @@ static void test_errors(const char *program, int flags) {
   check_that(
       "no memory to reserve",
       stacktrail_reserve(test_state, RESERVE, lookup_on_error, &result) == 0);
-  check_error("the error without memory", &result, "mmap");
+  check_error("the error without memory", &result, failing_mmap_name());
   set_mmap_fails(0);
 
   memset(&result, 0, sizeof result);
   check_that(
       "too much to reserve",
       stacktrail_reserve(test_state, SIZE_MAX, lookup_on_error, &result) == 0);
-  check_error("the error of too much", &result, "mmap");
+  check_error("the error of too much", &result, failing_mmap_name());
   check_that("no error callback",
              stacktrail_reserve(test_state, SIZE_MAX, NULL, NULL) == 0);
 

@@ -15,7 +15,7 @@
 #define STACKTRAIL_SUPPORTED @STACKTRAIL_SUPPORTED@
 
 /// \brief 1 if the backtrace library will call malloc as it works, 0 if it
-/// will call mmap instead.
+/// will call mmap instead, or VirtualAlloc on Windows.
 ///
 /// This may be used to determine whether it is safe to call the backtrace
 /// functions from a signal handler. In general this only applies to calls like

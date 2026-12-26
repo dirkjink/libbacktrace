@@ -70,6 +70,7 @@ check_c_source_compiles("
   #error no MAP_ANONYMOUS
   #endif
   int main(void) { return 0; }" LIBSTACKTRAIL_HAVE_MAP_ANONYMOUS)
+check_symbol_exists(VirtualAlloc "windows.h" LIBSTACKTRAIL_HAVE_VIRTUAL_ALLOC)
 if(LIBSTACKTRAIL_HAVE_MMAP)
   set(libstacktrail_view_sources libstacktrail/mmapio.c)
 else()
@@ -77,6 +78,10 @@ else()
 endif()
 if(LIBSTACKTRAIL_HAVE_MMAP AND LIBSTACKTRAIL_HAVE_MAP_ANONYMOUS)
   set(libstacktrail_alloc_sources libstacktrail/mmap.c)
+elseif(LIBSTACKTRAIL_HAVE_VIRTUAL_ALLOC)
+  # The same allocator with the function of Windows. Cygwin has mmap().
+  set(libstacktrail_alloc_sources libstacktrail/mmap.c)
+  set(USE_VIRTUAL_ALLOC 1)
 else()
   set(libstacktrail_alloc_sources libstacktrail/alloc.c)
 endif()

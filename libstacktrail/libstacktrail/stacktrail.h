@@ -14,6 +14,10 @@
 #include <stdint.h>
 #include <stdio.h>
 
+// This is a header for C, which has no aliases with using and no enums with a
+// base type. clang-tidy asks for them where C++ code includes it.
+// NOLINTBEGIN(modernize-use-using,performance-enum-size)
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -377,3 +381,5 @@ struct stacktrail_moredata {
 #ifdef __cplusplus
 }  // End extern "C".
 #endif
+
+// NOLINTEND(modernize-use-using,performance-enum-size)

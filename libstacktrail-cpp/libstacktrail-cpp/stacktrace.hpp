@@ -302,6 +302,8 @@ class basic_stacktrace {
   /// \brief Moves a trace, or copies it if the allocators differ.
   /// \param other The trace.
   /// \param allocator The allocator of the new trace.
+  // Its only member is moved, which the check does not count.
+  // NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
   basic_stacktrace(basic_stacktrace&& other, const allocator_type& allocator)
       : entries_(std::move(other.entries_), allocator) {}
 

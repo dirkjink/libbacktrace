@@ -346,6 +346,9 @@ Call `install_crash_handler()` at the start of `main()`. The first two frames
 of the output are the handler and the system's signal code; the function that
 crashed comes third.
 
+On macOS, do not rely on that: in our tests on macOS 15, the backtrace from a
+signal handler did not contain the interrupted function.
+
 `sigaltstack()` applies to the calling thread only. Every other thread that
 should survive its own stack overflow long enough to print needs its own
 alternate stack.
@@ -501,6 +504,11 @@ the symbol table, so function names still appear.
 On macOS, the library reads the debug information from the `.dSYM` directory
 beside the program, which `dsymutil app` creates.
 
+It does not read Mach-O bundles, the file type that `clang -bundle` creates and
+that many plugins have. Addresses in a bundle have no names or lines, and the
+error callback gets "executable file is not an executable". Build the plugin
+with `clang -dynamiclib` if the program that loads it allows that.
+
 ## Programs that unload modules
 
 The library keeps what it has read about a shared library or DLL, also after
@@ -591,6 +599,7 @@ neither run nor looked up for this page; see the manual of the tool.
 | Only `???` for your own functions | The program was stripped completely. Use `strip -g`, or keep a [debug file](#ship-without-debug-information). |
 | File and line, but inlined functions can be missing | The program was compiled with `-gsplit-dwarf`. The library does not read `.dwo` files and takes the names from the symbol table; compile without that option. |
 | `???` for a library opened with `dlopen()` | On ELF systems and macOS, the library sees only the modules that were loaded when it first read debug information; on Windows, a state sees later ones only with the flag THREADED. Open plugins before the first backtrace if you can. |
+| `???` for a plugin on macOS, and the error "executable file is not an executable" | The plugin is a [Mach-O bundle](#ship-without-debug-information), which the library does not read. Build it with `clang -dynamiclib` if you can. |
 | Error callback with `errnum` -1 | There is no usable debug information or symbol table. If `errnum` is greater than 0, it is an `errno` value. |
 | Every call reports "failed to read executable information" | The first attempt failed, and the state remembers that. The error of the first call names the cause. |
 | A function is missing | The compiler turned its last call into a jump. Compile with `-fno-optimize-sibling-calls` to see it. |

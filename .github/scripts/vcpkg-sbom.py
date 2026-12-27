@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Write the SBOM of the workspace: its packages and their vcpkg dependencies.
 
-The root package is the workspace (libstacktrail), versioned by the
+The root package is the workspace (stacktrail), versioned by the
 project() call in the top-level CMakeLists.txt. It CONTAINS every package of
 the repository, those of nested workspaces (workspaces/<name>/) included,
 in build order as the layout discovery finds them (layout.py), each with the
@@ -50,9 +50,12 @@ from pathlib import Path
 
 from layout import discover
 
-NAME = "libstacktrail"
+NAME = "stacktrail"
 REPO_URL = "https://github.com/dirkjink/stacktrail"
 COPYRIGHT = "Copyright (c) 2026 dirkjink"
+# What comes from libbacktrace keeps its copyright (LICENSE).
+UPSTREAM_COPYRIGHT = "Copyright (C) 2012-2026 Free Software Foundation, Inc."
+WITHOUT_UPSTREAM_CODE = {"libstacktrail-cpp"}
 BUILD_TOOL_PREFIX = "vcpkg-"
 # Host-only dependencies of ports, used while building, not linked.
 BUILD_TOOL_PORTS = {"pkgconf"}
@@ -101,7 +104,7 @@ def own_package(name: str, version: str, spdx_id: str) -> dict:
         "downloadLocation": f"git+{REPO_URL}.git",
         "licenseConcluded": license_id,
         "licenseDeclared": license_id,
-        "copyrightText": COPYRIGHT,
+        "copyrightText": COPYRIGHT if name in WITHOUT_UPSTREAM_CODE else f"{UPSTREAM_COPYRIGHT}\n{COPYRIGHT}",
         "filesAnalyzed": False,
     }
 

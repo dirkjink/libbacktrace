@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
   "name": "stacktrail",
-  "version-semver": "1.1.0",
+  "version-semver": "1.2.0",
   "description": "A C library that produces symbolic backtraces",
   "homepage": "https://github.com/dirkjink/stacktrail",
   "license": "BSD-3-Clause"

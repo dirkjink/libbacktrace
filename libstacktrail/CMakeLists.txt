@@ -12,7 +12,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_CURRENT_BINARY_DIR)
                       "and CMakeFiles/, then configure with -B <dir> or a preset.")
 endif()
 
-project(libstacktrail VERSION 1.0.0
+project(libstacktrail VERSION 1.1.0
   DESCRIPTION "A C library that produces symbolic backtraces"
   LANGUAGES C)
 

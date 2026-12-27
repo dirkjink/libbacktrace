@@ -14,7 +14,7 @@ endif()
 # rule REL-2). The packages keep their own versions in their project() calls. Both
 # languages, because the presets set the flags of both; a package enables
 # only the ones it uses.
-project(stacktrail-workspace VERSION 1.1.0 LANGUAGES C CXX)
+project(stacktrail-workspace VERSION 1.2.0 LANGUAGES C CXX)
 
 include(CTest)
 

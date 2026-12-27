@@ -1,6 +1,9 @@
 # stacktrail
 
-[![Build](https://github.com/dirkjink/stacktrail/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/dirkjink/stacktrail/actions/workflows/build.yml)
+<!-- The build badge shows the required check "Build" on master, not the
+     workflow: a macOS job that gets no runner fails the workflow while
+     "Build" only warns about it (build.yml, job "build"). -->
+[![Build](https://img.shields.io/github/check-runs/dirkjink/stacktrail/master?nameFilter=Build&label=Build)](https://github.com/dirkjink/stacktrail/actions/workflows/build.yml?query=branch%3Amaster)
 [![CodeQL](https://github.com/dirkjink/stacktrail/actions/workflows/codeql.yml/badge.svg?branch=master)](https://github.com/dirkjink/stacktrail/actions/workflows/codeql.yml)
 [![Docs](https://github.com/dirkjink/stacktrail/actions/workflows/docs.yml/badge.svg?branch=master)](https://dirkjink.github.io/stacktrail/)
 [![Coverage](https://dirkjink.github.io/stacktrail/coverage/badge.svg)](https://dirkjink.github.io/stacktrail/coverage/)

@@ -29,7 +29,7 @@ ctest --test-dir build/libstacktrail
 cmake --install build/libstacktrail --prefix <prefix>
 ```
 
-Or install it with vcpkg: the [registry of stacktrail](https://github.com/dirkjink/vcpkg-registry) has the ports
+Or install it with vcpkg: the [vcpkg registry of dirkjink](https://github.com/dirkjink/vcpkg-registry) has the ports
 `libstacktrail` and `libstacktrail-cpp`, for Linux, macOS, and Windows with MinGW. The
 [usage guide](docs/usage.md#install-it-with-vcpkg) shows the setup.
 

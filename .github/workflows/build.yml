@@ -168,6 +168,7 @@ jobs:
       - name: Configure, build and test
         run: |
           if [ -n "$TOOLS" ]; then cmake --preset ci -DLIBSTACKTRAIL_REQUIRE_ALL_TESTS=ON; fi
+          if [ "$CC" != "${CC#gcc}" ]; then cmake --preset ci -DLIBSTACKTRAIL_CPP_REQUIRE_STD_STACKTRACE=ON; fi
           cmake --workflow --preset ci
 
       # vcpkg's new packages for later runs, also when the step failed

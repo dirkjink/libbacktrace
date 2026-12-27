@@ -66,8 +66,9 @@ install_debuginfo() {
 # Writes $work/mini.xz: the function symbols that the dynamic symbol table
 # lacks, as Fedora's "minidebuginfo" does.
 make_minidebug() {
-  "$NM" -D "$input" -P --defined-only | awk '{ print $1 }' | sort >"$work/dynamic"
-  "$NM" "$input" -P --defined-only |
+  # Without --defined-only, which the nm of OpenBSD does not have.
+  "$NM" -D -P "$input" | awk '$2 !~ /^[Uvw]$/ { print $1 }' | sort >"$work/dynamic"
+  "$NM" -P "$input" |
     awk '$2 == "T" || $2 == "t" || $2 == "D" || $2 == "d" { print $1 }' | sort >"$work/functions"
   comm -13 "$work/dynamic" "$work/functions" >"$work/keep"
   "$OBJCOPY" --only-keep-debug "$input" "$work/debug"

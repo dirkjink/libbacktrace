@@ -171,8 +171,8 @@ debugging information, and supports GNU/Linux, macOS and Windows.
 Programs must be built with GCC or Clang, on Windows for example those of
 MSYS2. MSVC is not supported: it has another way to walk the stack, and writes
 its debugging information to PDB files.
-It also works on FreeBSD, OpenBSD, NetBSD and DragonFly BSD, but only a few tests
-were run there, and not in CI. The code for targets with the FDPIC ABI is not
+It also works on FreeBSD, OpenBSD, NetBSD and DragonFly BSD, where CI runs the tests in
+virtual machines. The code for targets with the FDPIC ABI is not
 tested. The [toolset](docs/TOOLSET.md#platforms) lists what was tested.
 The library is written to make it straightforward to add support for
 other object file and debugging formats.

@@ -26,16 +26,19 @@ adds the others.
 | Windows, MSYS2 CLANGARM64 | arm64 | Windows 11 (10.0.26200) | PE/COFF | As above |
 | macOS | arm64 | 15.8.3 | Mach-O | All tests passed. GitHub often has no free runner, so not every commit is tested; the [runs on `master`](https://github.com/dirkjink/stacktrail/actions/workflows/build.yml?query=branch%3Amaster) show which ones |
 
-Tested in part: the BSDs. On x86-64, five tests of the C library and a small C++ program
-passed in December 2026 on each of these systems, in an emulator, compiled with Clang 22 on
-another system. CI does not run them, so a later change can break them unnoticed.
+The BSDs are tested on x86-64 in virtual machines, by a
+[workflow of its own](https://github.com/dirkjink/stacktrail/actions/workflows/bsd.yml). It is
+not a required check, so look at its result. Tests whose tools a system does not have are
+left out.
 
-| System | Tested | Unwinder that the C compiler needs in addition |
-| --- | --- | --- |
-| FreeBSD | 14.4 | none |
-| DragonFly BSD | 6.4.2 | none |
-| NetBSD | 11.0 | `gcc_s` |
-| OpenBSD | 8.0 | `c++abi` and `pthread` |
+| System | Tested | Compiler | Unwinder that the C compiler needs in addition |
+| --- | --- | --- | --- |
+| FreeBSD | 14.4 | Clang 19.1.7 | none |
+| OpenBSD | 8.0 | Clang 22.1.6 | `c++abi` and `pthread` |
+| NetBSD | 11.0 | GCC 12.5.0 | none; `gcc_s` with Clang |
+| DragonFly BSD | 6.4.2 | GCC 12.4.0 from the packages | none |
+
+On OpenBSD, a backtrace from a signal handler ends at the handler.
 
 CMake finds these libraries itself. Before 8.0, OpenBSD has no `getexecpath()`: a program
 must then give its own path to `stacktrail_create_state()`, and `libstacktrail-cpp` finds no

@@ -6,6 +6,7 @@
 
 #include <libstacktrail/private/config.h>
 #include <libstacktrail/private/internal.h>
+#include <libstacktrail/private/platform_config.h>
 #include <libstacktrail/stacktrail.h>
 #include <libstacktrail/stacktrail_supported.h>
 #include <libstacktrail/testing/testlib.h>
@@ -65,7 +66,7 @@ static void check_interrupted(const char *test, const struct info *all,
               all[frame].lineno,
               all[frame].function == NULL ? "?" : all[frame].function);
     }
-#ifdef HAVE_MACH_O_DYLD_H
+#if defined(HAVE_MACH_O_DYLD_H) || LIBSTACKTRAIL_IS(OS_OPENBSD)
     // The unwinder belongs to the system.
     if (i == count) {
       printf("UNSUPPORTED: %s: the unwinder ends at the handler\n", test);

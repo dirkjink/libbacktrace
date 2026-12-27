@@ -1,0 +1,84 @@
+# SPDX-FileCopyrightText: 2026 dirkjink
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Builds the workspace on the BSDs and runs its tests. GitHub has no runners for
+# them, so each job starts a virtual machine. A workflow of its own, and not
+# part of the required check "Build": the images and packages come from other
+# projects, whose servers must not block a pull request here.
+
+name: BSD
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ['**.md', mkdocs.yml]
+  pull_request:
+    paths-ignore: ['**.md', mkdocs.yml]
+  # Weekly: the packages of the systems change without a commit here.
+  schedule:
+    - cron: "47 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: ${{ matrix.name }} ${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # DragonFly BSD: its own compiler, GCC 8, does not know C++23. A newer pkg
+        # refuses the package of CMake, so pkg must not update itself.
+        include:
+          - { name: FreeBSD, system: freebsd, version: '14.4', install: pkg install -y cmake ninja }
+          - { name: OpenBSD, system: openbsd, version: '8.0', install: pkg_add cmake ninja }
+          - { name: NetBSD, system: netbsd, version: '11.0', install: pkgin -y install cmake ninja-build }
+          - { name: DragonFly BSD, system: dragonflybsd, version: '6.4.2', install: (pkg lock -y pkg || true) && pkg install -y cmake ninja gcc12, cc: gcc12, cxx: g++12, ldflags: '-Wl,-rpath=/usr/local/lib/gcc12' }
+    env:
+      INSTALL: ${{ matrix.install }}
+      CC: ${{ matrix.cc || 'cc' }}
+      CXX: ${{ matrix.cxx || 'c++' }}
+      LDFLAGS: ${{ matrix.ldflags }}
+    defaults:
+      run:
+        shell: cpa.sh {0} --sync-files none
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start the virtual machine
+        uses: cross-platform-actions/action@db61eca8a6cb4d8310b1822dc596b86eac820d4e # v1.9.0
+        with:
+          operating_system: ${{ matrix.system }}
+          version: ${{ matrix.version }}
+          environment_variables: INSTALL CC CXX LDFLAGS
+          cpu_count: 4
+          sync_files: runner-to-vm
+
+      - name: Install the tools
+        run: |
+          set -ex
+          # The package servers do not always answer.
+          for pause in 30 60 0; do
+            if sudo sh -ec "$INSTALL"; then break; fi
+            if [ "$pause" = 0 ]; then exit 1; fi
+            sleep "$pause"
+          done
+          uname -a && cmake --version && "$CC" --version && "$CXX" --version
+
+      - name: Configure, build and test
+        run: |
+          set -ex
+          cmake -S . -B build/platform -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build/platform -- -k 0
+          ctest --test-dir build/platform --output-on-failure --no-tests=error -j4

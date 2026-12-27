@@ -30,8 +30,8 @@ static int missing_errno = ENOENT;
 // The last errno value that the library reported.
 static int reported_errno;
 
-// The names that the library asked for.
-static char names[NAMES_MAX][256];
+// The names that the library asked for, as long as PATH_MAX on Linux.
+static char names[NAMES_MAX][4096];
 static int names_count;
 
 static int fake_open(const char *filename,

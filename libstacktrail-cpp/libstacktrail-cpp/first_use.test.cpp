@@ -44,7 +44,8 @@ stacktrail_state* create_state_or_fail(const char* filename, int flags,
 namespace {
 
 // Captures a trace for a log, as a program may do.
-void on_first_error([[maybe_unused]] const char* message,
+void on_first_error([[maybe_unused]] void* data,
+                    [[maybe_unused]] const char* message,
                     [[maybe_unused]] int error_number) noexcept {
   ++handler_calls;
   if (handler_calls == 1) {

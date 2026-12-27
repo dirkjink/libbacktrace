@@ -24,7 +24,7 @@ the C library does not change.
 - **Types in `lower_case`:** a program moves over by changing the header and the
   namespace.
 - **Demangler:** `abi::__cxa_demangle()` of the C++ runtime, not a copy.
-- **Version 0.1.0:** unlike the C library, its interface may still change.
+- **Version 0.x:** unlike the C library, its interface may still change.
 
 ## Differences from std::stacktrace of GCC
 

@@ -28,7 +28,7 @@ cannot load 7
   or shared library of an address.
 - **Compilers:** GCC and Clang, not MSVC.
 - **Not for signal handlers:** it allocates memory. Use the C library there.
-- **Version 0.1:** the interface may still change.
+- **Version 0.2:** the interface may still change. The namespace `stacktrail::details` is never part of it.
 
 ## Build and use
 
@@ -47,7 +47,7 @@ cmake --install build/libstacktrail-cpp --prefix <prefix>
 In your CMake project, with `-DCMAKE_PREFIX_PATH=<prefix>`:
 
 ```cmake
-find_package(libstacktrail-cpp 0.1 CONFIG REQUIRED)
+find_package(libstacktrail-cpp 0.2 CONFIG REQUIRED)
 target_link_libraries(app PRIVATE stacktrail::stacktrail-cpp)
 ```
 

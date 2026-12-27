@@ -20,6 +20,7 @@
 #include <optional>
 #include <ostream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -44,16 +45,33 @@ class callback_error {
   std::exception_ptr error_;
 };
 
-std::atomic<error_handler>& current_error_handler() noexcept {
-  static std::atomic<error_handler> handler{nullptr};
-  return handler;
+// Replaces the error handler if there is a `replacement`, and returns the one
+// before. The function and its pointer must always belong together, so a lock
+// protects them. It is held for two copies only, never while a handler runs.
+//
+// std::mutex would do, but locking it can throw, and on some systems it is
+// destroyed at the end of the program, when a destructor may still need a
+// trace.
+error_handler_registration exchange_error_handler(
+    const error_handler_registration* replacement) noexcept {
+  static std::atomic_flag is_locked = ATOMIC_FLAG_INIT;
+  static error_handler_registration current;
+  while (is_locked.test_and_set(std::memory_order_acquire)) {
+    std::this_thread::yield();
+  }
+  const error_handler_registration previous{current};
+  if (replacement != nullptr) {
+    current = *replacement;
+  }
+  is_locked.clear(std::memory_order_release);
+  return previous;
 }
 
 void on_error([[maybe_unused]] void* data, const char* message,
               int error_number) noexcept {
-  if (const error_handler handler{current_error_handler().load()};
-      handler != nullptr) {
-    handler(message, error_number);
+  const error_handler_registration current{exchange_error_handler(nullptr)};
+  if (current.handler != nullptr) {
+    current.handler(current.data, message, error_number);
   }
 }
 
@@ -108,7 +126,7 @@ int on_frame(void* data, [[maybe_unused]] std::uintptr_t address,
     result.frames.push_back(
         {function == nullptr ? std::string{} : details::demangle(function),
          file == nullptr ? std::string{} : std::string{file},
-         line > 0 ? static_cast<std::uint_least32_t>(line) : 0});
+         line > 0 ? static_cast<std::uint_least32_t>(line) : 0, std::nullopt});
     return result.innermost_only ? 1 : 0;
   } catch (...) {
     result.error.keep();
@@ -165,17 +183,14 @@ std::vector<stacktrace_frame> find_debug_frames(stacktrace_entry entry,
   return std::move(result.frames);
 }
 
-// The same. Without any, the symbol table may know the name.
-std::vector<stacktrace_frame> find_frames(stacktrace_entry entry,
-                                          bool innermost_only) {
-  std::vector<stacktrace_frame> frames{
-      find_debug_frames(entry, innermost_only)};
+// The innermost function. Without debug information, the symbol table may know
+// the name.
+stacktrace_frame find_innermost(stacktrace_entry entry) {
+  std::vector<stacktrace_frame> frames{find_debug_frames(entry, true)};
   if (frames.empty()) {
-    if (symbol_result symbol{find_symbol(entry)}; !symbol.name.empty()) {
-      frames.push_back({std::move(symbol.name), {}, 0});
-    }
+    return {find_symbol(entry).name, {}, 0, std::nullopt};
   }
-  return frames;
+  return innermost(std::move(frames));
 }
 
 struct module_result {
@@ -259,19 +274,27 @@ int on_address(void* data, std::uintptr_t address) noexcept {
 }  // namespace
 
 std::string stacktrace_entry::description() const {
-  return innermost(find_frames(*this, true)).description;
+  return find_innermost(*this).description;
 }
 
 std::string stacktrace_entry::source_file() const {
-  return innermost(find_frames(*this, true)).source_file;
+  return find_innermost(*this).source_file;
 }
 
 std::uint_least32_t stacktrace_entry::source_line() const {
-  return innermost(find_frames(*this, true)).source_line;
+  return find_innermost(*this).source_line;
 }
 
 std::vector<stacktrace_frame> stacktrace_entry::frames() const {
-  return find_frames(*this, false);
+  std::vector<stacktrace_frame> frames{find_debug_frames(*this, false)};
+  if (symbol_result symbol{find_symbol(*this)}; !symbol.name.empty()) {
+    if (frames.empty()) {
+      frames.push_back({std::move(symbol.name), {}, 0, std::nullopt});
+    }
+    // The last function contains the others, and so the address.
+    frames.back().symbol_offset = symbol.offset;
+  }
+  return frames;
 }
 
 std::optional<module_address> stacktrace_entry::find_module() const {
@@ -334,8 +357,10 @@ std::ostream& operator<<(std::ostream& stream, stacktrace_entry entry) {
   return stream << to_string(entry);
 }
 
-error_handler set_error_handler(error_handler handler) noexcept {
-  return current_error_handler().exchange(handler);
+error_handler_registration set_error_handler(error_handler handler,
+                                             void* data) noexcept {
+  const error_handler_registration replacement{handler, data};
+  return exchange_error_handler(&replacement);
 }
 
 bool is_supported() noexcept { return STACKTRAIL_SUPPORTED != 0; }

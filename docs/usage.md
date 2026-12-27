@@ -515,7 +515,7 @@ void load(int id) {
 ```
 
 ```cmake
-find_package(libstacktrail-cpp 0.1 CONFIG REQUIRED)
+find_package(libstacktrail-cpp 0.2 CONFIG REQUIRED)
 target_link_libraries(app PRIVATE stacktrail::stacktrail-cpp)
 ```
 
@@ -533,7 +533,7 @@ standard library as the program, libstdc++ or libc++, because its functions retu
 | capture a trace, which reads no debug information | `stacktrace::current()`, with a number of frames to skip and a largest depth if needed |
 | print it | `<<`, `to_string()` or, from C++20 on, `std::format()` |
 | look at one entry | `description()`, `source_file()`, `source_line()` |
-| also see the functions that were inlined there | `frames()` |
+| also see the functions that were inlined there, and the distance from the start of the symbol | `frames()` |
 | find the module, for [another run](#save-addresses-for-another-run) | `find_module()` |
 | learn why a name is missing | `set_error_handler()`, before the first lookup |
 | take the memory from a `std::pmr::memory_resource` | `stacktrail::pmr::stacktrace` |
@@ -542,8 +542,27 @@ standard library as the program, libstdc++ or libc++, because its functions retu
 leaves them out of the debug information. Each lookup reads the debug information
 again: to get the name, the file and the line of an entry, call `frames()` once.
 
+The error handler gets a pointer of your choice with each call, for example to a logger:
+
+```cpp
+void on_error(void* data, const char* message, int) noexcept {
+  static_cast<Logger*>(data)->write(message);
+}
+
+stacktrail::set_error_handler(&on_error, &logger);
+```
+
+There is one handler for the whole program, and several threads can call it at once. The
+logger must live until the program ends, because another thread may still be using it
+after the handler was replaced.
+
 Without memory, `current()` returns an empty trace, and a lookup throws
-`std::bad_alloc`. The next call tries again.
+`std::bad_alloc`. The next call tries again. In a program that is compiled with
+`-fno-exceptions`, a lack of memory ends the program instead.
+
+Read `stacktrace_frame` and `module_address` through the names of their members, not with
+structured bindings: later versions can add members. The namespace `stacktrail::details` is
+not part of the interface.
 
 Do not use this library in a signal handler, because it allocates memory. Save the
 addresses with `stacktrail_simple()` there, and turn them into entries later with

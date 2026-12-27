@@ -28,13 +28,12 @@ namespace {
 // Whether the global operator new fails.
 std::atomic<bool> out_of_memory{false};
 
-// How often the error handler was called.
-std::atomic<int> errors{0};
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
-void count_error([[maybe_unused]] const char* message,
+// The error handler; `data` is the number of its calls.
+void count_error(void* data, [[maybe_unused]] const char* message,
                  [[maybe_unused]] int error_number) noexcept {
-  ++errors;
+  ++*static_cast<int*>(data);
 }
 
 // An allocator with an identity, which can be told to fail.
@@ -261,16 +260,22 @@ bool check_error_handler() {
   // What is tested: set_error_handler() with a skip that leaves out more than
   //   the whole stack.
   // Success criteria: the trace is empty, also for the largest number; the
-  //   handler is called, and not any more after it was removed; the
-  //   function returns the previous handler.
+  //   handler is called with its pointer, and not any more after it was
+  //   removed; the function returns the previous handler with its pointer.
   // Why it matters: a wrong number must not lead to an overflow of the int that
-  //   the C library takes.
-  const bool set{stacktrail::set_error_handler(&count_error) == nullptr};
+  //   the C library takes. Code that sets a handler for a while must be able to
+  //   restore the one before.
+  int errors{0};
+  const stacktrail::error_handler_registration first{
+      stacktrail::set_error_handler(&count_error, &errors)};
+  const bool set{first.handler == nullptr && first.data == nullptr};
   const bool empty{
       stacktrail::stacktrace::current(1000000).empty() &&
       stacktrail::stacktrace::current(static_cast<std::size_t>(-1)).empty() &&
       stacktrail::stacktrace::current(0, 0).empty()};
-  const bool restored{stacktrail::set_error_handler(nullptr) == &count_error};
+  const stacktrail::error_handler_registration second{
+      stacktrail::set_error_handler(nullptr)};
+  const bool restored{second.handler == &count_error && second.data == &errors};
   const int count{errors};
   static_cast<void>(stacktrail::stacktrace::current(1000000));
   return check(set && restored, "handler: previous") &&

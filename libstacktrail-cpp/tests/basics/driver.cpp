@@ -7,7 +7,6 @@
 #include <libstacktrail-cpp/version.hpp>
 
 #include <algorithm>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -85,7 +84,8 @@ bool check_lookup(const stacktrail::stacktrace& trace) {
   //   one of them inlined into its caller.
   // Success criteria: the first entry is app::capture() in driver.cpp, with a
   //   line; the second one has the frames app::inlined() and app::outer(), in
-  //   this order, the latter with the line of the call.
+  //   this order, the latter with the line of the call. Only app::outer() has
+  //   the distance from its start, and it is the one in the symbol table.
   // Why it matters: an address can stand for several functions. With the
   //   innermost one alone, app::outer() would be missing from the trace.
   const stacktrail::stacktrace_entry first{trace.at(0)};
@@ -97,7 +97,14 @@ bool check_lookup(const stacktrail::stacktrace& trace) {
     return false;
   }
   const std::vector<stacktrail::stacktrace_frame> frames{trace.at(1).frames()};
+  // Only this cast gives the address of a function.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto start = reinterpret_cast<std::uintptr_t>(&app::outer);
   return check(frames.size() == 2, "frames(): number") &&
+         check(
+             !frames[0].symbol_offset &&
+                 frames[1].symbol_offset == trace.at(1).native_handle() - start,
+             "frames(): distance from the start") &&
          check(contains(frames[0].description, "app::inlined()") &&
                    contains(frames[1].description, "app::outer()"),
                "frames(): names") &&
@@ -156,11 +163,53 @@ bool check_module(const stacktrail::stacktrace& trace) {
                "find_module()");
 }
 
+#ifdef __cpp_lib_format
+// Whether std::format takes this format for a value, by default an entry.
+template <typename Value = stacktrail::stacktrace_entry>
+bool is_format(std::string_view format, const Value& value = {}) {
+  const int width{8};
+  try {
+    static_cast<void>(
+        std::vformat(format, std::make_format_args(value, width)));
+    return true;
+  } catch (const std::format_error&) {
+    return false;
+  }
+}
+
+bool check_format(const stacktrail::stacktrace& trace) {
+  // What is tested: std::format with the formats that the C++ standard allows
+  //   for an entry, and with others that a string has too.
+  // Success criteria: fill character, alignment and width work, the width also
+  //   as an argument; a precision or a type is an error; a trace has the text
+  //   of to_string().
+  // Why it matters: a program that uses more than the standard could not change
+  //   to std::stacktrace.
+  // Older standard libraries do not take a fill character of several bytes.
+  constexpr std::string_view wide_fill{"{0:\u00e4^5}"};
+  const stacktrail::stacktrace_entry entry;
+  const int width{8};
+  return check(std::format("{}", trace) == to_string(trace) &&
+                   std::format("{}>|", entry) ==
+                       "???"
+                       ">|" &&
+                   std::format("{:>8}", entry) == "     ???" &&
+                   std::format("{:.<5}", entry) == "???.." &&
+                   std::format("{:>{}}", entry, width) == "     ???",
+               "std::format") &&
+         check(is_format(wide_fill) == is_format(wide_fill, std::string{}) &&
+                   is_format("{0:8}") && is_format("{0:{1}}") &&
+                   !is_format("{0:.5}") && !is_format("{0:8.2}") &&
+                   !is_format("{0:s}") && !is_format("{0:>8s}") &&
+                   !is_format("{0:{1}s}") && !is_format("{0:?}"),
+               "formats of an entry");
+}
+#endif
+
 bool check_new_standards(const stacktrail::stacktrace& trace) {
   // What is tested: <=> and std::format, where the standard library has them.
   // Success criteria: a trace is equal to itself, and greater than an empty
-  //   one; an entry is padded like a string; a trace has the text of
-  //   to_string().
+  //   one; check_format() holds.
   // Why it matters: these parts of the header are compiled only here.
 #ifdef __cpp_lib_three_way_comparison
   if (!check((trace <=> trace) == 0 &&
@@ -171,24 +220,17 @@ bool check_new_standards(const stacktrail::stacktrace& trace) {
   }
 #endif
 #ifdef __cpp_lib_format
-  if (!check(std::format("{}", trace) == to_string(trace) &&
-                 std::format("{:>8}", stacktrail::stacktrace_entry{}) ==
-                     "     ???",
-             "std::format")) {
+  if (!check_format(trace)) {
     return false;
   }
 #endif
   return !trace.empty();
 }
 
-std::atomic<int>& error_count() noexcept {
-  static std::atomic<int> count{0};
-  return count;
-}
-
-void count_error([[maybe_unused]] const char* message,
+// The error handler; `data` is the number of its calls.
+void count_error(void* data, [[maybe_unused]] const char* message,
                  [[maybe_unused]] int error_number) noexcept {
-  ++error_count();
+  ++*static_cast<int*>(data);
 }
 
 }  // namespace
@@ -208,11 +250,13 @@ int main() {
           "is_supported(), see LIBSTACKTRAIL_CPP_TESTS_SUPPORTED")) {
     return 1;
   }
-  static_cast<void>(stacktrail::set_error_handler(&count_error));
+  // Static, because the handler stays until the program ends.
+  static int error_count{0};
+  static_cast<void>(stacktrail::set_error_handler(&count_error, &error_count));
   const app::traces traces{app::outer()};
   const stacktrail::stacktrace& whole{traces.whole};
   if (!stacktrail::is_supported() && whole.empty()) {
-    return check(error_count() > 0, "error without an unwinder") ? 0 : 1;
+    return check(error_count > 0, "error without an unwinder") ? 0 : 1;
   }
   if (!check(whole.size() >= 3 && traces.two.size() == 2 &&
                  traces.without_first.size() + 1 == whole.size(),

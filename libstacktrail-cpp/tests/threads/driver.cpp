@@ -47,6 +47,65 @@ struct work {
 
 }  // namespace app
 
+namespace {
+
+// What an error handler belongs to, and what it has seen.
+struct receiver {
+  int number;
+  std::atomic<int> calls{0};
+  std::atomic<int> mistakes{0};
+};
+
+// The error handler of the receiver with this number.
+template <int number>
+void on_error(void* data, [[maybe_unused]] const char* message,
+              [[maybe_unused]] int error_number) noexcept {
+  auto& target = *static_cast<receiver*>(data);
+  ++target.calls;
+  if (target.number != number) {
+    ++target.mistakes;
+  }
+}
+
+bool check_error_handler() {
+  // What is tested: an error handler that is replaced again and again, together
+  //   with its pointer, while other threads cause errors.
+  // Success criteria: there are errors, and each handler only ever gets its own
+  //   pointer. ThreadSanitizer reports nothing.
+  // Why it matters: a handler that gets the pointer of another one treats it as
+  //   the wrong type and can crash the program.
+  constexpr std::size_t thread_count{4};
+  constexpr int repetitions{2000};
+  // More than any stack has, which is an error.
+  constexpr std::size_t too_many{1000000};
+  receiver first{1};
+  receiver second{2};
+  static_cast<void>(stacktrail::set_error_handler(&on_error<1>, &first));
+  std::atomic<std::size_t> running{thread_count};
+  std::vector<std::thread> threads;
+  threads.reserve(thread_count);
+  for (std::size_t i{0}; i < thread_count; ++i) {
+    threads.emplace_back([&running] {
+      for (int j{0}; j < repetitions; ++j) {
+        static_cast<void>(stacktrail::stacktrace::current(too_many));
+      }
+      --running;
+    });
+  }
+  while (running > 0) {
+    static_cast<void>(stacktrail::set_error_handler(&on_error<2>, &second));
+    static_cast<void>(stacktrail::set_error_handler(&on_error<1>, &first));
+  }
+  for (std::thread& thread : threads) {
+    thread.join();
+  }
+  static_cast<void>(stacktrail::set_error_handler(nullptr));
+  return first.calls + second.calls > 0 && first.mistakes == 0 &&
+         second.mistakes == 0;
+}
+
+}  // namespace
+
 int main() {
   // What is tested: several threads that capture and print a trace at the same
   //   time, the first use of the library included.
@@ -66,5 +125,5 @@ int main() {
   for (std::thread& thread : threads) {
     thread.join();
   }
-  return shared.failures == 0 ? 0 : 1;
+  return shared.failures == 0 && check_error_handler() ? 0 : 1;
 }

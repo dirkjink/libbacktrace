@@ -13,7 +13,7 @@ rely on: which C standard, and whether a shared library keeps its ABI.
 
 - **Platforms:** The code for AIX (the reader of XCOFF), HP-UX, OS/2 and MS-DOS
   is removed. The code for the BSDs and for targets with FDPIC stays, and the
-  documents call it not tested. (Since December 2026, the BSDs are tested in part,
+  documents call it not tested. (Since December 2026, the BSDs are tested,
   see the [toolset](../TOOLSET.md#platforms).)
 - **C standard:** The library is written in C17, but a program that uses it
   needs only C99, or C++. The CMake target therefore asks for C17 only for itself,

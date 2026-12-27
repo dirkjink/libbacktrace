@@ -447,6 +447,7 @@ unless it changes documentation only:
 | ThreadSanitizer | the tests with threads: `libstacktrail.threads.test`, `libstacktrail-cpp-tests.threads` |
 | musl | in Alpine, for x86-64 and i386, without `dwz` and the programs for other systems of Clang and MinGW |
 | macOS, Windows (UCRT64, CLANGARM64) | on the real system |
+| FreeBSD, OpenBSD, NetBSD, DragonFly BSD | in virtual machines, by the workflow `bsd.yml`, which is not required for a merge |
 | presets | `asan` (a missing tool is an error), `shared`, `multi`, `tidy` |
 | rationale | the three statements of each test |
 

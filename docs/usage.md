@@ -463,8 +463,8 @@ Call `install_crash_handler()` at the start of `main()`. The first two frames
 of the output are the handler and the system's signal code; the function that
 crashed comes third.
 
-On macOS, do not rely on that: in our tests on macOS 15, the backtrace from a
-signal handler did not contain the interrupted function.
+On macOS and OpenBSD, do not rely on that: in our tests on macOS 15 and OpenBSD 8.0, the
+backtrace from a signal handler did not contain the interrupted function.
 
 `sigaltstack()` applies to the calling thread only. Every other thread that
 should survive its own stack overflow long enough to print needs its own

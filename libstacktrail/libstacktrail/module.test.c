@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 // What the callbacks got.
 struct module {
@@ -124,18 +125,44 @@ static void test_flags(const char *program, int flags) {
   check_that("the last address", other.filename == NULL);
 }
 
-int main(int argc ATTRIBUTE_UNUSED, char **argv) {
+// The loader may keep the relative invocation name. Changing directories
+// before the first lookup makes that name unusable.
+static void test_relative_start(const char *absolute) {
+  check_that("change the working directory", chdir("/") == 0);
+  for (int automatic = 0; automatic <= 1; ++automatic) {
+    struct stacktrail_state *const test_state = stacktrail_create_state(
+        automatic ? NULL : absolute, 0, error_callback_create, NULL);
+    check_that("create the program state", test_state != NULL);
+    if (test_state != NULL) {
+      const struct module module =
+          module_of(test_state, (uintptr_t)own_function);
+
+      check_that("an absolute module path after chdir",
+                 module.filename != NULL && module.filename[0] == '/');
+      if (module.filename != NULL) {
+        check_file(&module);
+      }
+    }
+  }
+}
+
+int main(int argc, char **argv) {
   // What is tested: stacktrail_module() with addresses of a function and a
   //   variable of this program, of the C library, and with some that are in no
   //   module, for each combination of the flags of the state.
   // Success criteria: the callback is called once; the module of the function
   //   is this program, and a state for that file finds the function at the
   //   address that the callback got; an address in no module has no name; a
-  //   state for a single file gives an error.
+  //   state for a single file gives an error. A relative start followed by
+  //   chdir preserves a usable absolute path to the executable.
   // Why it matters: an address is only valid in one run of the program. With
   //   the module and the address in its file, another run, or another computer,
   //   can look up what crashed.
   check_that("the function to look for", own_function(1) == 2);
+  if (argc == 2) {
+    test_relative_start(argv[1]);
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+  }
   for (int flags = 0; flags <= TEST_FLAGS_MAX; ++flags) {
     test_flags(argv[0], flags);
   }

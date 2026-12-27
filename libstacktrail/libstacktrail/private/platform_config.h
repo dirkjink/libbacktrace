@@ -57,6 +57,28 @@
 #  define LIBSTACKTRAIL_FLAG_OS_CYGWIN() 0
 #endif
 
+// The same sysctl constants have different meanings on these systems.
+#if defined(__DragonFly__)
+#  define LIBSTACKTRAIL_FLAG_OS_DRAGONFLY() 1
+#else
+#  define LIBSTACKTRAIL_FLAG_OS_DRAGONFLY() 0
+#endif
+#if defined(__FreeBSD__)
+#  define LIBSTACKTRAIL_FLAG_OS_FREEBSD() 1
+#else
+#  define LIBSTACKTRAIL_FLAG_OS_FREEBSD() 0
+#endif
+#if defined(__NetBSD__)
+#  define LIBSTACKTRAIL_FLAG_OS_NETBSD() 1
+#else
+#  define LIBSTACKTRAIL_FLAG_OS_NETBSD() 0
+#endif
+#if defined(__OpenBSD__)
+#  define LIBSTACKTRAIL_FLAG_OS_OPENBSD() 1
+#else
+#  define LIBSTACKTRAIL_FLAG_OS_OPENBSD() 0
+#endif
+
 // Processor: at most one flag is true. Only the ones that Mach-O files and
 // the unwinder need are known.
 #if defined(__x86_64__)

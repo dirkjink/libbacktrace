@@ -37,6 +37,14 @@ if(LIBSTACKTRAIL_PLATFORM MATCHES "^(elf|macho|pecoff|unknown)$")
     set(libstacktrail_cpp_tests_supported OFF)
   endif()
 endif()
+# In a workspace the C target also knows whether the C linker found an
+# unwinder. Keep the explicit expectation for a separately built package.
+if(TARGET stacktrail::stacktrail)
+  get_target_property(libstacktrail_cpp_unwinder stacktrail::stacktrail LIBSTACKTRAIL_HAS_UNWINDER)
+  if(libstacktrail_cpp_unwinder STREQUAL "OFF")
+    set(libstacktrail_cpp_tests_supported OFF)
+  endif()
+endif()
 option(LIBSTACKTRAIL_CPP_TESTS_SUPPORTED
   "The tests expect that libstacktrail has an unwinder and reads the programs of this system"
   ${libstacktrail_cpp_tests_supported})

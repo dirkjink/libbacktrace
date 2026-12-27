@@ -7,6 +7,7 @@
 
 #include <libstacktrail/private/config.h>
 #include <libstacktrail/private/elf_decompress.h>
+#include <libstacktrail/private/filenames.h>
 #include <libstacktrail/private/internal.h>
 #include <libstacktrail/private/platform_config.h>
 #include <libstacktrail/stacktrail.h>
@@ -1996,9 +1997,10 @@ static struct stacktrail_loaded *elf_new_loaded(
 }
 
 // Record the module INFO for stacktrail_module.  IS_FIRST says that it is the
-// executable, which most systems give no name, and musl the one it was started
-// with.  Without /proc, that or the name of the opened file has to do.  Return
-// NULL if the module has no name, or without memory.
+// executable. OpenBSD and musl can give it the invocation name, which may
+// refer to another file after chdir(). Keep the loader's name for matching
+// modules, but prefer an absolute path for the caller.  Return NULL if the
+// module has no name, or without memory.
 
 static struct stacktrail_loaded *elf_add_segments(
     const struct phdr_data *pd, const struct dl_phdr_info *info, int is_first) {
@@ -2016,7 +2018,8 @@ static struct stacktrail_loaded *elf_add_segments(
                            pd->data, &program_size);
     if (program != NULL) {
       filename = program;
-    } else if (name[0] == '\0') {
+    } else if (name[0] == '\0' || (!IS_ABSOLUTE_PATH(name) &&
+                                   IS_ABSOLUTE_PATH(pd->exe_filename))) {
       filename = pd->exe_filename;
     }
   } else if (name[0] == '\0') {
@@ -2105,6 +2108,13 @@ static int
     source.filename = pd->exe_filename;
     source.descriptor = pd->exe_descriptor;
     pd->exe_descriptor = -1;
+    // Without a usable sysctl path, the loader can still tell us where
+    // to look for the program's separate debug file.
+    if (stacktrail_is_procfs_file(source.filename) && info->dlpi_name != NULL &&
+        IS_ABSOLUTE_PATH(info->dlpi_name) &&
+        stacktrail_same_file(source.descriptor, info->dlpi_name)) {
+      source.filename = info->dlpi_name;
+    }
   } else {
     // There is not much we can do if we don't have the module name.
     if (info->dlpi_name == NULL || info->dlpi_name[0] == '\0') {
@@ -2314,6 +2324,13 @@ int stacktrail_initialize(struct stacktrail_state *state, const char *filename,
     pd.is_first = 1;
 
     dl_iterate_phdr(phdr_callback, (void *)&pd);
+    // An empty iteration can return zero. Only the first callback takes
+    // ownership of the descriptor and supplies the load address of a PIE.
+    if (pd.exe_descriptor != -1) {
+      stacktrail_close(pd.exe_descriptor, error_callback, data);
+      error_callback(data, "could not find executable load address", 0);
+      return 0;
+    }
   }
 
   *fileline_fn = stacktrail_publish(

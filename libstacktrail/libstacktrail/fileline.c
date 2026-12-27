@@ -6,11 +6,14 @@
 // Get file and line number information in a backtrace.
 
 #include <libstacktrail/private/config.h>
+#include <libstacktrail/private/filenames.h>
 #include <libstacktrail/private/internal.h>
+#include <libstacktrail/private/platform_config.h>
 #include <libstacktrail/stacktrail.h>
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,7 +21,16 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#if defined(HAVE_KERN_PROC_ARGS) || defined(HAVE_KERN_PROC)
+// Both sets of constants can be present. The kernel decides the order
+// of the process ID and the request, even when both arrays compile.
+#if LIBSTACKTRAIL_IS(OS_NETBSD) && defined(HAVE_KERN_PROC_ARGS)
+#  define PROGRAM_MIB CTL_KERN, KERN_PROC_ARGS, -1, KERN_PROC_PATHNAME
+#elif (LIBSTACKTRAIL_IS(OS_FREEBSD) || LIBSTACKTRAIL_IS(OS_DRAGONFLY)) && \
+    defined(HAVE_KERN_PROC)
+#  define PROGRAM_MIB CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1
+#endif
+
+#ifdef PROGRAM_MIB
 #  include <sys/sysctl.h>
 #endif
 
@@ -30,75 +42,18 @@
 #  define getexecname() NULL
 #endif
 
-#if !defined(HAVE_KERN_PROC_ARGS) && !defined(HAVE_KERN_PROC)
+#ifdef PROGRAM_MIB
+static const char *sysctl_exec_name(char *path, size_t size) {
+  int mib[] = {PROGRAM_MIB};
+  size_t len = size;
 
-#  define sysctl_exec_name1(state, error_callback, data) NULL
-#  define sysctl_exec_name2(state, error_callback, data) NULL
-
-#else  // defined (HAVE_KERN_PROC_ARGS) || defined (HAVE_KERN_PROC)
-
-static char *sysctl_exec_name(struct stacktrail_state *state, int mib0,
-                              int mib1, int mib2, int mib3,
-                              stacktrail_error_callback error_callback,
-                              void *data) {
-  int mib[4];
-  size_t len;
-  char *name;
-  size_t rlen;
-
-  mib[0] = mib0;
-  mib[1] = mib1;
-  mib[2] = mib2;
-  mib[3] = mib3;
-
-  if (sysctl(mib, 4, NULL, &len, NULL, 0) < 0) {
+  if (sysctl(mib, 4, path, &len, NULL, 0) != 0 || len < 2 || len > size ||
+      path[len - 1] != '\0' || path[0] != '/') {
     return NULL;
   }
-  name = (char *)stacktrail_alloc(state, len, error_callback, data);
-  if (name == NULL) {
-    return NULL;
-  }
-  rlen = len;
-  if (sysctl(mib, 4, name, &rlen, NULL, 0) < 0) {
-    stacktrail_free(state, name, len, error_callback, data);
-    return NULL;
-  }
-  return name;
+  return path;
 }
-
-#  ifdef HAVE_KERN_PROC_ARGS
-
-static char *sysctl_exec_name1(struct stacktrail_state *state,
-                               stacktrail_error_callback error_callback,
-                               void *data) {
-  // This variant is used on NetBSD.
-  return sysctl_exec_name(state, CTL_KERN, KERN_PROC_ARGS, -1,
-                          KERN_PROC_PATHNAME, error_callback, data);
-}
-
-#  else
-
-#    define sysctl_exec_name1(state, error_callback, data) NULL
-
-#  endif
-
-#  ifdef HAVE_KERN_PROC
-
-static char *sysctl_exec_name2(struct stacktrail_state *state,
-                               stacktrail_error_callback error_callback,
-                               void *data) {
-  // This variant is used on FreeBSD.
-  return sysctl_exec_name(state, CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1,
-                          error_callback, data);
-}
-
-#  else
-
-#    define sysctl_exec_name2(state, error_callback, data) NULL
-
-#  endif
-
-#endif  // defined (HAVE_KERN_PROC_ARGS) || defined (HAVE_KERN_PROC)
+#endif
 
 #ifdef HAVE_MACH_O_DYLD_H
 
@@ -199,6 +154,9 @@ static int fileline_initialize(struct stacktrail_state *state,
   int descriptor;
   const char *filename;
   char buf[64];
+#if defined(HAVE_GETEXECPATH) || defined(PROGRAM_MIB)
+  char path[PATH_MAX];
+#endif
 
   // Look at the function first.  If several threads initialize the state at
   // once and one of them fails, the result of the others still counts.
@@ -250,21 +208,29 @@ static int fileline_initialize(struct stacktrail_state *state,
         filename = windows_executable_filename();
         break;
       case 4:
+#ifdef HAVE_GETEXECPATH
+        filename = getexecpath(path, sizeof path) == 0 ? path : NULL;
+        break;
+#else
+        continue;
+#endif
+      case 5:
         filename = "/proc/self/exe";
         break;
-      case 5:
+      case 6:
         filename = "/proc/curproc/file";
         break;
-      case 6:
+      case 7:
         snprintf(buf, sizeof(buf), "/proc/%ld/object/a.out", (long)getpid());
         filename = buf;
         break;
-      case 7:
-        filename = sysctl_exec_name1(state, error_callback, data);
-        break;
       case 8:
-        filename = sysctl_exec_name2(state, error_callback, data);
+#ifdef PROGRAM_MIB
+        filename = sysctl_exec_name(path, sizeof path);
         break;
+#else
+        continue;
+#endif
       case 9:
         filename = macho_get_executable_path(state, error_callback, data);
         break;
@@ -306,6 +272,14 @@ static int fileline_initialize(struct stacktrail_state *state,
   }
 
   if (!failed) {
+#ifdef PROGRAM_MIB
+    if (!state->file_only && filename != path &&
+        stacktrail_is_procfs_file(filename) &&
+        sysctl_exec_name(path, sizeof path) != NULL &&
+        stacktrail_same_file(descriptor, path)) {
+      filename = path;
+    }
+#endif
     if (!stacktrail_initialize(state, filename, descriptor, error_callback,
                                data, &fileline_fn)) {
       failed = 1;

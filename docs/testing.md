@@ -130,6 +130,13 @@ with DWARF 5, 64-bit DWARF, link time optimization and compressed debug informat
 debug information to another file (`gnudebuglink`, `buildid`, `dwz`), keeps only a small
 symbol table (`minidebug`), or removes everything (`stripped`).
 
+The test `libstacktrail.module.test.relative` starts the program by a relative
+name and changes directory before the first lookup. It checks that a second
+state can open the module by the returned path. The ELF tests use a hard link
+to reproduce the behavior of NetBSD's `curproc/file` without mounting procfs.
+They also check that another file at the loader's path cannot supply debug
+information and that an empty module list leaves no open PIE descriptor.
+
 ### Crafted files {#crafted}
 
 `elf/elf.test.c`, `macho/macho.test.c` and `pecoff/pecoff.test.c` write
@@ -247,10 +254,14 @@ because the header has more in newer standards, and `no_exceptions` with
 `-fno-exceptions`. On Apple silicon, `no_exceptions` also shows that CMake passes
 `-funwind-tables` on to the program; without it, the trace is empty. The test `standard`
 compares the library with `std::stacktrace`, if the compiler has it;
-`-DLIBSTACKTRAIL_CPP_REQUIRE_STD_STACKTRACE=ON` makes that an error otherwise. The tests do
-not ask the library whether it supports the system, they check it. For a build without an unwinder, set
-`-DLIBSTACKTRAIL_CPP_TESTS_SUPPORTED=OFF`. That is the default if `LIBSTACKTRAIL_PLATFORM`
-selects the reader for the object files of another system.
+`-DLIBSTACKTRAIL_CPP_REQUIRE_STD_STACKTRACE=ON` makes that an error otherwise. The tests
+compare the result of `is_supported()` with the expectation set at build time.
+The workspace defaults to `LIBSTACKTRAIL_CPP_TESTS_SUPPORTED=OFF` when the C
+linker finds no unwinder or `LIBSTACKTRAIL_PLATFORM` selects the reader for another
+system. To build without an unwinder on purpose, set
+`-DLIBSTACKTRAIL_HAVE_UNWIND=OFF`; the tests of the C library that need a backtrace fail
+then. When testing a separate installation without an unwinder, set
+`-DLIBSTACKTRAIL_CPP_TESTS_SUPPORTED=OFF` explicitly.
 They run with the whole workspace:
 
 ```sh

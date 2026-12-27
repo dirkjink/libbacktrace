@@ -47,6 +47,32 @@ static int has_function(const struct lookup *result) {
          strcmp(result->name, "loaded_module_function") == 0;
 }
 
+static void on_module(void *data, uintptr_t addr ATTRIBUTE_UNUSED,
+                      const char *filename,
+                      uintptr_t file_address ATTRIBUTE_UNUSED) {
+  *(const char **)data = filename;
+}
+
+// Whether TEST_STATE finds the function at ADDRESS, its line and its module.
+static int has_everything(struct stacktrail_state *test_state,
+                          uintptr_t address) {
+  struct lookup result = look_up(test_state, address);
+  const char *module_name = NULL;
+
+  if (!has_function(&result)) {
+    return 0;
+  }
+  memset(&result, 0, sizeof result);
+  (void)stacktrail_pcinfo(test_state, address, lookup_on_frame, lookup_on_error,
+                          &result);
+  if (result.calls != 1 || result.errors != 0 || result.frames[0].line == 0 ||
+      strstr(result.frames[0].file, "loaded_module.c") == NULL) {
+    return 0;
+  }
+  (void)stacktrail_module(test_state, address, on_module, NULL, &module_name);
+  return module_name != NULL;
+}
+
 // A state that has read all modules, and that has no memory left.
 static struct stacktrail_state *state_without_memory(const char *program) {
   struct stacktrail_state *const test_state = stacktrail_create_state(
@@ -68,6 +94,9 @@ static struct stacktrail_state *state_without_memory(const char *program) {
 // that follow.
 static void test_one_dll(const char *program) {
   int is_short = 1;
+  int has_only_name = 0;
+  int is_kept = 1;
+  int is_read_again = 1;
 
   for (int count = 0; is_short && count < MAX_REQUESTS; ++count) {
     struct stacktrail_state *const test_state = state_without_memory(program);
@@ -83,13 +112,21 @@ static void test_one_dll(const char *program) {
       check_that("without memory, the DLL is not read",
                  is_short && !has_function(&result));
     }
+    // Still without memory: what is there stays.
+    if (has_function(&result)) {
+      set_mmap_fails(1);
+      has_only_name |= !has_everything(test_state, address);
+      result = look_up(test_state, address);
+      is_kept &= has_function(&result);
+    }
     set_mmap_fails(0);
-    result = look_up(test_state, address);
-    check_symbol("with memory, the next lookup finds the function", &result,
-                 "loaded_module_function", address);
+    is_read_again &= has_everything(test_state, address);
     (void)FreeLibrary(module);
   }
   check_that("the last lookup had enough memory", !is_short);
+  check_that("some lookups had only memory for the name", has_only_name);
+  check_that("another lookup without memory loses no name", is_kept);
+  check_that("with memory, the next lookup finds everything", is_read_again);
 }
 
 // So many DLLs that the library has to list all modules.
@@ -109,9 +146,8 @@ static void test_many_dlls(const char *program) {
   check_that("without memory, the modules are not listed",
              !has_function(&result));
   set_mmap_fails(0);
-  result = look_up(test_state, function_in(module));
-  check_symbol("with memory, they are", &result, "loaded_module_function",
-               function_in(module));
+  check_that("with memory, they are",
+             has_everything(test_state, function_in(module)));
   (void)FreeLibrary(module);
   (void)DeleteFileA(path);
 }
@@ -122,10 +158,11 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   request for memory fails in turn, and with it all that follow. Then the
   //   same with so many DLLs that the library lists all modules.
   // Success criteria: without memory, the function in the DLL has no name; the
-  //   next lookup with memory finds it, wherever the first one has stopped.
+  //   next lookup with memory finds its name, file, line and module, wherever
+  //   the first one has stopped, also if that had read the names only.
   // Why it matters: the library notes which DLLs it has read. If it noted one
-  //   that it could not read, a short lack of memory would take the names in
-  //   that DLL away for the rest of the program.
+  //   that it could not read, or only in part, a short lack of memory would
+  //   take names or lines in that DLL away for the rest of the program.
   test_one_dll(argv[0]);
   test_many_dlls(argv[0]);
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;

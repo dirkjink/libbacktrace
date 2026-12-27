@@ -117,6 +117,14 @@ target_link_libraries(libstacktrail-cpp PRIVATE stacktrail::stacktrail)
 if(NOT BUILD_SHARED_LIBS)
   target_compile_definitions(libstacktrail-cpp PUBLIC LIBSTACKTRAIL_CPP_STATIC_DEFINE)
 endif()
+# Not a policy but a need of the code: a trace ends at the first function
+# without unwind tables, and current() is compiled as part of the program. On
+# Apple silicon, Clang leaves the tables out with -fno-exceptions, and every
+# trace of the program would be empty.
+if(APPLE)
+  target_compile_options(libstacktrail-cpp PUBLIC
+    $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-funwind-tables>)
+endif()
 
 # --- Unit tests -------------------------------------------------------------------
 # Static configurations only: hidden visibility keeps internals out of a

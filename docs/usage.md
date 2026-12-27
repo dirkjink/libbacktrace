@@ -560,6 +560,13 @@ Without memory, `current()` returns an empty trace, and a lookup throws
 `std::bad_alloc`. The next call tries again. In a program that is compiled with
 `-fno-exceptions`, a lack of memory ends the program instead.
 
+On a Mac with Apple silicon, code that is compiled with `-fno-exceptions` also needs
+`-funwind-tables`, because Clang leaves out the unwind tables there and a trace ends at the
+first function without them. `current()` is compiled as part of your program, so the trace
+can even be empty. CMake adds the option to every target that links
+`stacktrail::stacktrail-cpp`. Add it yourself if you build without CMake, and for other
+libraries in your program that are compiled with `-fno-exceptions`.
+
 Read `stacktrace_frame` and `module_address` through the names of their members, not with
 structured bindings: later versions can add members. The namespace `stacktrail::details` is
 not part of the interface.
@@ -858,4 +865,4 @@ neither run nor looked up for this page; see the manual of the tool.
 | An error such as "unrecognized DWARF version", but other functions have lines | A part of the program was built by a compiler whose debug information the library cannot read. Only this part has no lines. |
 | Every call reports "failed to read executable information" | The first attempt failed, and the state remembers that. The error of the first call names the cause. |
 | A function is missing | The compiler turned its last call into a jump. Compile with `-fno-optimize-sibling-calls` to see it. |
-| The trace ends too early | A function has no unwind tables. Compile C code with `-funwind-tables` where that is not the default. |
+| The trace ends too early or is empty | A function has no unwind tables. Compile C code, and on Apple silicon also C++ code with `-fno-exceptions`, with `-funwind-tables` where that is not the default. |

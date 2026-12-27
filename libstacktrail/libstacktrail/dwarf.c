@@ -709,6 +709,8 @@ struct unit_addrs_vector {
   struct stacktrail_vector vec;
   // Number of address ranges present.
   size_t count;
+  // Address 0 of the file with the base address added.
+  uintptr_t zero;
 };
 
 // A growable vector of compilation unit pointer.
@@ -1513,6 +1515,19 @@ typedef int (*add_range_fn)(struct stacktrail_state *state, void *rdata,
                             stacktrail_error_callback error_callback,
                             void *data, void *vec);
 
+// Return whether a range starting at LOW is what a discarded section
+// leaves behind.  When the linker discards a section, because of
+// --gc-sections or because it is a duplicate COMDAT section, the
+// debug info that describes the section remains, and the linker
+// stores a fixed value where the address of the section was: 0 for
+// GNU ld, gold and lld, 1 for GNU ld and lld in .debug_ranges, and -1
+// or -2 for lld when it is told to use them.  ZERO is address 0 of
+// the file with the base address added.
+
+static int starts_at_discarded_section(uintptr_t low, uintptr_t zero) {
+  return (uintptr_t)(low - zero + 2) <= 3;
+}
+
 // Add a new compilation unit address range to a vector.  This is
 // called via add_ranges.  Returns 1 on success, 0 on failure.
 
@@ -1524,10 +1539,12 @@ static int add_unit_addr(struct stacktrail_state *state, void *rdata,
   struct unit_addrs_vector *vec = (struct unit_addrs_vector *)pvec;
   struct unit_addrs *p;
 
-  // Try to merge with the last entry.
+  // Try to merge with the last entry, unless a discarded section left
+  // it behind: real code can begin where such a range ends.
   if (vec->count > 0) {
     p = (struct unit_addrs *)vec->vec.base + (vec->count - 1);
-    if (lowpc == p->high && u == p->u) {
+    if (lowpc == p->high && u == p->u &&
+        !starts_at_discarded_section(p->low, vec->zero)) {
       if (highpc > p->high) {
         p->high = highpc;
       }
@@ -1623,20 +1640,8 @@ static int append_unit_addrs(struct stacktrail_state *state,
   return 1;
 }
 
-// Return whether a range starting at LOW is what a discarded section
-// leaves behind.  When the linker discards a section, because of
-// --gc-sections or because it is a duplicate COMDAT section, the
-// debug info that describes the section remains, and the linker
-// stores a fixed value where the address of the section was: 0 for
-// GNU ld, gold and lld, 1 for GNU ld and lld in .debug_ranges, and -1
-// or -2 for lld when it is told to use them.  ZERO is address 0 of
-// the file with the base address added.
-
-static int starts_at_discarded_section(uintptr_t low, uintptr_t zero) {
-  return (uintptr_t)(low - zero + 2) <= 3;
-}
-
-// The same for an address of SIZE bytes as it is in the file.
+// Return whether ADDRESS, which has SIZE bytes in the file, is what a
+// discarded section leaves behind.  See starts_at_discarded_section.
 
 static int is_discarded_address(uint64_t address, int size) {
   return address <= 1 || is_highest_address(address, size) ||
@@ -1684,17 +1689,20 @@ static int is_discarded_address(uint64_t address, int size) {
 // it can extend over the code at the start of the file.  If we used
 // it to fill gaps, any code not covered by debug info would be
 // reported as belonging to a function that is not in the program.
-// Such a range is kept where it is, but it is never used to fill a
-// gap.  A range that ends at or before its start covers nothing and
-// is dropped.
+// In a running program there is no code at that address, so such a
+// range is dropped; a call of a null pointer would get the name of a
+// source file otherwise.  A single file can be a firmware image with
+// code at address 0: there, the range is kept where it is, but it is
+// never used to fill a gap.  A range that ends at or before its start
+// covers nothing and is dropped.
 
-static int resolve_unit_addrs_overlap(
-    struct stacktrail_state *state, struct stacktrail_base_address base_address,
-    stacktrail_error_callback error_callback, void *data,
-    struct unit_addrs_vector *addrs_vec) {
+static int resolve_unit_addrs_overlap(struct stacktrail_state *state,
+                                      stacktrail_error_callback error_callback,
+                                      void *data,
+                                      struct unit_addrs_vector *addrs_vec) {
+  const uintptr_t zero = addrs_vec->zero;
   struct unit_addrs *addrs;
   size_t count;
-  uintptr_t zero;
   size_t kept;
   int found;
   size_t i;
@@ -1704,13 +1712,14 @@ static int resolve_unit_addrs_overlap(
 
   addrs = (struct unit_addrs *)addrs_vec->vec.base;
   count = addrs_vec->count;
-  zero = stacktrail_add_base((uintptr_t)0, base_address);
 
-  // Drop empty and inverted ranges.  There is an extra entry at the
-  // end of the vector, which moves along.
+  // Drop empty and inverted ranges, and those of discarded sections.
+  // There is an extra entry at the end of the vector, which moves along.
   kept = 0;
   for (i = 0; i < count; i++) {
-    if (addrs[i].high <= addrs[i].low) {
+    if (addrs[i].high <= addrs[i].low ||
+        (!state->file_only &&
+         starts_at_discarded_section(addrs[i].low, zero))) {
       continue;
     }
     addrs[kept++] = addrs[i];
@@ -1743,6 +1752,7 @@ static int resolve_unit_addrs_overlap(
   }
   stack_count = 0;
   memset(&new_vec, 0, sizeof new_vec);
+  new_vec.zero = zero;
 
   i = 0;
   while (i < count) {
@@ -2832,6 +2842,7 @@ static int build_address_map(struct stacktrail_state *state,
   struct abbrevs_cache abbrevs_cache;
 
   memset(addrs, 0, sizeof *addrs);
+  addrs->zero = stacktrail_add_base((uintptr_t)0, base_address);
   memset(units, 0, sizeof *units);
   memset(&abbrevs_cache, 0, sizeof abbrevs_cache);
   is_incomplete = 0;
@@ -2886,8 +2897,7 @@ static int build_address_map(struct stacktrail_state *state,
 
   stacktrail_qsort((struct unit_addrs *)addrs->vec.base, addrs->count,
                    sizeof(struct unit_addrs), unit_addrs_compare);
-  if (!resolve_unit_addrs_overlap(state, base_address, error_callback, data,
-                                  addrs)) {
+  if (!resolve_unit_addrs_overlap(state, error_callback, data, addrs)) {
     goto fail;
   }
 

@@ -72,6 +72,8 @@ nav:
       # guard against a hand-maintained, drifting copy).
       - Conventions: project/CONVENTION.md
       - Security policy: project/SECURITY.md
+  - Releases:
+      - "1.0.0": releases/1.0.0.md
   - Specification: https://dirkjink.github.io/cmake-canonical/spec/
   - Guide: https://dirkjink.github.io/cmake-canonical/guide/
   - Decisions:

@@ -19,8 +19,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int f2(int f1line) __attribute__((noinline)) ATTRIBUTE_NOIPA;
-static int f3(int f1line, int f2line) __attribute__((noinline)) ATTRIBUTE_NOIPA;
+static int threads_middle(int outer_line)
+    __attribute__((noinline)) ATTRIBUTE_NOIPA;
+static int threads_inner(int outer_line, int middle_line)
+    __attribute__((noinline)) ATTRIBUTE_NOIPA;
 
 // Lets the threads of a round go on together, so that their first calls
 // overlap.  macOS has no pthread_barrier_t.
@@ -51,15 +53,17 @@ static void *stacktrail_in_thread(void *arg) {
   }
   // Returning a value here and elsewhere avoids a tailcall which
   // would mess up the backtrace.
-  return (void *)(uintptr_t)(f2(__LINE__) - 2);
+  return (void *)(uintptr_t)(threads_middle(__LINE__) - 2);
 }
 
-static int f2(int f1line) { return f3(f1line, __LINE__) + 2; }
+static int threads_middle(int outer_line) {
+  return threads_inner(outer_line, __LINE__) + 2;
+}
 
-static int f3(int f1line, int f2line) {
+static int threads_inner(int outer_line, int middle_line) {
   struct info all[20] = {0};
   struct bdata data;
-  int f3line;
+  int inner_line;
   int i;
 
   data.all = &all[0];
@@ -67,7 +71,7 @@ static int f3(int f1line, int f2line) {
   data.max = 20;
   data.failed = 0;
 
-  f3line = __LINE__ + 1;
+  inner_line = __LINE__ + 1;
   i = stacktrail_full(state, 0, callback_one, error_callback_one, &data);
 
   if (i != 0) {
@@ -82,9 +86,11 @@ static int f3(int f1line, int f2line) {
     data.failed = 1;
   }
 
-  check("test_threads", 0, all, f3line, "f3", "threads.test.c", &data.failed);
-  check("test_threads", 1, all, f2line, "f2", "threads.test.c", &data.failed);
-  check("test_threads", 2, all, f1line, "stacktrail_in_thread",
+  check("test_threads", 0, all, inner_line, "threads_inner", "threads.test.c",
+        &data.failed);
+  check("test_threads", 1, all, middle_line, "threads_middle", "threads.test.c",
+        &data.failed);
+  check("test_threads", 2, all, outer_line, "stacktrail_in_thread",
         "threads.test.c", &data.failed);
 
   return data.failed;

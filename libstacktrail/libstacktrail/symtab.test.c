@@ -24,8 +24,9 @@
 
 static int test_full(void)
     __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
-static int f2(int f1line) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
-static int f3(int f1line, int f2line)
+static int full_middle(int outer_line)
+    __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int full_inner(int outer_line, int middle_line)
     __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
 // Collected PC values.
@@ -57,13 +58,15 @@ static int callback_mtest(void *vdata, uintptr_t pc, const char *filename,
 static int test_full(void) {
   // Returning a value here and elsewhere avoids a tailcall which
   // would mess up the backtrace.
-  return f2(__LINE__) + 1;
+  return full_middle(__LINE__) + 1;
 }
 
-static int f2(int f1line) { return f3(f1line, __LINE__) + 2; }
+static int full_middle(int outer_line) {
+  return full_inner(outer_line, __LINE__) + 2;
+}
 
-static int f3(int f1line __attribute__((unused)),
-              int f2line __attribute__((unused))) {
+static int full_inner(int outer_line __attribute__((unused)),
+                      int middle_line __attribute__((unused))) {
   struct info all[20] = {0};
   struct bdata data;
   int i;
@@ -120,9 +123,9 @@ static int f3(int f1line __attribute__((unused)),
     if (all[0].function == NULL) {
       fprintf(stderr, "test_full: [0]: missing function name\n");
       data.failed = 1;
-    } else if (strcmp(all[0].function, "f3") != 0) {
+    } else if (strcmp(all[0].function, "full_inner") != 0) {
       fprintf(stderr, "test_full: [0]: got %s expected %s\n", all[0].function,
-              "f3");
+              "full_inner");
       data.failed = 1;
     }
   }
@@ -131,9 +134,9 @@ static int f3(int f1line __attribute__((unused)),
     if (all[1].function == NULL) {
       fprintf(stderr, "test_full: [1]: missing function name\n");
       data.failed = 1;
-    } else if (strcmp(all[1].function, "f2") != 0) {
+    } else if (strcmp(all[1].function, "full_middle") != 0) {
       fprintf(stderr, "test_full: [1]: got %s expected %s\n", all[1].function,
-              "f2");
+              "full_middle");
       data.failed = 1;
     }
   }
@@ -158,16 +161,19 @@ static int f3(int f1line __attribute__((unused)),
 
 static int test_simple(void)
     __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
-static int f22(int f1line) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
-static int f23(int f1line, int f2line)
+static int simple_middle(int outer_line)
+    __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int simple_inner(int outer_line, int middle_line)
     __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
-static int test_simple(void) { return f22(__LINE__) + 1; }
+static int test_simple(void) { return simple_middle(__LINE__) + 1; }
 
-static int f22(int f1line) { return f23(f1line, __LINE__) + 2; }
+static int simple_middle(int outer_line) {
+  return simple_inner(outer_line, __LINE__) + 2;
+}
 
-static int f23(int f1line __attribute__((unused)),
-               int f2line __attribute__((unused))) {
+static int simple_inner(int outer_line __attribute__((unused)),
+                        int middle_line __attribute__((unused))) {
   uintptr_t addrs[20] = {0};
   struct sdata data;
   int i;
@@ -210,10 +216,10 @@ static int f23(int f1line __attribute__((unused)),
 
         switch (j) {
           case 0:
-            expected = "f23";
+            expected = "simple_inner";
             break;
           case 1:
-            expected = "f22";
+            expected = "simple_middle";
             break;
           case 2:
             expected = "test_simple";

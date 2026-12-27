@@ -922,7 +922,7 @@ None found within the reviewed scope.
   - **Rating rationale** — The code was read and no error was found.
   - **Fix strategy** — Add larger inputs that exhaust the depth limit, with elements of 8 and more bytes.
 
-- [ ] **72.** `./libbacktrace/libbacktrace/elf/elf.c:5525` — Low · high · Coverage gap · test quality
+- [x] **72.** `./libbacktrace/libbacktrace/elf/elf.c:5525` — Low · high · Coverage gap · test quality
   - **Symptom → cause** — Several valid forms of compressed data have no sample.
   - **Risk path** — LZMA parameters other than the defaults, dictionary resets, the end marker; zstd blocks that repeat tables or literals; findings 14, 45, 46 and 47.
   - **Search scope** — All `*.test.c` and `*.fuzz.c` under `./libbacktrace/libbacktrace/`, `./libbacktrace/libbacktrace/testing/`, `./libbacktrace/tests/`, `./libbacktrace/tools/`, `./libbacktrace/fuzz/regression_main.c`, the CMake files of the package. Searched completely by reading, plus text search for `lc`, `lp`, `treeless`, `repeat`, `RLE`; names of the samples in the three decompressor tests.

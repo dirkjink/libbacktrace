@@ -74,4 +74,12 @@ static void *failing_mmap(void *addr, size_t length, int prot, int flags,
 // NOLINTNEXTLINE(bugprone-suspicious-include)
 #include <libstacktrail/mmap.c>
 
+void use_up_memory(struct stacktrail_state *state) {
+  set_mmap_fails(1);
+  for (size_t size = (size_t)1 << 24; size >= 8; size /= 2) {
+    while (stacktrail_alloc(state, size, NULL, NULL) != NULL) {
+    }
+  }
+}
+
 const char *failing_mmap_name(void) { return PAGES_FUNCTION; }

@@ -51,19 +51,22 @@ static void md_callback_three(void *vdata, uintptr_t pc, const char *symname,
 
 static int test_full(void)
     __attribute__((noinline, unused)) ATTRIBUTE_NOCLONE ATTRIBUTE_OPTNONE;
-static int f2(int f1line) __attribute__((noinline)) ATTRIBUTE_NOCLONE;
-static int f3(int f1line, int f2line)
+static int full_middle(int outer_line)
+    __attribute__((noinline)) ATTRIBUTE_NOCLONE;
+static int full_inner(int outer_line, int middle_line)
     __attribute__((noinline)) ATTRIBUTE_NOCLONE;
 
-static int test_full(void) { return f2(__LINE__) + 1; }
+static int test_full(void) { return full_middle(__LINE__) + 1; }
 
-static int f2(int f1line) { return f3(f1line, __LINE__) + 2; }
+static int full_middle(int outer_line) {
+  return full_inner(outer_line, __LINE__) + 2;
+}
 
-static int f3(int f1line, int f2line) {
+static int full_inner(int outer_line, int middle_line) {
   struct info all[20] = {0};
   struct mdinfo mdall[20] = {0};
   struct mddata data;
-  int f3line;
+  int inner_line;
   int i;
 
   data.bdata.all = &all[0];
@@ -72,7 +75,7 @@ static int f3(int f1line, int f2line) {
   data.bdata.failed = 0;
   data.mdall = &mdall[0];
 
-  f3line = __LINE__ + 1;
+  inner_line = __LINE__ + 1;
   i = stacktrail_full(state, 0, md_callback_one, error_callback_one, &data);
 
   if (i != 0) {
@@ -87,26 +90,28 @@ static int f3(int f1line, int f2line) {
     data.bdata.failed = 1;
   }
 
-  check("test_full", 0, all, f3line, "f3", "moredata.test.c",
+  check("test_full", 0, all, inner_line, "full_inner", "moredata.test.c",
         &data.bdata.failed);
-  check("test_full", 1, all, f2line, "f2", "moredata.test.c",
+  check("test_full", 1, all, middle_line, "full_middle", "moredata.test.c",
         &data.bdata.failed);
-  check("test_full", 2, all, f1line, "test_full", "moredata.test.c",
+  check("test_full", 2, all, outer_line, "test_full", "moredata.test.c",
         &data.bdata.failed);
 
   if (!data.bdata.failed) {
-    // This assumes a particular pattern for the definitions of f1 and
-    // f2, above.
-    if (data.mdall[1].decl_lineno != f2line) {
-      fprintf(stderr,
-              "test_full: incorrect f2 decl_lineno; got %d, expected %d\n",
-              data.mdall[1].decl_lineno, f2line);
+    // The definition of test_full is one line, and full_middle begins one line
+    // before its call.
+    if (data.mdall[1].decl_lineno != middle_line - 1) {
+      fprintf(
+          stderr,
+          "test_full: incorrect full_middle decl_lineno; got %d, expected %d\n",
+          data.mdall[1].decl_lineno, middle_line - 1);
       data.bdata.failed = 1;
     }
-    if (data.mdall[2].decl_lineno != f1line) {
-      fprintf(stderr,
-              "test_full: incorrect f1 decl_lineno; got %d, expected %d\n",
-              data.mdall[2].decl_lineno, f1line);
+    if (data.mdall[2].decl_lineno != outer_line) {
+      fprintf(
+          stderr,
+          "test_full: incorrect test_full decl_lineno; got %d, expected %d\n",
+          data.mdall[2].decl_lineno, outer_line);
       data.bdata.failed = 1;
     }
   }
@@ -119,19 +124,25 @@ static int f3(int f1line, int f2line) {
 // Test the backtrace function with inlined functions.
 
 static inline int test_full_inline(void) __attribute__((always_inline, unused));
-static inline int f12(int f1line) __attribute__((always_inline));
-static inline int f13(int f1line, int f2line) __attribute__((always_inline));
+static inline int full_inline_middle(int outer_line)
+    __attribute__((always_inline));
+static inline int full_inline_inner(int outer_line, int middle_line)
+    __attribute__((always_inline));
 
-static inline int test_full_inline(void) { return f12(__LINE__) + 1; }
+static inline int test_full_inline(void) {
+  return full_inline_middle(__LINE__) + 1;
+}
 
-static inline int f12(int f1line) { return f13(f1line, __LINE__) + 2; }
+static inline int full_inline_middle(int outer_line) {
+  return full_inline_inner(outer_line, __LINE__) + 2;
+}
 
-static inline int f13(int f1line, int f2line) {
-  const int f3decl = __LINE__ - 1;
+static inline int full_inline_inner(int outer_line, int middle_line) {
+  const int inner_decl = __LINE__ - 1;
   struct info all[20] = {0};
   struct mdinfo mdall[20] = {0};
   struct mddata data;
-  int f3line;
+  int inner_line;
   int i;
 
   data.bdata.all = &all[0];
@@ -140,7 +151,7 @@ static inline int f13(int f1line, int f2line) {
   data.bdata.failed = 0;
   data.mdall = &mdall[0];
 
-  f3line = __LINE__ + 1;
+  inner_line = __LINE__ + 1;
   i = stacktrail_full(state, 0, md_callback_one, error_callback_one, &data);
 
   if (i != 0) {
@@ -148,16 +159,16 @@ static inline int f13(int f1line, int f2line) {
     data.bdata.failed = 1;
   }
 
-  check("test_full_inline", 0, all, f3line, "f13", "moredata.test.c",
-        &data.bdata.failed);
-  check("test_full_inline", 1, all, f2line, "f12", "moredata.test.c",
-        &data.bdata.failed);
-  check("test_full_inline", 2, all, f1line, "test_full_inline",
+  check("test_full_inline", 0, all, inner_line, "full_inline_inner",
+        "moredata.test.c", &data.bdata.failed);
+  check("test_full_inline", 1, all, middle_line, "full_inline_middle",
+        "moredata.test.c", &data.bdata.failed);
+  check("test_full_inline", 2, all, outer_line, "test_full_inline",
         "moredata.test.c", &data.bdata.failed);
 
   if (!data.bdata.failed) {
-    // The definition of test_full_inline and of f12 is one line each.
-    const int want[] = {f3decl, f2line, f1line};
+    // The other two definitions begin one line before the call.
+    const int want[] = {inner_decl, middle_line - 1, outer_line - 1};
 
     for (int j = 0; j < 3; ++j) {
       if (mdall[j].decl_lineno != want[j]) {

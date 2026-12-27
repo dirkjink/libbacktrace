@@ -225,16 +225,6 @@ static void test_threads(const char *program) {
   check_that("no thread finds the names of another plugin", shared.wrong == 0);
 }
 
-// Let all requests for memory fail, also those that TEST_STATE could satisfy
-// with what it has kept.
-static void use_up_memory(struct stacktrail_state *test_state) {
-  set_mmap_fails(1);
-  for (size_t size = (size_t)1 << 24; size >= 8; size /= 2) {
-    while (stacktrail_alloc(test_state, size, NULL, NULL) != NULL) {
-    }
-  }
-}
-
 static void test_no_memory(const char *program, int flags) {
   struct stacktrail_state *const test_state = used_state(program, flags);
   struct lookup result;

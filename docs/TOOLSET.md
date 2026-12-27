@@ -38,10 +38,7 @@ left out.
 | NetBSD | 11.0 | GCC 12.5.0 | none; `gcc_s` with Clang |
 | DragonFly BSD | 6.4.2 | GCC 12.4.0 from the packages | none |
 
-On DragonFly BSD, two of the 95 tests fail: an address near 0, where there is no code, gets
-the name of a source file. This is a defect of the library that programs with a fixed load
-address have on Linux, too. On OpenBSD, a backtrace from a signal handler ends at the
-handler.
+On OpenBSD, a backtrace from a signal handler ends at the handler.
 
 CMake finds these libraries itself. Before 8.0, OpenBSD has no `getexecpath()`: a program
 must then give its own path to `stacktrail_create_state()`, and `libstacktrail-cpp` finds no

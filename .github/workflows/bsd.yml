@@ -41,7 +41,7 @@ jobs:
           - { name: FreeBSD, system: freebsd, version: '14.4', install: pkg install -y cmake ninja }
           - { name: OpenBSD, system: openbsd, version: '8.0', install: pkg_add cmake ninja }
           - { name: NetBSD, system: netbsd, version: '11.0', install: pkgin -y install cmake ninja-build }
-          - { name: DragonFly BSD, system: dragonflybsd, version: '6.4.2', install: pkg lock -y pkg && pkg install -y cmake ninja gcc12, cc: gcc12, cxx: g++12, ldflags: '-Wl,-rpath=/usr/local/lib/gcc12' }
+          - { name: DragonFly BSD, system: dragonflybsd, version: '6.4.2', install: (pkg lock -y pkg || true) && pkg install -y cmake ninja gcc12, cc: gcc12, cxx: g++12, ldflags: '-Wl,-rpath=/usr/local/lib/gcc12' }
     env:
       INSTALL: ${{ matrix.install }}
       CC: ${{ matrix.cc || 'cc' }}
@@ -68,7 +68,12 @@ jobs:
       - name: Install the tools
         run: |
           set -ex
-          sudo sh -ec "$INSTALL"
+          # The package servers do not always answer.
+          for pause in 30 60 0; do
+            if sudo sh -ec "$INSTALL"; then break; fi
+            if [ "$pause" = 0 ]; then exit 1; fi
+            sleep "$pause"
+          done
           uname -a && cmake --version && "$CC" --version && "$CXX" --version
 
       - name: Configure, build and test

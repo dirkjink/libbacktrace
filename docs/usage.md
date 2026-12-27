@@ -11,8 +11,9 @@ example needs a POSIX system.
 ## Add the library to a program
 
 Build and install it first, as the
-[README](https://github.com/dirkjink/stacktrail#quick-start) shows. In a
-CMake project, link the imported target:
+[README](https://github.com/dirkjink/stacktrail#quick-start) shows, or
+[install it with vcpkg](#install-it-with-vcpkg). In a CMake project, link the
+imported target:
 
 ```cmake
 cmake_minimum_required(VERSION 3.28)
@@ -42,6 +43,58 @@ cc -g main.c -I<prefix>/include -L<prefix>/lib -lstacktrail -o app
 
 Compile the program with `-g`. File names and line numbers come from the
 DWARF debug information, and optimized code can have it too (`-O2 -g`).
+
+### Install it with vcpkg
+
+The ports are not in the registry of vcpkg itself, but in
+[one of their own](https://github.com/dirkjink/vcpkg-registry). Name it in
+`vcpkg-configuration.json`, beside the `vcpkg.json` of your project:
+
+```json
+{
+  "default-registry": {
+    "kind": "git",
+    "repository": "https://github.com/microsoft/vcpkg",
+    "baseline": "<commit of vcpkg>"
+  },
+  "registries": [
+    {
+      "kind": "git",
+      "repository": "https://github.com/dirkjink/vcpkg-registry",
+      "baseline": "<commit of the registry>",
+      "packages": ["libstacktrail", "libstacktrail-cpp"]
+    }
+  ]
+}
+```
+
+The baselines are full commit hashes. This prints the newest one of the registry:
+
+```sh
+git ls-remote https://github.com/dirkjink/vcpkg-registry.git refs/heads/main
+```
+
+Then add the port to `vcpkg.json`:
+
+```json
+{
+  "dependencies": ["libstacktrail"]
+}
+```
+
+Configure the project with the toolchain file of vcpkg. `find_package()` and the
+target stay the same as above:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake
+```
+
+For [C++](#c-programs), use the port `libstacktrail-cpp`, which installs the C library
+too. On Windows, choose a triplet for MinGW such as `x64-mingw-dynamic`, for the
+target and the host, because vcpkg uses MSVC by default. The
+[README of the registry](https://github.com/dirkjink/vcpkg-registry#use-the-ports)
+has the command.
 
 ## Print a backtrace
 

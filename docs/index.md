@@ -13,6 +13,7 @@ says why it was renamed.
 | [Usage guide](usage.md) | how to link the library, print backtraces and handle crashes, with examples |
 | [Testing guide](testing.md) | how to run the tests, what they cover, and how to add one |
 | [Toolset](TOOLSET.md) | the supported and tested versions of platforms, compilers and tools |
+| [Release 1.2.0](releases/1.2.0.md) | support for the BSDs, and a correction for addresses near 0 |
 | [Release 1.1.0](releases/1.1.0.md) | what is new in the C++ library, and how to move over from its version 0.1 |
 | [Release 1.0.0](releases/1.0.0.md) | what is new compared with libbacktrace, how to move over, and the known limits |
 | [API reference](https://dirkjink.github.io/stacktrail/api/libstacktrail/) | generated with Doxygen from the public headers; for C++ see [libstacktrail-cpp](https://dirkjink.github.io/stacktrail/api/libstacktrail-cpp/) |

@@ -88,7 +88,7 @@ struct stacktrail_state {
   struct stacktrail_list_entry *syminfo_data;
   // The modules that were loaded, for stacktrail_module.
   struct stacktrail_list_entry *modules;
-  // For Windows: what is known of the DLLs that the program loads later.
+  // For Windows: what is needed to read modules later, or NULL.
   void *follower;
   // Whether initializing the file/line information failed.
   int fileline_initialization_failed;

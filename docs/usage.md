@@ -699,6 +699,10 @@ the program has unloaded it. What follows depends on the system:
   not read, so its addresses have no names. Loading and unloading ever new DLLs, or the same one at ever new
   addresses, takes more memory each time.
 
+On Windows, with or without THREADED, the first lookup reports what it has no memory for,
+and later ones read it. Only if it cannot read the names of the program itself, the state
+stays without any.
+
 A Windows plugin with its own copy of the library can be unloaded: the copy
 then no longer follows what is loaded. Its states end with it. Let no thread use one
 while the plugin is unloaded, as with any other code of the plugin.

@@ -957,7 +957,8 @@ struct coff_known_module {
 
 #  define COFF_LOADED_MAX 256u
 
-// What a threaded state needs to follow the DLLs that the program loads.
+// What a state needs to read modules later: those of which something was
+// missing and, in a threaded state for the program, the DLLs that it loads.
 // Each state has its own.
 
 struct coff_follower {
@@ -970,8 +971,12 @@ struct coff_follower {
   HMODULE loaded[COFF_LOADED_MAX];
   unsigned int number_loaded;
   unsigned int number_read;
+  // Whether something was missing when all modules were read at the start.
+  int is_start_incomplete;
   // The list only grows.
   struct coff_known_module *known;
+  // The first entry of the list: the module that the state was made for.
+  struct coff_known_module main_module;
 };
 
 static struct coff_follower *coff_followers;
@@ -1046,21 +1051,19 @@ static int coff_read_module(struct stacktrail_state *state, HMODULE handle,
 }
 
 // Read the module HANDLE unless FOLLOWER knows all of it.  FOLLOWER is NULL if
-// the state does not follow what is loaded.  IS_READ says that the caller has
-// read it.  Set *FOUND_SYM if there are symbols, and *FILELINE_FN if there is
-// debug info.  Return 0 if something was missing for a reason that can be gone
-// later, so that it is worth another try, and else 1.
+// there was no memory for it.  Set *FOUND_SYM if there are symbols, and
+// *FILELINE_FN if there is debug info.  Return 0 if something was missing for a
+// reason that can be gone later, so that it is worth another try, and else 1.
 
 static int coff_add_module(struct stacktrail_state *state,
                            struct coff_follower *follower, HMODULE handle,
-                           int is_read,
                            stacktrail_error_callback error_callback, void *data,
                            fileline *fileline_fn, int *found_sym) {
   struct coff_parts parts = {0, 0, 0};
   struct coff_parts old_parts;
   struct coff_known_module *known = NULL;
   wchar_t path_now[MAX_PATH];
-  int is_done = 1;
+  int is_done;
 
   if (follower != NULL) {
     wchar_t path[MAX_PATH];
@@ -1088,12 +1091,10 @@ static int coff_add_module(struct stacktrail_state *state,
   }
 
   old_parts = parts;
-  if (!is_read) {
-    is_done = coff_read_module(state, handle, error_callback, data, fileline_fn,
-                               &parts);
-    if (parts.has_symbols) {
-      *found_sym = 1;
-    }
+  is_done = coff_read_module(state, handle, error_callback, data, fileline_fn,
+                             &parts);
+  if (parts.has_symbols) {
+    *found_sym = 1;
   }
   if (known == NULL) {
     return is_done;
@@ -1114,8 +1115,8 @@ static int coff_add_module(struct stacktrail_state *state,
   return is_done;
 }
 
-// Read all loaded modules like coff_add_module.  The caller has read
-// MAIN_HANDLE.  Return 0 if another try can find more, and else 1.
+// Read all loaded modules except MAIN_HANDLE like coff_add_module.  Return 0 if
+// another try can find more, and else 1.
 
 static int coff_add_modules(struct stacktrail_state *state,
                             struct coff_follower *follower,
@@ -1154,19 +1155,20 @@ static int coff_add_modules(struct stacktrail_state *state,
   }
 
   for (i = 0; i < needed / sizeof *modules; ++i) {
-    // The file of the caller can have another spelling of the path.
-    is_done &= coff_add_module(state, follower, modules[i],
-                               (uintptr_t)modules[i] == main_handle,
-                               error_callback, data, fileline_fn, found_sym);
+    if ((uintptr_t)modules[i] != main_handle) {
+      is_done &= coff_add_module(state, follower, modules[i], error_callback,
+                                 data, fileline_fn, found_sym);
+    }
   }
 
   stacktrail_free(state, modules, size, error_callback, data);
   return is_done;
 }
 
-// Read the DLLs that were loaded since the last lookup.  Return whether there
-// were symbols in them.  Errors are ignored: a lookup does not fail because of
-// a DLL that has nothing to do with it.
+// Read the DLLs that were loaded since the last lookup, and what was missing
+// when others were read.  Return whether there were symbols in them.  Errors
+// are ignored: a lookup does not fail because of a DLL that has nothing to do
+// with it.
 
 static int coff_update(struct stacktrail_state *state) {
   struct coff_follower *follower;
@@ -1177,39 +1179,39 @@ static int coff_update(struct stacktrail_state *state) {
   fileline fileline_fn;
   int found_sym = 0;
   int is_done = 1;
+  int is_start_incomplete;
 
-  // Only a threaded state has a follower.
-  if (!state->threaded) {
-    return 0;
-  }
   follower = stacktrail_atomic_load_pointer(&state->follower);
   if (follower == NULL) {
     return 0;
   }
   first = stacktrail_atomic_load_int(&follower->number_read);
   end = stacktrail_atomic_load_int(&follower->number_loaded);
-  if (first == end) {
+  is_start_incomplete =
+      stacktrail_atomic_load_int(&follower->is_start_incomplete);
+  if (first == end && !is_start_incomplete) {
     return 0;
   }
 
   // The numbers may wrap around.
-  if (end - first <= COFF_LOADED_MAX) {
+  if (!is_start_incomplete && end - first <= COFF_LOADED_MAX) {
     for (i = first; i != end; ++i) {
       is_done &= coff_add_module(state, follower,
                                  stacktrail_atomic_load_pointer(
                                      &follower->loaded[i % COFF_LOADED_MAX]),
-                                 0, stacktrail_ignore_error, NULL, &fileline_fn,
+                                 stacktrail_ignore_error, NULL, &fileline_fn,
                                  &found_sym);
     }
   }
   // Some handles were overwritten, maybe while they were read.
-  if (stacktrail_atomic_load_int(&follower->number_loaded) - first >
-      COFF_LOADED_MAX) {
+  if (is_start_incomplete ||
+      stacktrail_atomic_load_int(&follower->number_loaded) - first >
+          COFF_LOADED_MAX) {
     is_done = coff_add_modules(state, follower, 0, stacktrail_ignore_error,
                                NULL, &fileline_fn, &found_sym);
   }
   if (found_sym) {
-    stacktrail_atomic_store_pointer(&state->syminfo_fn, coff_syminfo);
+    stacktrail_store_syminfo_fn(state, coff_syminfo);
   }
 
   // The next lookup tries again; it finds out which modules are known.
@@ -1217,6 +1219,9 @@ static int coff_update(struct stacktrail_state *state) {
     return found_sym;
   }
 
+  if (is_start_incomplete) {
+    stacktrail_atomic_store_int(&follower->is_start_incomplete, 0);
+  }
   // Another thread may have read more.
   do {
     read = stacktrail_atomic_load_int(&follower->number_read);
@@ -1258,16 +1263,35 @@ static VOID CALLBACK dll_notification(ULONG reason,
   (void)stacktrail_sync_fetch_and_add(&follower->number_loaded, 1);
 }
 
-// Give STATE a follower and ask Windows to call dll_notification for it.
-// Without this, only the DLLs that are loaded later are missing, so this is
-// not an error, except that a lack of memory is reported.
+// Give STATE a follower, unless another thread has done so.  Return whether
+// this call did it.  A lack of memory is reported, but no error: without a
+// follower, the state only does not read anything later.
 
-static void coff_follow(struct stacktrail_state *state,
-                        stacktrail_error_callback error_callback, void *data) {
+static int coff_create_follower(struct stacktrail_state *state,
+                                stacktrail_error_callback error_callback,
+                                void *data) {
+  struct coff_follower *follower;
+
+  follower = ((struct coff_follower *)stacktrail_alloc(state, sizeof *follower,
+                                                       error_callback, data));
+  if (follower == NULL) {
+    return 0;
+  }
+  memset(follower, 0, sizeof *follower);
+  if (!stacktrail_sync_bool_compare_and_swap(&state->follower, NULL,
+                                             follower)) {
+    stacktrail_free(state, follower, sizeof *follower, error_callback, data);
+    return 0;
+  }
+  return 1;
+}
+
+// Ask Windows to call dll_notification for FOLLOWER.  If this fails, the
+// follower gets no DLLs, which is not an error.
+
+static void coff_follow(struct coff_follower *follower) {
   HMODULE nt_dll_handle;
   LDR_REGISTER_FUNCTION register_func;
-  LDR_UNREGISTER_FUNCTION unregister_func;
-  struct coff_follower *follower;
 
   nt_dll_handle = GetModuleHandleW(L"ntdll.dll");
   if (nt_dll_handle == NULL) {
@@ -1277,29 +1301,10 @@ static void coff_follow(struct stacktrail_state *state,
   // Never register what cannot be undone, see unregister_dll_notifications.
   register_func =
       (void *)GetProcAddress(nt_dll_handle, "LdrRegisterDllNotification");
-  unregister_func =
+  follower->unregister_func =
       (void *)GetProcAddress(nt_dll_handle, "LdrUnregisterDllNotification");
-  if (register_func == NULL || unregister_func == NULL) {
-    return;
-  }
-
-  follower = ((struct coff_follower *)stacktrail_alloc(state, sizeof *follower,
-                                                       error_callback, data));
-  if (follower == NULL) {
-    return;
-  }
-  memset(follower, 0, sizeof *follower);
-  follower->unregister_func = unregister_func;
-
-  // Another thread may initialize STATE at the same time.
-  if (!stacktrail_sync_bool_compare_and_swap(&state->follower, NULL,
-                                             follower)) {
-    stacktrail_free(state, follower, sizeof *follower, error_callback, data);
-    return;
-  }
-
-  // If this fails, the follower gets no DLLs.
-  if (register_func(0, &dll_notification, follower, &follower->cookie) != 0) {
+  if (register_func == NULL || follower->unregister_func == NULL ||
+      register_func(0, &dll_notification, follower, &follower->cookie) != 0) {
     return;
   }
 
@@ -1307,6 +1312,88 @@ static void coff_follow(struct stacktrail_state *state,
     follower->next = stacktrail_atomic_load_pointer(&coff_followers);
   } while (!stacktrail_sync_bool_compare_and_swap(&coff_followers,
                                                   follower->next, follower));
+}
+
+// Release the follower of STATE, which has no threads.
+
+static void coff_release_follower(struct stacktrail_state *state,
+                                  stacktrail_error_callback error_callback,
+                                  void *data) {
+  struct coff_follower *follower = (struct coff_follower *)state->follower;
+  struct coff_known_module *known = follower->known;
+
+  while (known != NULL) {
+    struct coff_known_module *next = known->next;
+
+    if (known != &follower->main_module) {
+      stacktrail_free(state, known, sizeof *known, error_callback, data);
+    }
+    known = next;
+  }
+  stacktrail_free(state, follower, sizeof *follower, error_callback, data);
+  state->follower = NULL;
+}
+
+// Read the file DESCRIPTOR of the module MAIN_HANDLE and all other modules like
+// stacktrail_initialize.
+
+static int coff_initialize_modules(struct stacktrail_state *state,
+                                   int descriptor, uintptr_t main_handle,
+                                   stacktrail_error_callback error_callback,
+                                   void *data, fileline *fileline_fn,
+                                   int *found_sym) {
+  struct coff_module_errors errors = {error_callback, data, 0};
+  struct coff_parts parts = {0, 0, 0};
+  struct coff_follower *follower;
+  int is_new;
+  int is_done;
+  int ret;
+
+  // Before anything is read: without a note of what is in the lists, nothing
+  // can be read again.
+  is_new = coff_create_follower(state, error_callback, data);
+  follower = stacktrail_atomic_load_pointer(&state->follower);
+
+  ret = coff_add(state, descriptor, coff_module_error, &errors, fileline_fn,
+                 &parts, main_handle);
+  // The symbols are in the list even if a later step failed.
+  if (!ret && !parts.has_symbols) {
+    return 0;
+  }
+  *found_sym = parts.has_symbols;
+  is_done = !errors.is_temporary ||
+            (parts.has_segment && parts.has_symbols && parts.has_debug_info);
+
+  if (is_new) {
+    struct coff_known_module *known = &follower->main_module;
+
+    known->handle = (HMODULE)main_handle;
+    known->is_incomplete = !is_done;
+    known->parts = parts;
+    // The file can have another spelling of the path.
+    if (coff_module_path(known->handle, known->path)) {
+      coff_remember(follower, known);
+    }
+    // A state for the symbols of a DLL does not follow what the program loads.
+    // Another thread can load a DLL at any time, so STATE must allow for
+    // threads, and this comes before the modules are listed.
+    if (state->threaded && main_handle == (uintptr_t)GetModuleHandle(NULL)) {
+      coff_follow(follower);
+    }
+  }
+
+  is_done &= coff_add_modules(state, follower, main_handle, error_callback,
+                              data, fileline_fn, found_sym);
+  if (follower != NULL) {
+    if (!is_done) {
+      // What was missing is reported now, and later lookups read it.
+      stacktrail_atomic_store_int(&follower->is_start_incomplete, 1);
+    } else if (!state->threaded) {
+      // Nothing is left to be read.
+      coff_release_follower(state, error_callback, data);
+    }
+  }
+  return 1;
 }
 
 // Runs when the module with this copy of libstacktrail is unloaded, which can
@@ -1381,59 +1468,63 @@ void stacktrail_update_modules(struct stacktrail_state *state,
   (void)coff_update(state);
 }
 
-// Initialize the backtrace data we need from a PE/COFF executable: its symbols
-// and debug info and, on Windows, those of the loaded DLLs, unless the state is
-// for a single file.
+// Read only the file DESCRIPTOR, like stacktrail_initialize.
 
-int stacktrail_initialize(struct stacktrail_state *state,
-                          const char *filename ATTRIBUTE_UNUSED, int descriptor,
-                          stacktrail_error_callback error_callback, void *data,
-                          fileline *fileline_fn) {
-  int ret;
-  int found_sym;
+static int coff_initialize_file(struct stacktrail_state *state,
+                                const char *filename ATTRIBUTE_UNUSED,
+                                int descriptor,
+                                stacktrail_error_callback error_callback,
+                                void *data, fileline *fileline_fn,
+                                int *found_sym) {
   struct coff_parts parts = {0, 0, 0};
-  fileline coff_fileline_fn = coff_nodebug;
-  // The module of the file DESCRIPTOR, or 0 without Windows or
-  // with a state for a single file.
+  // The module of the file, or 0 without Windows or with a state for a single
+  // file.
   uintptr_t module_handle = 0;
+  int ret;
 
 #ifdef HAVE_WINDOWS_H
   if (!state->file_only) {
     module_handle = (uintptr_t)coff_module_handle(filename);
   }
 #endif
-
-  ret = coff_add(state, descriptor, error_callback, data, &coff_fileline_fn,
-                 &parts, module_handle);
-  found_sym = parts.has_symbols;
+  ret = coff_add(state, descriptor, error_callback, data, fileline_fn, &parts,
+                 module_handle);
+  *found_sym = parts.has_symbols;
   // The symbols are in the list even if a later step failed.
-  if (!ret && !found_sym) {
-    return 0;
-  }
+  return ret || parts.has_symbols;
+}
+
+// Initialize the backtrace data we need from a PE/COFF executable: its symbols
+// and debug info and, on Windows, those of the loaded DLLs, unless the state is
+// for a single file.
+
+int stacktrail_initialize(struct stacktrail_state *state, const char *filename,
+                          int descriptor,
+                          stacktrail_error_callback error_callback, void *data,
+                          fileline *fileline_fn) {
+  int ret;
+  int found_sym = 0;
+  fileline coff_fileline_fn = coff_nodebug;
 
 #ifdef HAVE_PSAPI_H
   if (!state->file_only) {
-    struct coff_follower *follower = NULL;
-
-    // A state for the symbols of a DLL does not follow what the program loads.
-    // Another thread can load one at any time, so STATE must allow for
-    // threads.  Do this before the modules are listed: another thread can load
-    // a DLL at any time.
-    if (state->threaded && module_handle == (uintptr_t)GetModuleHandle(NULL)) {
-      coff_follow(state, error_callback, data);
-      follower = stacktrail_atomic_load_pointer(&state->follower);
-    }
-    // What cannot be read now is reported, and not tried again.
-    (void)coff_add_modules(state, follower, module_handle, error_callback, data,
-                           &coff_fileline_fn, &found_sym);
+    ret = coff_initialize_modules(
+        state, descriptor, (uintptr_t)coff_module_handle(filename),
+        error_callback, data, &coff_fileline_fn, &found_sym);
+  } else
+#endif
+  {
+    ret = coff_initialize_file(state, filename, descriptor, error_callback,
+                               data, &coff_fileline_fn, &found_sym);
   }
-#endif  // defined(HAVE_PSAPI_H)
+  if (!ret) {
+    return 0;
+  }
 
   *fileline_fn = stacktrail_publish(state, found_sym, coff_syminfo, coff_nosyms,
                                     coff_fileline_fn, coff_nodebug);
 #ifdef HAVE_PSAPI_H
-  if (state->threaded &&
-      stacktrail_atomic_load_pointer(&state->follower) != NULL) {
+  if (stacktrail_atomic_load_pointer(&state->follower) != NULL) {
     *fileline_fn = coff_follow_fileline;
   }
 #endif

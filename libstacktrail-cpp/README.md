@@ -80,6 +80,10 @@ target_link_libraries(app PRIVATE stacktrail::stacktrail-cpp)
 
 Compile your program with `-g`, otherwise the files and lines are missing.
 
+On a Mac with Apple silicon, code that is compiled with `-fno-exceptions` also needs `-funwind-tables`, otherwise its
+traces are empty or end too early. CMake adds the option to every target that links `stacktrail::stacktrail-cpp`. Add it
+yourself if you build without CMake, and for other libraries in your program that are compiled with `-fno-exceptions`.
+
 ## More
 
 - [Usage guide](../docs/usage.md#c-programs): all functions, and what to watch out for

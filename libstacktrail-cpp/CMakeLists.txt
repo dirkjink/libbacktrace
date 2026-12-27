@@ -12,7 +12,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_CURRENT_BINARY_DIR)
                       "and CMakeFiles/, then configure with -B <dir> or a preset.")
 endif()
 
-project(libstacktrail-cpp VERSION 0.1.0
+project(libstacktrail-cpp VERSION 0.2.0
   DESCRIPTION "Stack traces for C++17 with the interface of std::stacktrace"
   LANGUAGES CXX)
 

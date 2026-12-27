@@ -17,7 +17,7 @@ if(PROJECT_IS_TOP_LEVEL)
 endif()
 # In-tree the alias already exists; standalone it comes from the package.
 if(NOT TARGET stacktrail::stacktrail-cpp)
-  find_package(libstacktrail-cpp 0.1 CONFIG REQUIRED)
+  find_package(libstacktrail-cpp 0.2 CONFIG REQUIRED)
 endif()
 find_package(Threads REQUIRED)
 
@@ -55,6 +55,12 @@ endfunction()
 # The header has more in newer standards: <=> and std::format.
 foreach(standard IN ITEMS 17 20 23)
   libstacktrail_cpp_add_functional_test(basics ${standard} libstacktrail-cpp-tests.basics.cxx${standard})
+endforeach()
+# Programs without exceptions can use the header, too.
+foreach(standard IN ITEMS 17 23)
+  libstacktrail_cpp_add_functional_test(
+    no_exceptions ${standard} libstacktrail-cpp-tests.no_exceptions.cxx${standard})
+  target_compile_options(libstacktrail-cpp-tests.no_exceptions.cxx${standard} PRIVATE -fno-exceptions)
 endforeach()
 libstacktrail_cpp_add_functional_test(threads 17 libstacktrail-cpp-tests.threads)
 target_link_libraries(libstacktrail-cpp-tests.threads PRIVATE Threads::Threads)

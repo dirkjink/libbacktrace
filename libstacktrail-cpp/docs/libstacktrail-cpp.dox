@@ -17,7 +17,7 @@
 /// In CMake:
 ///
 /// \code{.cmake}
-/// find_package(libstacktrail-cpp 0.1 CONFIG REQUIRED)
+/// find_package(libstacktrail-cpp 0.2 CONFIG REQUIRED)
 /// target_link_libraries(app PRIVATE stacktrail::stacktrail-cpp)
 /// \endcode
 ///

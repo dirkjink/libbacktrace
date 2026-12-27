@@ -6,12 +6,16 @@
 
 /// \file
 /// \brief Stack traces with the interface of `std::stacktrace` from C++23.
+///
+/// The namespace `stacktrail::details` is not part of the interface. It can
+/// change in every version.
 
 #include <libstacktrail-cpp/export.hpp>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <iterator>
 #include <limits>
@@ -19,6 +23,7 @@
 #include <optional>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -39,6 +44,9 @@
 namespace stacktrail {
 
 /// \brief A function at an address, with its place in the source code.
+///
+/// Later versions can add members at the end. So use the names of the members,
+/// not structured bindings, which need the exact number.
 struct stacktrace_frame {
   /// \brief The readable name of the function; empty if it is not known.
   std::string description;
@@ -46,9 +54,16 @@ struct stacktrace_frame {
   std::string source_file;
   /// \brief The line in the source file; 0 if it is not known.
   std::uint_least32_t source_line{0};
+  /// \brief The distance of the address from the start of its symbol, as in the
+  /// text `main+0x1b`. Only the function that contains the address has one, not
+  /// those inlined into it; empty if there is no symbol. Compilers can split a
+  /// function: then it is the distance from the start of the part.
+  std::optional<std::uintptr_t> symbol_offset;
 };
 
 /// \brief A place in the file of the program or of a shared library.
+///
+/// Later versions can add members at the end, as for stacktrace_frame.
 struct module_address {
   /// \brief The path of the file.
   std::string path;
@@ -383,9 +398,12 @@ class basic_stacktrace {
   // Enough for most traces, so that these need one allocation.
   static constexpr std::size_t initial_capacity{32};
 
+  // With -fno-exceptions, a lack of memory ends the program here.
   static bool append(void* trace, std::uintptr_t address) noexcept {
     auto& entries = static_cast<basic_stacktrace*>(trace)->entries_;
+#ifdef __cpp_exceptions
     try {
+#endif
       if (entries.empty()) {
         // An allocator can have less room.
         entries.reserve(
@@ -393,9 +411,11 @@ class basic_stacktrace {
       }
       entries.push_back(stacktrace_entry::from_native_handle(address));
       return true;
+#ifdef __cpp_exceptions
     } catch (...) {
       return false;
     }
+#endif
   }
 
   entry_vector entries_;
@@ -551,27 +571,91 @@ std::ostream& operator<<(std::ostream& stream,
 
 /// \brief The type of a function that is told why something could not be looked
 /// up.
+/// \param data The pointer that was given to set_error_handler().
 /// \param message The reason; valid during the call only.
 /// \param error_number An `errno` value, or 0 or -1 if there is none. -1 stands
 /// for missing debug information or a missing symbol table.
-using error_handler = void (*)(const char* message, int error_number) noexcept;
+using error_handler = void (*)(void* data, const char* message,
+                               int error_number) noexcept;
+
+/// \brief An error handler with the pointer that it gets.
+struct error_handler_registration {
+  /// \brief The function, or nullptr for none.
+  error_handler handler{nullptr};
+  /// \brief The pointer that is passed to it.
+  void* data{nullptr};
+};
 
 /// \brief Sets the function that is told about errors. Without one, they are
 /// ignored, as by `std::stacktrace` of GCC. Not in the C++ standard.
 ///
 /// Set it before the first lookup, which reports the modules that cannot be
-/// read. Any thread may call the handler, also the previous one for a moment
-/// after it was replaced, so both must stay valid. A handler may use this
-/// library itself, but what fails there calls it again.
+/// read. There is one handler for the whole program, and any thread may call
+/// it, also several at once. The previous one may still be called for a moment
+/// after it was replaced. So a handler and what its pointer refers to must stay
+/// valid even then, best until the program ends. A handler may use this library
+/// itself, but what fails there calls it again.
 /// \param handler The function, or nullptr for none.
-/// \return The previous handler.
-LIBSTACKTRAIL_CPP_EXPORT error_handler
-set_error_handler(error_handler handler) noexcept;
+/// \param data A pointer that the handler gets with every call, for example to
+/// a logger. The library does not use it.
+/// \return The previous handler with its pointer, to set it again later.
+LIBSTACKTRAIL_CPP_EXPORT error_handler_registration
+set_error_handler(error_handler handler, void* data = nullptr) noexcept;
 
 /// \brief Whether functions and lines can be looked up on this system. If not,
 /// current() may still work. Not in the C++ standard.
 /// \return True if they can.
 [[nodiscard]] LIBSTACKTRAIL_CPP_EXPORT bool is_supported() noexcept;
+
+#ifdef __cpp_lib_format
+namespace details {
+
+// Not constexpr, so that a wrong format in the source code does not compile.
+[[noreturn]] inline void throw_format_error(const char* message) {
+#  ifdef __cpp_exceptions
+  throw std::format_error(message);
+#  else
+  static_cast<void>(message);
+  std::abort();
+#  endif
+}
+
+// Whether a format has only a fill character, an alignment and a width, which
+// is what the C++ standard allows for an entry. It need not be valid.
+[[nodiscard]] constexpr bool has_only_width(std::string_view format) noexcept {
+  const auto is_alignment = [](char letter) {
+    return letter == '<' || letter == '>' || letter == '^';
+  };
+  if (format.empty() || format.front() == '}') {
+    return true;
+  }
+  // The fill character can have several bytes in UTF-8.
+  constexpr unsigned int kind_of_byte{0xC0};
+  constexpr unsigned int next_byte{0x80};
+  std::size_t position{1};
+  while (position < format.size() &&
+         (static_cast<unsigned char>(format[position]) & kind_of_byte) ==
+             next_byte) {
+    ++position;
+  }
+  if (position < format.size() && is_alignment(format[position])) {
+    ++position;
+  } else {
+    position = is_alignment(format.front()) ? 1 : 0;
+  }
+  // The width is a number or, as in "{:{}}", another argument.
+  if (position < format.size() && format[position] == '{') {
+    position = format.find('}', position);
+    position =
+        position == std::string_view::npos ? format.size() : position + 1;
+  } else {
+    position = format.find_first_not_of("0123456789", position);
+  }
+  return position >= format.size() || format[position] == '}';
+}
+
+}  // namespace details
+#endif
 
 }  // namespace stacktrail
 
@@ -609,10 +693,21 @@ struct hash<stacktrail::basic_stacktrace<Allocator>> {
 };
 
 #ifdef __cpp_lib_format
-/// \brief Formats an entry like to_string(). Takes the format of a string, for
-/// example `{:>80}`.
+/// \brief Formats an entry like to_string(). As in the C++ standard, the format
+/// can have a fill character, an alignment and a width, for example `{:>80}`.
 template <>
 struct formatter<stacktrail::stacktrace_entry> : std::formatter<std::string> {
+  /// \brief Reads the format.
+  /// \param context The context.
+  /// \return The end of the format.
+  constexpr auto parse(std::format_parse_context& context) {
+    if (!stacktrail::details::has_only_width(
+            std::string_view(context.begin(), context.end()))) {
+      stacktrail::details::throw_format_error(
+          "the format of a stack trace entry can only have a width");
+    }
+    return std::formatter<std::string>::parse(context);
+  }
   /// \brief Writes the text.
   /// \param entry The entry.
   /// \param context The context.
@@ -632,7 +727,8 @@ struct formatter<stacktrail::basic_stacktrace<Allocator>> {
   /// \return The end of the format.
   constexpr auto parse(std::format_parse_context& context) {
     if (context.begin() != context.end() && *context.begin() != '}') {
-      throw std::format_error("a stack trace has no format options");
+      stacktrail::details::throw_format_error(
+          "a stack trace has no format options");
     }
     return context.begin();
   }

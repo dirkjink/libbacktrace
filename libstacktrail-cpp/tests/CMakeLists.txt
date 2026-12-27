@@ -62,5 +62,37 @@ foreach(standard IN ITEMS 17 23)
     no_exceptions ${standard} libstacktrail-cpp-tests.no_exceptions.cxx${standard})
   target_compile_options(libstacktrail-cpp-tests.no_exceptions.cxx${standard} PRIVATE -fno-exceptions)
 endforeach()
+option(LIBSTACKTRAIL_CPP_REQUIRE_STD_STACKTRACE
+  "Fail if the standard library has no std::stacktrace to compare with" OFF)
+# The comparison with std::stacktrace, which not every standard library has.
+# With GCC, it is in a library of its own, whose name depends on the version.
+if(LIBSTACKTRAIL_CPP_TESTS_SUPPORTED)
+  include(CheckCXXSourceCompiles)
+  set(libstacktrail_cpp_standard_libraries "")
+  foreach(library IN ITEMS stdc++exp stdc++_libbacktrace)
+    string(MAKE_C_IDENTIFIER "LIBSTACKTRAIL_CPP_HAS_${library}" has_library)
+    block()
+      # A project can set an older standard, which the check would use.
+      set(CMAKE_CXX_STANDARD 23)
+      set(CMAKE_REQUIRED_LIBRARIES ${library})
+      check_cxx_source_compiles("
+        #include <stacktrace>
+        int main() { return static_cast<int>(std::stacktrace::current().at(0).source_line()); }"
+        ${has_library})
+    endblock()
+    if(${has_library})
+      set(libstacktrail_cpp_standard_libraries ${library})
+      break()
+    endif()
+  endforeach()
+  if(libstacktrail_cpp_standard_libraries)
+    libstacktrail_cpp_add_functional_test(standard 23 libstacktrail-cpp-tests.standard)
+    target_link_libraries(libstacktrail-cpp-tests.standard PRIVATE ${libstacktrail_cpp_standard_libraries})
+  elseif(LIBSTACKTRAIL_CPP_REQUIRE_STD_STACKTRACE)
+    message(FATAL_ERROR "libstacktrail-cpp: no std::stacktrace to compare with")
+  else()
+    message(STATUS "libstacktrail-cpp: no std::stacktrace, the comparison with it is skipped")
+  endif()
+endif()
 libstacktrail_cpp_add_functional_test(threads 17 libstacktrail-cpp-tests.threads)
 target_link_libraries(libstacktrail-cpp-tests.threads PRIVATE Threads::Threads)

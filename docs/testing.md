@@ -244,7 +244,9 @@ ctest --test-dir build/tests
 `stacktrace.hpp` and of the demangler, and functional tests in
 `libstacktrail-cpp/tests/`. The test `basics` is compiled as C++17, C++20 and C++23,
 because the header has more in newer standards, and `no_exceptions` with
-`-fno-exceptions`. The tests do not ask the library whether
+`-fno-exceptions`. The test `standard` compares the library with `std::stacktrace`, if the
+compiler has it; `-DLIBSTACKTRAIL_CPP_REQUIRE_STD_STACKTRACE=ON` makes that an error
+otherwise. The tests do not ask the library whether
 it supports the system, they check it. For a build without an unwinder, set
 `-DLIBSTACKTRAIL_CPP_TESTS_SUPPORTED=OFF`. That is the default if `LIBSTACKTRAIL_PLATFORM`
 selects the reader for the object files of another system.

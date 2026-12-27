@@ -285,8 +285,12 @@ Windows. Functions always work.
 
 ## Print a backtrace when the program crashes
 
-A signal handler may call only async-signal-safe functions. That has four
-consequences:
+A signal can interrupt the program anywhere, even while it holds a lock, for
+example inside `malloc()` or `dlopen()`. If the handler then calls a function
+that needs the same lock, it waits forever: the lock is released only by the code
+that the handler has interrupted. The program hangs instead of printing a
+backtrace. Functions without this problem are called async-signal-safe, and a
+handler may call only those. That has four consequences:
 
 1. **Take one backtrace before installing the handler.** The first one loads
    the debug information and calls `dl_iterate_phdr()`, which is not

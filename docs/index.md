@@ -13,6 +13,7 @@ says why it was renamed.
 | [Usage guide](usage.md) | how to link the library, print backtraces and handle crashes, with examples |
 | [Testing guide](testing.md) | how to run the tests, what they cover, and how to add one |
 | [Toolset](TOOLSET.md) | the supported and tested versions of platforms, compilers and tools |
+| [Release 1.0.0](releases/1.0.0.md) | what is new compared with libbacktrace, how to move over, and the known limits |
 | [API reference](https://dirkjink.github.io/stacktrail/api/libstacktrail/) | generated with Doxygen from the public headers; for C++ see [libstacktrail-cpp](https://dirkjink.github.io/stacktrail/api/libstacktrail-cpp/) |
 | [Test evidence](tests/test-evidence.md) | every test of the latest run on `master`, with its rationale |
 | [Coverage report](https://dirkjink.github.io/stacktrail/coverage/) | line and branch coverage of the library's code |

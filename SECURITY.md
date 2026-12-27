@@ -2,8 +2,8 @@
 
 ## Supported versions
 
-There is no release yet. Security fixes go into `master`. From the first
-release on, only the latest release receives fixes.
+Only the latest release receives security fixes, as a new release. They go
+into `master` first. Older releases get none.
 
 ## Reporting a vulnerability
 

@@ -19,23 +19,18 @@
 
 enum { START = 0x1000, INLINED = START + 0x24 };
 
-// A state with the units of SECTIONS, which stay in use. The other file of
-// the debug information, ALTERNATE, may be null.
-static struct stacktrail_state *read_units(
-    const struct dwarf_unit_sections *sections,
-    const struct dwarf_unit_sections *alternate, int is_big, int flags,
-    struct lookup *result) {
+// Read the units of SECTIONS, which stay in use, into DWARF_STATE. The other
+// file of the debug information, ALTERNATE, may be null.
+static int read_into(struct stacktrail_state *dwarf_state,
+                     const struct dwarf_unit_sections *sections,
+                     const struct dwarf_unit_sections *alternate, int is_big,
+                     struct lookup *result) {
   const struct dwarf_unit_sections *const all[] = {alternate, sections};
   struct stacktrail_base_address base_address;
   struct dwarf_data *alternate_data = NULL;
-  struct stacktrail_state *dwarf_state;
   fileline fileline_fn = NULL;
 
   memset(&base_address, 0, sizeof base_address);
-  dwarf_state = stacktrail_create_state(NULL, flags, lookup_on_error, result);
-  if (dwarf_state == NULL) {
-    return NULL;
-  }
   for (size_t i = 0; i < 2; ++i) {
     struct dwarf_sections data;
 
@@ -50,11 +45,24 @@ static struct stacktrail_state *read_units(
                               i == 1 ? alternate_data : NULL, lookup_on_error,
                               result, &fileline_fn,
                               i == 0 ? &alternate_data : NULL)) {
-      return NULL;
+      return 0;
     }
   }
   dwarf_state->fileline_fn = fileline_fn;
-  return dwarf_state;
+  return 1;
+}
+
+static struct stacktrail_state *read_units(
+    const struct dwarf_unit_sections *sections,
+    const struct dwarf_unit_sections *alternate, int is_big, int flags,
+    struct lookup *result) {
+  struct stacktrail_state *const dwarf_state =
+      stacktrail_create_state(NULL, flags, lookup_on_error, result);
+
+  return dwarf_state != NULL &&
+                 read_into(dwarf_state, sections, alternate, is_big, result)
+             ? dwarf_state
+             : NULL;
 }
 
 static struct lookup look_up(const struct dwarf_unit_sections *sections,
@@ -391,6 +399,37 @@ static void test_discarded_function(void) {
   (void)add_unit(&sections, &options);
   result = look_up(&sections, NULL, 0, START + 4);
   check_plain_line("lines of a discarded function", &result);
+}
+
+// What the linker leaves of a discarded function starts at address 0. In a
+// running program, there is no code; a single file can have some.
+static void test_discarded_range(void) {
+  static struct dwarf_unit_sections sections;
+  struct unit_options options = plain_unit(4, START);
+  struct lookup result;
+  struct stacktrail_state *file_state;
+
+  options.ranges = RANGES_UNIT_BASE;
+  options.with_discarded_range = 1;
+  // The code begins where the discarded range ends.
+  check_unit("code behind a discarded range", &options, 0);
+
+  memset(&sections, 0, sizeof sections);
+  (void)add_unit(&sections, &options);
+  result = look_up(&sections, NULL, 0, 4);
+  check_frame("no unit at address 0", &result, 0, 1, "", 0, "");
+
+  memset(&result, 0, sizeof result);
+  file_state = stacktrail_create_state("file", STACKTRAIL_FLAG_FILE_ONLY,
+                                       lookup_on_error, &result);
+  if (file_state != NULL &&
+      read_into(file_state, &sections, NULL, 0, &result)) {
+    (void)stacktrail_pcinfo(file_state, 4, lookup_on_frame, lookup_on_error,
+                            &result);
+  }
+  // The unit has no lines there.
+  check_frame("a single file can have code at address 0", &result, 0, 1,
+              "/build/unit.c", 0, "");
 }
 
 // The line of the declaration in the first frame with STACKTRAIL_FLAG_MOREDATA.
@@ -934,7 +973,8 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   //   of 1, 2 and 3 bytes, numbers and references that lead nowhere, every form
   //   of a string, an address, a reference and a range list, names in another
   //   file, units inside each other, units that cannot be read next to one
-  //   that can, the end of a sequence of lines, a gap between two ranges, and
+  //   that can, the end of a sequence of lines, a gap between two ranges, what
+  //   is left of a function that the linker discarded, and
   //   the flags of the state. Then the same units, also those in the other
   //   file, cut off or changed at each byte, and, in the variant "alloc", with
   //   each allocation failing in turn.
@@ -966,6 +1006,7 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   test_nested_units();
   test_type_unit();
   test_discarded_function();
+  test_discarded_range();
   test_missing_lines();
   test_symbol_names();
   test_unusable_units();

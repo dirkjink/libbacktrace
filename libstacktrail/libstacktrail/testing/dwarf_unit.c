@@ -236,6 +236,14 @@ static void put_ranges_v4(struct builder *b, uint64_t low, uint64_t size) {
   uint64_t offset = 0;
 
   put_attribute(b, AT_RANGES, FORM_SEC_OFFSET, ranges->size);
+  if (b->options->with_discarded_range && size == b->options->size) {
+    object_file_put(ranges, UINT64_MAX, width);  // A base address follows.
+    object_file_put(ranges, 0, width);
+    object_file_put(ranges, 0, width);
+    object_file_put(ranges, low, width);
+    object_file_put(ranges, UINT64_MAX, width);
+    object_file_put(ranges, low, width);
+  }
   if (b->options->ranges != RANGES_UNIT_BASE) {
     // Not the start of the unit, so that a reader that ignores it is wrong.
     offset = 0x10;

@@ -46,9 +46,10 @@ DWARF debug information, and optimized code can have it too (`-O2 -g`).
 
 ### Install it with vcpkg
 
-The ports are not in the registry of vcpkg itself, but in
-[one of their own](https://github.com/dirkjink/vcpkg-registry). Name it in
-`vcpkg-configuration.json`, beside the `vcpkg.json` of your project:
+The ports are not in the registry of vcpkg itself, but in the
+[vcpkg registry of dirkjink](https://github.com/dirkjink/vcpkg-registry), the central
+one for the libraries of this GitHub account. Name it in `vcpkg-configuration.json`,
+beside the `vcpkg.json` of your project:
 
 ```json
 {

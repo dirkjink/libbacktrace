@@ -694,7 +694,8 @@ the program has unloaded it. What follows depends on the system:
   THREADED.
 - **On Windows, a state with the flag THREADED** also knows DLLs that are loaded
   after its first lookup. It reads them at the next one, which takes longer
-  then, or later if there was not enough memory. A DLL that is unloaded before that is
+  then. If there was not enough memory, for example only for the names, later lookups
+  read what is missing. A DLL that is unloaded before that is
   not read, so its addresses have no names. Loading and unloading ever new DLLs, or the same one at ever new
   addresses, takes more memory each time.
 

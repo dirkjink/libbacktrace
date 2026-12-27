@@ -559,11 +559,9 @@ if(WIN32 AND libstacktrail_platform STREQUAL "pecoff")
   add_dependencies(libstacktrail.pecoff.pecoff_dll.test libstacktrail_loaded_module)
 
   foreach(source IN ITEMS pecoff_follow pecoff_loader_lock pecoff_retry)
-    # The first test counts the allocations.
-    if(source STREQUAL "pecoff_follow")
+    # These tests count the allocations or let them fail.
+    if(source MATCHES "^pecoff_(follow|retry)$")
       set(library libstacktrail_instrumented_alloc)
-    elseif(source STREQUAL "pecoff_retry")
-      set(library libstacktrail_failing_mmap)
     else()
       set(library libstacktrail)
     endif()

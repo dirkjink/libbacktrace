@@ -539,36 +539,46 @@ static int coff_syminfo(
 enum { SIZE_OF_IMAGE_OFFSET = 56 };
 
 // Record the module HANDLE, whose file has the optional header OPT_HDR with
-// OPT_HDR_SIZE bytes and prefers the address IMAGE_BASE.
+// OPT_HDR_SIZE bytes and prefers the address IMAGE_BASE.  Return whether that
+// worked.
 
-static void coff_add_segment(struct stacktrail_state *state, HMODULE handle,
-                             const b_coff_optional_header *opt_hdr,
-                             size_t opt_hdr_size, uintptr_t image_base,
-                             stacktrail_error_callback error_callback,
-                             void *data) {
+static int coff_add_segment(struct stacktrail_state *state, HMODULE handle,
+                            const b_coff_optional_header *opt_hdr,
+                            size_t opt_hdr_size, uintptr_t image_base,
+                            stacktrail_error_callback error_callback,
+                            void *data) {
   char *filename;
 
   if (opt_hdr_size < SIZE_OF_IMAGE_OFFSET + 4) {
-    return;
+    return 0;
   }
   filename = stacktrail_module_path(state, handle, error_callback, data);
-  if (filename != NULL) {
-    (void)stacktrail_add_segment(
-        state, filename, NULL, (uintptr_t)handle,
-        coff_read4((const unsigned char *)opt_hdr + SIZE_OF_IMAGE_OFFSET),
-        image_base, error_callback, data);
-  }
+  return filename != NULL &&
+         stacktrail_add_segment(
+             state, filename, NULL, (uintptr_t)handle,
+             coff_read4((const unsigned char *)opt_hdr + SIZE_OF_IMAGE_OFFSET),
+             image_base, error_callback, data);
 }
 
 #endif  // defined(HAVE_WINDOWS_H)
 
+// The parts of a file that are in the lists of the state.
+
+struct coff_parts {
+  int has_segment;
+  int has_symbols;
+  int has_debug_info;
+};
+
 // Add the backtrace data for one PE/COFF file.  Returns 1 on success,
-// 0 on failure (in both cases descriptor is closed).  MODULE_HANDLE is the
-// address where the file is loaded, or 0 for the preferred one.
+// 0 on failure (in both cases descriptor is closed).  Leaves out what an
+// earlier call has added according to PARTS, and updates PARTS, also on
+// failure.  MODULE_HANDLE is the address where the file is loaded, or 0 for the
+// preferred one.
 
 static int coff_add(struct stacktrail_state *state, int descriptor,
                     stacktrail_error_callback error_callback, void *data,
-                    fileline *fileline_fn, int *found_sym, int *found_dwarf,
+                    fileline *fileline_fn, struct coff_parts *parts,
                     uintptr_t module_handle) {
   struct stacktrail_view fhdr_view;
   off_t fhdr_off;
@@ -601,9 +611,6 @@ static int coff_add(struct stacktrail_state *state, int descriptor,
   struct stacktrail_base_address module_base;
   struct stacktrail_base_address base_address;
   struct dwarf_sections dwarf_sections;
-
-  *found_sym = 0;
-  *found_dwarf = 0;
 
   sects_view_valid = 0;
   syms_view_valid = 0;
@@ -689,10 +696,10 @@ static int coff_add(struct stacktrail_state *state, int descriptor,
   }
 
 #ifdef HAVE_WINDOWS_H
-  if (module_handle != 0) {
-    coff_add_segment(state, (HMODULE)module_handle, opt_hdr,
-                     fhdr.size_of_optional_header, image_base.m, error_callback,
-                     data);
+  if (module_handle != 0 && !parts->has_segment) {
+    parts->has_segment = coff_add_segment(state, (HMODULE)module_handle,
+                                          opt_hdr, fhdr.size_of_optional_header,
+                                          image_base.m, error_callback, data);
   }
 #endif
 
@@ -780,7 +787,7 @@ static int coff_add(struct stacktrail_state *state, int descriptor,
     }
   }
 
-  if (syms_num != 0) {
+  if (syms_num != 0 && !parts->has_symbols) {
     struct coff_syminfo_data *sdata;
 
     // Use the address where the module was loaded, which differs from
@@ -804,7 +811,7 @@ static int coff_add(struct stacktrail_state *state, int descriptor,
       goto fail;
     }
 
-    *found_sym = 1;
+    parts->has_symbols = 1;
 
     stacktrail_list_append(state, &state->syminfo_data, &sdata->link);
 
@@ -819,7 +826,7 @@ static int coff_add(struct stacktrail_state *state, int descriptor,
     stacktrail_release_view(state, &syms_view, error_callback, data);
     syms_view_valid = 0;
   }
-  // Without symbols, only the names of the sections were in the string table.
+  // Without new symbols, only the names of the sections were needed.
   if (str_view_valid) {
     stacktrail_release_view(state, &str_view, error_callback, data);
     str_view_valid = 0;
@@ -845,7 +852,7 @@ static int coff_add(struct stacktrail_state *state, int descriptor,
       max_offset = end;
     }
   }
-  if (min_offset == 0 || max_offset == 0) {
+  if (min_offset == 0 || max_offset == 0 || parts->has_debug_info) {
     stacktrail_close(descriptor, error_callback, data);
     *fileline_fn = coff_nodebug;
     return 1;
@@ -888,7 +895,7 @@ static int coff_add(struct stacktrail_state *state, int descriptor,
     goto fail;
   }
 
-  *found_dwarf = 1;
+  parts->has_debug_info = 1;
 
   return 1;
 
@@ -931,11 +938,16 @@ static void coff_module_error(void *data, const char *msg, int errnum) {
   errors->error_callback(errors->data, msg, errnum);
 }
 
-// A module that was read, or whose file could not be read.
+// A module that was read, or whose file could not be read.  Other threads can
+// see it as soon as it is in the list, so it does not change any more.
 
 struct coff_known_module {
   struct coff_known_module *next;
   HMODULE handle;
+  // Whether something was missing that can be there later.  A module that is
+  // read again then gets a further entry.
+  int is_incomplete;
+  struct coff_parts parts;
   // Long paths are cut off.
   wchar_t path[MAX_PATH];
 };
@@ -975,96 +987,131 @@ static int coff_module_path(HMODULE handle, wchar_t *path) {
   return 1;
 }
 
-// Return whether the module HANDLE with PATH was read.  Another DLL may have
-// been loaded at the address of one that is gone.
+// Return what FOLLOWER knows about the module HANDLE with PATH, or NULL.
+// Another DLL may have been loaded at the address of one that is gone.
 
-static int coff_is_known(const struct coff_follower *follower, HMODULE handle,
-                         const wchar_t *path) {
-  struct coff_known_module *known;
+static const struct coff_known_module *coff_find_known(
+    const struct coff_follower *follower, HMODULE handle, const wchar_t *path) {
+  const struct coff_known_module *found = NULL;
+  const struct coff_known_module *known;
 
+  // The last entry comes first, but with several threads, it can be an
+  // incomplete one behind the complete one of another thread.
   for (known = stacktrail_atomic_load_pointer(&follower->known); known != NULL;
        known = known->next) {
     if (known->handle == handle && wcscmp(known->path, path) == 0) {
-      return 1;
+      if (!known->is_incomplete) {
+        return known;
+      }
+      if (found == NULL) {
+        found = known;
+      }
     }
   }
-  return 0;
+  return found;
 }
 
-static void coff_remember(struct stacktrail_state *state,
-                          struct coff_follower *follower, HMODULE handle,
-                          const wchar_t *path,
-                          stacktrail_error_callback error_callback,
-                          void *data) {
-  struct coff_known_module *known;
-
-  known = ((struct coff_known_module *)stacktrail_alloc(state, sizeof *known,
-                                                        error_callback, data));
-  if (known == NULL) {
-    return;
-  }
-  known->handle = handle;
-  memcpy(known->path, path, sizeof known->path);
+static void coff_remember(struct coff_follower *follower,
+                          struct coff_known_module *known) {
   do {
     known->next = stacktrail_atomic_load_pointer(&follower->known);
   } while (!stacktrail_sync_bool_compare_and_swap(&follower->known, known->next,
                                                   known));
 }
 
-// Read the module HANDLE unless FOLLOWER knows it.  FOLLOWER is NULL if the
-// state does not follow what is loaded.  IS_READ says that the caller has read
-// it.  Set *FOUND_SYM if there are symbols, and *FILELINE_FN if there is debug
-// info.  Return 0 if nothing was found for a reason that can be gone later, so
-// that it is worth another try, and else 1.
+// Read the file of the module HANDLE, except for what PARTS says that it was
+// read before, and update PARTS.  Return 0 if something was missing for a
+// reason that can be gone later, and else 1.
+
+static int coff_read_module(struct stacktrail_state *state, HMODULE handle,
+                            stacktrail_error_callback error_callback,
+                            void *data, fileline *fileline_fn,
+                            struct coff_parts *parts) {
+  struct coff_module_errors errors = {error_callback, data, 0};
+  const int had_debug_info = parts->has_debug_info;
+  fileline module_fileline_fn;
+  int descriptor;
+
+  descriptor =
+      stacktrail_open_module(state, handle, coff_module_error, &errors, NULL);
+  if (descriptor >= 0) {
+    (void)coff_add(state, descriptor, coff_module_error, &errors,
+                   &module_fileline_fn, parts, (uintptr_t)handle);
+    if (parts->has_debug_info && !had_debug_info) {
+      *fileline_fn = module_fileline_fn;
+    }
+  }
+  return !errors.is_temporary ||
+         (parts->has_segment && parts->has_symbols && parts->has_debug_info);
+}
+
+// Read the module HANDLE unless FOLLOWER knows all of it.  FOLLOWER is NULL if
+// the state does not follow what is loaded.  IS_READ says that the caller has
+// read it.  Set *FOUND_SYM if there are symbols, and *FILELINE_FN if there is
+// debug info.  Return 0 if something was missing for a reason that can be gone
+// later, so that it is worth another try, and else 1.
 
 static int coff_add_module(struct stacktrail_state *state,
                            struct coff_follower *follower, HMODULE handle,
                            int is_read,
                            stacktrail_error_callback error_callback, void *data,
                            fileline *fileline_fn, int *found_sym) {
-  wchar_t path[MAX_PATH];
+  struct coff_parts parts = {0, 0, 0};
+  struct coff_parts old_parts;
+  struct coff_known_module *known = NULL;
   wchar_t path_now[MAX_PATH];
+  int is_done = 1;
 
-  if (follower != NULL && (!coff_module_path(handle, path) ||
-                           coff_is_known(follower, handle, path))) {
-    return 1;
-  }
+  if (follower != NULL) {
+    wchar_t path[MAX_PATH];
+    const struct coff_known_module *old;
 
-  if (!is_read) {
-    struct coff_module_errors errors = {error_callback, data, 0};
-    int module_found_sym = 0;
-    int found_dwarf = 0;
-    int descriptor;
-
-    descriptor =
-        stacktrail_open_module(state, handle, coff_module_error, &errors, NULL);
-    if (descriptor >= 0) {
-      fileline module_fileline_fn;
-
-      coff_add(state, descriptor, coff_module_error, &errors,
-               &module_fileline_fn, &module_found_sym, &found_dwarf,
-               (uintptr_t)handle);
-      if (module_found_sym) {
-        *found_sym = 1;
-      }
-      if (found_dwarf) {
-        *fileline_fn = module_fileline_fn;
-      }
+    if (!coff_module_path(handle, path)) {
+      return 1;
     }
-    // What was found is in the lists and must not get there twice.
-    if (errors.is_temporary && !module_found_sym && !found_dwarf) {
+    old = coff_find_known(follower, handle, path);
+    if (old != NULL) {
+      if (!old->is_incomplete) {
+        return 1;
+      }
+      parts = old->parts;
+    }
+    // Before the module is read: without a note of what is in the lists, the
+    // next try would add it again.
+    known = ((struct coff_known_module *)stacktrail_alloc(
+        state, sizeof *known, error_callback, data));
+    if (known == NULL) {
       return 0;
     }
+    known->handle = handle;
+    memcpy(known->path, path, sizeof known->path);
+  }
+
+  old_parts = parts;
+  if (!is_read) {
+    is_done = coff_read_module(state, handle, error_callback, data, fileline_fn,
+                               &parts);
+    if (parts.has_symbols) {
+      *found_sym = 1;
+    }
+  }
+  if (known == NULL) {
+    return is_done;
   }
 
   // Not before it is read: another thread would go on without it.  Two
   // threads can read a module twice, which costs memory only.  And not if it
   // was unloaded in between: maybe another file was read, or none.
-  if (follower != NULL && coff_module_path(handle, path_now) &&
-      wcscmp(path, path_now) == 0) {
-    coff_remember(state, follower, handle, path, error_callback, data);
+  known->is_incomplete = !is_done;
+  known->parts = parts;
+  if ((is_done || memcmp(&parts, &old_parts, sizeof parts) != 0) &&
+      coff_module_path(handle, path_now) &&
+      wcscmp(known->path, path_now) == 0) {
+    coff_remember(follower, known);
+  } else {
+    stacktrail_free(state, known, sizeof *known, error_callback, data);
   }
-  return 1;
+  return is_done;
 }
 
 // Read all loaded modules like coff_add_module.  The caller has read
@@ -1344,7 +1391,7 @@ int stacktrail_initialize(struct stacktrail_state *state,
                           fileline *fileline_fn) {
   int ret;
   int found_sym;
-  int found_dwarf;
+  struct coff_parts parts = {0, 0, 0};
   fileline coff_fileline_fn = coff_nodebug;
   // The module of the file DESCRIPTOR, or 0 without Windows or
   // with a state for a single file.
@@ -1357,7 +1404,8 @@ int stacktrail_initialize(struct stacktrail_state *state,
 #endif
 
   ret = coff_add(state, descriptor, error_callback, data, &coff_fileline_fn,
-                 &found_sym, &found_dwarf, module_handle);
+                 &parts, module_handle);
+  found_sym = parts.has_symbols;
   // The symbols are in the list even if a later step failed.
   if (!ret && !found_sym) {
     return 0;

@@ -10,6 +10,8 @@
 #include <libstacktrail/testing/object_file.h>
 #include <libstacktrail/testing/testlib.h>
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,6 +75,7 @@ struct elf_file {
 // What the system lists first: the program, which most systems give no name.
 static const char *program_name = "";
 static uintptr_t program_address;
+static int omit_program;
 // The file that is loaded in addition to the program, or NULL, and its address.
 static const char *module_path;
 static uintptr_t module_address;
@@ -88,6 +91,9 @@ int libstacktrail_test_modules(int (*callback)(struct dl_phdr_info *, size_t,
   struct dl_phdr_info info;
   int status;
 
+  if (omit_program) {
+    return 0;
+  }
   memset(&info, 0, sizeof info);
   info.dlpi_name = program_name;
   info.dlpi_addr = program_address;
@@ -561,6 +567,34 @@ static void test_module(const char *path) {
   object_file_remove(name);
 }
 
+// Even a successful iteration need not have supplied a load address.
+static void test_missing_program(const char *path) {
+  struct object_file program = symbols_file();
+  struct lookup result = {0};
+  struct stacktrail_state *test_state;
+  fileline lines = NULL;
+  int descriptor;
+
+  object_file_set(&program, HEADER_TYPE, 3, 2);  // ET_DYN
+  object_file_write(&program, path);
+  test_state = stacktrail_create_state(path, 0, lookup_on_error, &result);
+  descriptor = stacktrail_open(path, lookup_on_error, &result, NULL);
+  check_that("open the PIE", descriptor >= 0 && test_state != NULL);
+  if (descriptor >= 0 && test_state != NULL) {
+    omit_program = 1;
+    check_that("the load address is missing",
+               !stacktrail_initialize(test_state, path, descriptor,
+                                      lookup_on_error, &result, &lines));
+    omit_program = 0;
+    check_error("no callback for the PIE", &result, "load address");
+#  ifdef HAVE_FCNTL
+    check_that("the PIE was closed",
+               fcntl(descriptor, F_GETFD) == -1 && errno == EBADF);
+#  endif
+  }
+  object_file_remove(path);
+}
+
 // A program whose name in the list of modules leads to another file: musl gives
 // the path of the start, which can be relative.
 static void test_program_with_name(const char *path) {
@@ -866,6 +900,51 @@ static void test_symbolic_links(const char *path,
 
 #endif  // defined(HAVE_READLINK)
 
+#if defined(HAVE_DL_ITERATE_PHDR) && defined(HAVE_READLINK)
+// A hard link in another directory stands in for NetBSD's procfs vnode.
+// Only the loader's absolute name leads to the adjacent debug file.
+static void test_procfs_file(const char *path,
+                             const struct object_file *debuglink) {
+  struct object_file program = link_file(".gnu_debuglink", PROGBITS, debuglink);
+  char current[2048];
+  char directory[4200];
+  char alias[4300];
+  char target[4200];
+  struct lookup result;
+
+  if (getcwd(current, sizeof current) == NULL) {
+    perror("getcwd");
+    exit(EXIT_FAILURE);
+  }
+  (void)snprintf(directory, sizeof directory, "%s.proc", path);
+  make_directory(directory);
+  (void)snprintf(alias, sizeof alias, "%s/curproc", directory);
+  make_directory(alias);
+  (void)snprintf(alias, sizeof alias, "%s/curproc/file", directory);
+  (void)snprintf(target, sizeof target, "%s/%s", current, path);
+  object_file_set(&program, HEADER_TYPE, 3, 2);  // ET_DYN
+  object_file_write(&program, target);
+  object_file_remove(alias);
+  check_that("create the procfs alias", link(target, alias) == 0);
+  program_name = target;
+  result = path_pcinfo(alias, TEXT + 4);
+  check_plain_line("debug file beside the executable", &result);
+
+  // The name is still there but now refers to a different file.
+  object_file_remove(target);
+  object_file_write(&program, target);
+  result = path_pcinfo(alias, TEXT + 4);
+  check_error("ignore a loader path for a different file", &result,
+              "no debug info");
+  program_name = "";
+  object_file_remove(alias);
+  object_file_remove(target);
+  (void)snprintf(alias, sizeof alias, "%s/curproc", directory);
+  (void)rmdir(alias);
+  (void)rmdir(directory);
+}
+#endif
+
 // PATH<suffix>, and its last component in a .gnu_debuglink section.
 static void test_debuglink(const char *path) {
   const struct object_file debug = debug_file();
@@ -883,6 +962,9 @@ static void test_debuglink(const char *path) {
   object_file_write(&debug, debug_path);
   result = object_file_pcinfo(&program, path, TEXT + 4);
   check_plain_line("debug file next to the program", &result);
+#if defined(HAVE_DL_ITERATE_PHDR) && defined(HAVE_READLINK)
+  test_procfs_file(path, &link);
+#endif
 #ifdef HAVE_READLINK
   object_file_remove(debug_path);
   test_symbolic_links(path, &program, &debug);
@@ -1338,7 +1420,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
   //   size, also if other symbols are at the same address or inside it, or its
   //   file and line; a debug file with another checksum or build ID does not
   //   count; each wrong field gives one error that names it; a damaged debug
-  //   file and unusable DWARF do not hide the symbols of the program; a
+  //   file and unusable DWARF do not hide the symbols of the program. A
+  //   procfs alias still finds adjacent debug data for the same file. A
+  //   PIE without a load address reports an error and closes the file. A
   //   damaged file ends without a crash; what was read before an error does
   //   not stay in memory.
   // Why it matters: linkers do not produce these files on request, and a
@@ -1367,6 +1451,9 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv) {
 #endif
   }
   object_file_set_flags(0);
+#ifdef HAVE_DL_ITERATE_PHDR
+  test_missing_program(path);
+#endif
   test_late_thread(path);
   test_nested_symbols(path);
   test_errors(path);

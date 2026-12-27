@@ -117,6 +117,17 @@ set(libstacktrail_object_file_sources
   ${PROJECT_SOURCE_DIR}/libstacktrail/testing/dwarf_unit.c
   ${PROJECT_SOURCE_DIR}/libstacktrail/testing/object_file.c)
 
+# What is tested: the choice of a provider when the C driver does not
+#   supply an unwinder, and the optional check with that same provider.
+# Success criteria: use the first working set of libraries, keep its
+#   GetIPInfo result and select no unwinder if every link fails or
+#   LIBSTACKTRAIL_HAVE_UNWIND is set to OFF.
+# Why it matters: the C++ driver can link programs that the C driver cannot.
+#   NetBSD and OpenBSD would silently build nounwind.c with such toolchains.
+add_test(NAME libstacktrail.unwind.test
+  COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_LIST_DIR}/libstacktrail-unwind.test.cmake)
+set_tests_properties(libstacktrail.unwind.test PROPERTIES ${libstacktrail_test_properties})
+
 libstacktrail_add_unit_test(libstacktrail/sort.test.c)
 foreach(variant IN ITEMS "" alloc)
   if(variant)
@@ -404,7 +415,14 @@ else()
   set(libstacktrail_expected_dos_paths 0)
 endif()
 set(libstacktrail_platform_config ${PROJECT_SOURCE_DIR}/libstacktrail/private/platform_config)
+set(libstacktrail_expected_bsd)
+foreach(system IN ITEMS FreeBSD DragonFly NetBSD OpenBSD)
+  string(TOUPPER "${system}" flag)
+  list(APPEND libstacktrail_expected_bsd
+    "LIBSTACKTRAIL_TEST_EXPECTED_${flag}=$<STREQUAL:${CMAKE_SYSTEM_NAME},${system}>")
+endforeach()
 libstacktrail_add_unit_test(libstacktrail/private/platform_config.test.c DEFINITIONS
+  ${libstacktrail_expected_bsd}
   LIBSTACKTRAIL_TEST_EXPECTED_ORDER=${libstacktrail_expected_order}
   LIBSTACKTRAIL_TEST_EXPECTED_DOS_PATHS=${libstacktrail_expected_dos_paths})
 set(libstacktrail_compile_check ${CMAKE_COMMAND}
@@ -494,6 +512,19 @@ foreach(variant IN ITEMS "" alloc)
   endif()
 endforeach()
 libstacktrail_add_unit_test(libstacktrail/module.test.c SOURCES ${libstacktrail_object_file_sources})
+if(libstacktrail_platform STREQUAL "elf" AND HAVE_DL_ITERATE_PHDR AND LIBSTACKTRAIL_SH
+    AND (HAVE_GETEXECPATH OR HAVE_KERN_PROC OR HAVE_KERN_PROC_ARGS OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+  # What is tested: the module of a program started with a relative argv[0].
+  # Success criteria: after chdir, both the automatic and explicit paths
+  #   yield an absolute module name that can be used to reopen the program.
+  # Why it matters: the loader can retain the invocation name. CTest would
+  #   hide the problem by starting the program with an absolute path.
+  add_test(NAME libstacktrail.module.test.relative
+    COMMAND ${LIBSTACKTRAIL_SH} -c [=[exec "./$1" "$2"]=] sh
+      $<TARGET_FILE_NAME:libstacktrail.module.test> $<TARGET_FILE:libstacktrail.module.test>
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:libstacktrail.module.test>)
+  set_tests_properties(libstacktrail.module.test.relative PROPERTIES ${libstacktrail_test_properties})
+endif()
 libstacktrail_add_unit_test(libstacktrail/moredata.test.c OPTIONS -O)
 libstacktrail_add_unit_test(libstacktrail/print.test.c SOURCES ${libstacktrail_object_file_sources})
 if(NOT STACKTRAIL_USES_MALLOC)

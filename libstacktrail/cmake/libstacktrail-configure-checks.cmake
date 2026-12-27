@@ -33,14 +33,8 @@ if(libstacktrail_platform STREQUAL "elf")
 endif()
 
 # --- Stack unwinding --------------------------------------------------------------
-check_c_source_compiles("
-  #include <unwind.h>
-  static _Unwind_Reason_Code f(struct _Unwind_Context *c, void *p) { (void)c; (void)p; return _URC_NO_REASON; }
-  int main(void) { return (int)_Unwind_Backtrace(f, 0); }" LIBSTACKTRAIL_HAVE_UNWIND)
-check_c_source_compiles("
-  #include <unwind.h>
-  struct _Unwind_Context *context;
-  int main(void) { int before = 0; return (int)_Unwind_GetIPInfo(context, &before); }" HAVE_GETIPINFO)
+include(${CMAKE_CURRENT_LIST_DIR}/libstacktrail-unwind.cmake)
+libstacktrail_find_unwinder()
 if(LIBSTACKTRAIL_HAVE_UNWIND)
   set(libstacktrail_unwind_sources libstacktrail/stacktrail.c libstacktrail/simple.c)
 else()
@@ -106,12 +100,36 @@ check_symbol_exists(lstat "sys/stat.h" HAVE_LSTAT)
 check_symbol_exists(readlink "unistd.h" HAVE_READLINK)
 check_symbol_exists(getexecname "stdlib.h" HAVE_GETEXECNAME)
 check_symbol_exists(_pgmptr "stdlib.h" HAVE_DECL_PGMPTR)
-foreach(name IN ITEMS KERN_PROC KERN_PROC_ARGS)
+
+# A declaration alone does not establish that the C library exports it.
+block()
+  set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
   check_c_source_compiles("
-    #include <sys/types.h>
-    #include <sys/sysctl.h>
-    int main(void) { int mib[] = {CTL_KERN, ${name}, KERN_PROC_PATHNAME}; return mib[0]; }" HAVE_${name})
-endforeach()
+    #include <limits.h>
+    #include <unistd.h>
+    int main(void) {
+      char path[PATH_MAX];
+      _Static_assert(_Generic(&getexecpath, int (*)(char *, size_t): 1, default: 0),
+                     \"unexpected getexecpath signature\");
+      return getexecpath(path, sizeof path);
+    }" HAVE_GETEXECPATH)
+  # Both MIBs can compile. fileline.c selects the one the kernel accepts.
+  set(libstacktrail_mib_KERN_PROC "KERN_PROC, KERN_PROC_PATHNAME, -1")
+  set(libstacktrail_mib_KERN_PROC_ARGS "KERN_PROC_ARGS, -1, KERN_PROC_PATHNAME")
+  foreach(name IN ITEMS KERN_PROC KERN_PROC_ARGS)
+    check_c_source_compiles("
+      #include <limits.h>
+      #include <sys/types.h>
+      #include <sys/sysctl.h>
+      int main(void) {
+        int mib[] = {CTL_KERN, ${libstacktrail_mib_${name}}};
+        char path[PATH_MAX];
+        size_t size = sizeof path;
+        return sysctl(mib, 4, path, &size, 0, 0);
+      }" HAVE_${name})
+  endforeach()
+endblock()
+
 # With FDPIC the segments of a module are loaded independently of each other, so
 # there is no address of a module that stands for the addresses in the file.
 check_c_source_compiles("

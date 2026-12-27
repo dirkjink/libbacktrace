@@ -1030,7 +1030,7 @@ static int elf_zlib_inflate(const unsigned char *pin, size_t sin,
         len = (uint16_t)(pin[0] | (pin[1] << 8));
         lenc = (uint16_t)(pin[2] | (pin[3] << 8));
         pin += 4;
-        lenc = ~lenc;
+        lenc = (uint16_t)~lenc;
         if (unlikely(len != lenc)) {
           // Corrupt data.
           elf_uncompress_failed();

@@ -111,7 +111,9 @@ set_target_properties(libstacktrail PROPERTIES
   DEBUG_POSTFIX          d
   VERSION                ${PROJECT_VERSION}
   SOVERSION              ${libstacktrail_soversion}
-  C_VISIBILITY_PRESET    hidden)
+  C_VISIBILITY_PRESET    hidden
+  LIBSTACKTRAIL_HAS_UNWINDER "${LIBSTACKTRAIL_HAVE_UNWIND}")
+target_link_libraries(libstacktrail PRIVATE ${libstacktrail_unwind_libraries})
 
 generate_export_header(libstacktrail
   BASE_NAME        libstacktrail

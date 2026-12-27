@@ -12,6 +12,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,8 +30,8 @@ static int missing_errno = ENOENT;
 // The last errno value that the library reported.
 static int reported_errno;
 
-// The names that the library asked for.
-static char names[NAMES_MAX][256];
+// The names that the library asked for, as long as PATH_MAX on Linux.
+static char names[NAMES_MAX][4096];
 static int names_count;
 
 static int fake_open(const char *filename,
@@ -83,6 +84,25 @@ static int fake_initialize(
   return 1;
 }
 
+// Exercise the OpenBSD interface even where the host lacks it.
+#ifdef PATH_MAX
+#  ifndef HAVE_GETEXECPATH
+#    define HAVE_GETEXECPATH 1
+#  endif
+static int path_calls;
+static const char *program_path;
+
+static int fake_getexecpath(char *buf, size_t size) {
+  ++path_calls;
+  if (program_path == NULL || strlen(program_path) >= size) {
+    return -1;
+  }
+  memcpy(buf, program_path, strlen(program_path) + 1);
+  return 0;
+}
+#  define getexecpath fake_getexecpath
+#endif
+
 // All headers are included above, so that only the code calls the replacements.
 #define stacktrail_open fake_open
 #define stacktrail_open_module fake_open_module
@@ -93,6 +113,9 @@ static int fake_initialize(
 #undef stacktrail_open
 #undef stacktrail_open_module
 #undef stacktrail_initialize
+#ifdef PATH_MAX
+#  undef getexecpath
+#endif
 
 static void on_file_error(void *data, const char *message, int errnum) {
   reported_errno = errnum;
@@ -174,6 +197,57 @@ static void test_search(int threaded) {
   is_forbidden = 0;
 }
 
+#ifdef PATH_MAX
+static void test_program_path(int threaded) {
+  struct lookup result;
+
+  program_path = "/program";
+  existing = program_path;
+  path_calls = 0;
+  result = look_up(NULL, threaded);
+  check_frame("the system's executable path", &result, 0, 1, "found.c", 1,
+              "found");
+  check_that("the program needs no procfs",
+             path_calls == 1 && position_of("/proc/self/exe") < 0);
+
+  path_calls = 0;
+  existing = "given";
+  result = look_up("given", threaded);
+  check_that("a working explicit name wins",
+             result.calls == 1 && path_calls == 0);
+  result = look_up("other", threaded | STACKTRAIL_FLAG_FILE_ONLY);
+  check_that("no executable query for a single file",
+             result.errors == 1 && path_calls == 0);
+
+  existing = "/proc/self/exe";
+  result = look_up(NULL, threaded);
+  check_that("a path that cannot be opened does not stop the search",
+             result.calls == 1 && position_of(program_path) >= 0);
+  program_path = NULL;
+  result = look_up(NULL, threaded);
+  check_that("a failed path query does not stop the search",
+             result.calls == 1 && path_calls == 2);
+  existing = NULL;
+}
+#endif
+
+#ifdef PROGRAM_MIB
+static void test_sysctl(const char *program) {
+  char path[PATH_MAX];
+  const int descriptor =
+      stacktrail_open(program, error_callback_create, NULL, NULL);
+
+  check_that("the kernel names this executable",
+             descriptor >= 0 && sysctl_exec_name(path, sizeof path) != NULL &&
+                 stacktrail_same_file(descriptor, path));
+  if (descriptor >= 0) {
+    stacktrail_close(descriptor, error_callback_create, NULL);
+  }
+  check_that("a short sysctl result is unusable",
+             sysctl_exec_name(path, 1) == NULL);
+}
+#endif
+
 static int failing_syminfo(
     struct stacktrail_state *file_state ATTRIBUTE_UNUSED,
     uintptr_t pc ATTRIBUTE_UNUSED,
@@ -220,8 +294,10 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   //   in place of stacktrail_open() that decides which files exist; and an
   //   error of the symbol table during a lookup of a line.
   // Success criteria: the given name is tried first, then those of the
-  //   systems, until one exists; if none does, one error names the file and
-  //   says whether it is missing or must not be read; a
+  //   systems, including getexecpath before procfs, until one exists.
+  //   A BSD kernel that has the pathname query identifies this program.
+  //   If no candidate exists, one error names the file and says whether
+  //   it is missing or must not be read. A
   //   file that exists but cannot be opened ends the search with its error;
   //   with a state for a single file, only the given name is tried.
   //   An error of the symbol table reaches the caller, with the data of the
@@ -229,8 +305,14 @@ int main(int argc ATTRIBUTE_UNUSED, char **argv ATTRIBUTE_UNUSED) {
   // Why it matters: on Linux /proc/self/exe always exists, so no other test
   //   gets further; without it, as in some containers, a program must get an
   //   error and not wrong names.
+#ifdef PROGRAM_MIB
+  test_sysctl(argv[0]);
+#endif
   for (int threaded = 0; threaded <= STACKTRAIL_SUPPORTS_THREADS; ++threaded) {
     test_search(threaded);
+#ifdef PATH_MAX
+    test_program_path(threaded);
+#endif
     test_symbol_errors(threaded);
   }
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;

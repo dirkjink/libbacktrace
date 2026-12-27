@@ -139,6 +139,9 @@ struct unit_options {
   // The ranges that are as long as the unit leave out one byte at UNIT_GAP.
   // For the range lists of version 4.
   int with_gap;
+  // Those ranges begin with one from address 0 to the start of the unit: what
+  // is left of a function of that size that the linker discarded.
+  int with_discarded_range;
 };
 
 struct dwarf_unit_sections {

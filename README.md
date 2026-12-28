@@ -21,6 +21,30 @@ not a drop-in replacement. Most of the code is the work of Ian Lance Taylor and 
 The fork was called libbacktrace too, until 2026-12-26. It has a name of its own so that both libraries can be used in
 one program: [why it was renamed](docs/decisions/0003-rename-to-stacktrail.md).
 
+## Supported systems and formats
+
+| Operating system | Architectures tested | Object file format |
+| --- | --- | --- |
+| Linux with glibc | x86-64, i386, arm64 | ELF |
+| Linux with musl (Alpine) | x86-64, i386 | ELF |
+| macOS | arm64 | Mach-O |
+| Windows (MinGW, for example MSYS2) | x86-64, arm64 | PE/COFF |
+| FreeBSD, OpenBSD, NetBSD, DragonFly BSD | x86-64 | ELF |
+
+CI runs the tests on all of these, on the BSDs in virtual machines. The [toolset](docs/TOOLSET.md#platforms) lists the
+tested versions, the compilers and the limits of each system.
+
+| Format | What the library reads |
+| --- | --- |
+| DWARF | Versions 2 to 5; no split DWARF (`.dwo` files) |
+| ELF | 32 and 64 bit; debug information compressed with zlib or zstd; separate debug files, found by build ID or `.gnu_debuglink`; `.gnu_debugaltlink` (dwz) and `.gnu_debugdata` (MiniDebugInfo) |
+| Mach-O | 32 and 64 bit, universal files, `.dSYM` directories |
+| PE/COFF | PE32 and PE32+, with DWARF inside the file; no separate debug files |
+
+Without debug information, the library takes the function names from the symbol table, if there is one.
+
+Not supported: MSVC and its PDB files, AIX (XCOFF), HP-UX, OS/2, MS-DOS and s390x.
+
 ## Quick start
 
 Build, test and install the library; it needs CMake 3.28 or newer and a C17 compiler ([tested versions](docs/TOOLSET.md)):
@@ -166,14 +190,11 @@ to determine whether backtraces will work.
 See `libstacktrail/libstacktrail/stacktrail_supported.h.in` for the macros that
 it defines.
 
-stacktrail reads ELF, PE/COFF and Mach-O executables with DWARF
-debugging information, and supports GNU/Linux, macOS and Windows.
+The [supported systems and formats](#supported-systems-and-formats) are listed above.
 Programs must be built with GCC or Clang, on Windows for example those of
 MSYS2. MSVC is not supported: it has another way to walk the stack, and writes
 its debugging information to PDB files.
-It also works on FreeBSD, OpenBSD, NetBSD and DragonFly BSD, where CI runs the tests in
-virtual machines. The code for targets with the FDPIC ABI is not
-tested. The [toolset](docs/TOOLSET.md#platforms) lists what was tested.
+The code for targets with the FDPIC ABI is not tested.
 The library is written to make it straightforward to add support for
 other object file and debugging formats.
 

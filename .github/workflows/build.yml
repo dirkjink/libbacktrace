@@ -166,8 +166,8 @@ jobs:
           cache-key: ${{ matrix.compiler.name }}
 
       # The workflow preset keeps the cached values. Without "unwindtrail", a
-      # failed check would silently choose the compiler's unwinder; the i386 jobs
-      # test that one.
+      # failed check would silently choose the compiler's unwinder; the job "i386
+      # gcc" tests that one.
       - name: Configure, build and test
         run: |
           cmake --preset ci -DLIBSTACKTRAIL_UNWINDER=unwindtrail
@@ -195,7 +195,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: i386 gcc, runner: ubuntu-24.04, flags: -m32 -O2, architecture: i386, packages: g++-multilib }
+          - { name: i386 gcc, runner: ubuntu-24.04, flags: -m32 -O2, architecture: i386, packages: g++-multilib, unwinder: compiler }
           - { name: arm64 gcc, runner: ubuntu-24.04-arm, flags: -O2, packages: clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64 }
           - { name: x86-64 gcc -O0, runner: ubuntu-24.04, flags: -O0, packages: clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64 }
           - { name: x86-64 gcc LTO, runner: ubuntu-24.04, flags: -O3 -flto=auto, packages: clang-20 lld-20 llvm-20 gcc-mingw-w64-x86-64 }
@@ -212,6 +212,7 @@ jobs:
       ARCHITECTURE: ${{ matrix.architecture }}
       PACKAGES: ${{ matrix.packages }}
       TESTS: ${{ matrix.tests || '.' }}
+      UNWINDER: ${{ matrix.unwinder || 'unwindtrail' }}
       WRAPPER: ${{ matrix.wrapper }}
     steps:
       - name: Check out
@@ -232,7 +233,7 @@ jobs:
 
       - name: Configure, build and test
         run: |
-          cmake -S . -B build/platform -G Ninja -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DLIBSTACKTRAIL_REQUIRE_ALL_TESTS=ON
+          cmake -S . -B build/platform -G Ninja -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DLIBSTACKTRAIL_REQUIRE_ALL_TESTS=ON -DLIBSTACKTRAIL_UNWINDER="$UNWINDER"
           cmake --build build/platform
           $WRAPPER ctest --test-dir build/platform --output-on-failure --no-tests=error -j4 -R "$TESTS"
 
@@ -268,7 +269,7 @@ jobs:
         run: |
           docker run --rm --platform "$PLATFORM" --volume "$PWD:/src:ro" "$IMAGE" sh -e -c '
             apk add --no-cache build-base cmake samurai xz xz-dev zlib-dev zstd-dev
-            cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+            cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DLIBSTACKTRAIL_UNWINDER=unwindtrail -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
             cmake --build /build
             ctest --test-dir /build --output-on-failure --no-tests=error -j4'
 

@@ -25,8 +25,8 @@ set(LIBSTACKTRAIL_CPP_BUILD_TESTS ON)
 
 # --- Submodules ---------------------------------------------------------------------
 # unwindtrail walks the stack (docs/decisions/0005-unwindtrail.md). It needs a
-# 64-bit target that it knows and a compiler with C23; elsewhere libstacktrail
-# uses the <unwind.h> of the compiler itself.
+# target that it knows and a compiler with C23; elsewhere libstacktrail uses the
+# <unwind.h> of the compiler itself.
 set(LIBSTACKTRAIL_UNWINDER "auto" CACHE STRING
   "What walks the stack: auto, unwindtrail or compiler (its <unwind.h>)")
 set(stacktrail_add_unwindtrail OFF)
@@ -60,8 +60,8 @@ if(stacktrail_add_unwindtrail)
     endif()
   endif()
   if(LIBSTACKTRAIL_UNWINDER STREQUAL "auto")
-    # Its own header knows the targets. GCC 12 accepts -std=c2x, but has neither
-    # nullptr nor bool.
+    # Its own header knows the targets, and is meant for this check. GCC 12
+    # accepts -std=c2x, but has neither nullptr nor bool.
     block()
       include(CheckCSourceCompiles)
       set(CMAKE_C_STANDARD 23)

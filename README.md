@@ -62,8 +62,9 @@ ctest --test-dir build/libstacktrail
 cmake --install build/libstacktrail --prefix <prefix>
 ```
 
-The first library, [unwindtrail](https://github.com/dirkjink/unwindtrail), walks the stack. It needs a 64-bit system and
-GCC 13, Clang 18 or newer. Leave it out elsewhere: stacktrail then uses the unwinder of the compiler directly
+The first library, [unwindtrail](https://github.com/dirkjink/unwindtrail), walks the stack. It needs GCC 13, Clang 18
+or newer, and one of [its systems](https://github.com/dirkjink/unwindtrail#unwindtrail), among them all of the table above.
+Leave it out elsewhere: stacktrail then uses the unwinder of the compiler directly
 ([decision 0005](docs/decisions/0005-unwindtrail.md)).
 
 Or install it with vcpkg: the [vcpkg registry of dirkjink](https://github.com/dirkjink/vcpkg-registry) has the ports

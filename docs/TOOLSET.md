@@ -84,8 +84,9 @@ attributes of GCC and Clang.
 | MSVC, and Clang for MSVC (clang-cl) | not supported | – | `private/platform_config.h` stops the build with an error |
 
 The library [unwindtrail](decisions/0005-unwindtrail.md), which walks the stack, is C23
-and needs GCC 13 or Clang 18. With an older compiler, and on 32-bit systems, stacktrail uses
-the unwinder of the compiler directly. That was tested with GCC 12.2 (local, Debian 12).
+and needs GCC 13 or Clang 18. With an older compiler, and on systems that it does not know,
+stacktrail uses the unwinder of the compiler directly. That is tested in CI on i386, and was tested
+with GCC 12.2 (local, Debian 12).
 
 Older compilers may work, since the code needs nothing newer than C17, but none
 was tested.

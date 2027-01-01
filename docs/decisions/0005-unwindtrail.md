@@ -9,8 +9,9 @@ compiler directly. [unwindtrail](https://github.com/dirkjink/unwindtrail) is a l
 of its own for this one task, with the same functions on every system that it supports. But
 it does not support everything that stacktrail does:
 
-- It needs a 64-bit target and a compiler with C23 (GCC 13 or Clang 18). CI also tests
-  stacktrail on i386, and with GCC 12 on NetBSD and DragonFly BSD.
+- It needs a target that it knows and a compiler with C23 (GCC 13 or Clang 18). CI also
+  tests stacktrail with GCC 12 on NetBSD and DragonFly BSD. 32-bit systems were missing
+  at first; since the update of 2027-01-01 it supports i386 and ARM.
 - It ends a walk after 4096 frames, with an error. The unwinder of a compiler has no limit.
 
 ## Decision
@@ -41,11 +42,13 @@ it does not support everything that stacktrail does:
   same prefix ([DEP-21](https://dirkjink.github.io/cmake-canonical/spec/dependencies/#dep-21)).
 - Only the result of unwindtrail is checked. The unwinders of some compilers return
   another result than "end of stack" at the end of a complete trace.
-- **Signal handlers:** unwindtrail does not promise that it works in one. On
-  the systems of stacktrail it only passes each frame on from the compiler's unwinder, keeps
-  its data on the stack, and neither allocates memory nor takes a lock. So nothing changes
-  there; the test `libstacktrail.signal.test` takes a backtrace in a handler. Check this again
-  when the submodule is updated.
+- **Signal handlers:** on Unix, unwindtrail promises that it allocates no memory and takes
+  no lock itself, and tests it. The rest depends on the compiler's unwinder, as without
+  unwindtrail. On Windows, also with MinGW, it promises nothing. The test
+  `libstacktrail.signal.test` takes a backtrace in a handler.
+- **CI names the unwinder** in the jobs that test Linux, macOS and Windows: with `auto`, an
+  update could move a job from one to the other unnoticed. The job "i386 gcc" tests the
+  compiler's.
 - MSVC is still not supported: unwindtrail can walk the stack there, but stacktrail reads
   no PDB files.
 
@@ -56,4 +59,4 @@ template. An update of the submodule changes this table in the same commit.
 
 | Path | Version | Commit | License | Upstream | Linked by |
 | --- | --- | --- | --- | --- | --- |
-| `external/unwindtrail` | 0.4.0, not released | `bd126a5723b008e8e43c75fcafeb4f07671c5784` | MIT | <https://github.com/dirkjink/unwindtrail> | `libstacktrail` (PRIVATE) |
+| `external/unwindtrail` | 0.4.0, not released | `50a089f9ac88ceee6487cacc30f364570bd2259c` | MIT | <https://github.com/dirkjink/unwindtrail> | `libstacktrail` (PRIVATE) |

@@ -259,7 +259,8 @@ compare the result of `is_supported()` with the expectation set at build time.
 The workspace defaults to `LIBSTACKTRAIL_CPP_TESTS_SUPPORTED=OFF` when the C
 linker finds no unwinder or `LIBSTACKTRAIL_PLATFORM` selects the reader for another
 system. To build without an unwinder on purpose, set
-`-DLIBSTACKTRAIL_HAVE_UNWIND=OFF`; the tests of the C library that need a backtrace fail
+`-DLIBSTACKTRAIL_HAVE_UNWIND=OFF`; to test the unwinder of the compiler
+instead of unwindtrail, set `-DLIBSTACKTRAIL_UNWINDER=compiler`. Without any, the tests of the C library that need a backtrace fail
 then. When testing a separate installation without an unwinder, set
 `-DLIBSTACKTRAIL_CPP_TESTS_SUPPORTED=OFF` explicitly.
 They run with the whole workspace:

@@ -28,6 +28,9 @@
 # configuration (rule TEST-3). Every ctest run fails when it finds no test,
 # so a test that drops out of the build cannot pass unnoticed.
 #
+# libunwindtrail, which libstacktrail links, is installed first, from the
+# submodule in external/ (rule DEP-21).
+#
 # Every package must install its license, the same text as the LICENSE of
 # the repository, to share/licenses/<package>/ (rule LIC-4).
 #
@@ -82,6 +85,16 @@ for ws in "${nested[@]}"; do
   nested_prefixes="$nested_prefixes;$(prefix_of "$ws")"
 done
 
+# The submodule that libstacktrail links is installed separately, as a user does
+# it (rule DEP-21).
+unwindtrail=external/unwindtrail/libunwindtrail
+group "$unwindtrail: build and install ($libraries)"
+cmake -S "$unwindtrail" -B "$trees/$unwindtrail" -G Ninja \
+  -DLIBUNWINDTRAIL_BUILD_TESTS=OFF "-DBUILD_SHARED_LIBS=$shared" </dev/null
+cmake --build "$trees/$unwindtrail" </dev/null
+cmake --install "$trees/$unwindtrail" --prefix "$(prefix_of .)" </dev/null
+endgroup
+
 built=0
 for row in "${packages[@]}"; do
   IFS=$'\t' read -r path ws kind tests <<<"$row"
@@ -94,7 +107,9 @@ for row in "${packages[@]}"; do
 
   group "$path: build, test and install ($kind, $libraries, manifest of workspace $ws)"
   # stdin from /dev/null: no configure step, build or test reads input.
-  cmake -S "$path" -B "$trees/$path" -G Ninja "${vcpkg_args[@]}" \
+  options=()
+  if [ "$path" = libstacktrail ]; then options=(-DLIBSTACKTRAIL_UNWINDER=unwindtrail); fi
+  cmake -S "$path" -B "$trees/$path" -G Ninja "${vcpkg_args[@]}" "${options[@]}" \
     "-DCMAKE_PREFIX_PATH=$search" "-DBUILD_SHARED_LIBS=$shared" </dev/null
   cmake --build "$trees/$path" </dev/null
   ctest --test-dir "$trees/$path" --output-on-failure --no-tests=error </dev/null

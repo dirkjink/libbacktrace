@@ -4,6 +4,15 @@
 
 include(CheckCSourceCompiles)
 
+set(LIBSTACKTRAIL_UNWINDER "auto" CACHE STRING
+  "What walks the stack: auto, unwindtrail or compiler (its <unwind.h>)")
+set_property(CACHE LIBSTACKTRAIL_UNWINDER PROPERTY STRINGS auto unwindtrail compiler)
+
+# Chooses what walks the stack. unwindtrail comes from the workspace or is
+# installed; "auto" uses the <unwind.h> of the compiler if there is none.
+# Sets LIBSTACKTRAIL_HAVE_UNWIND, libstacktrail_unwind_libraries, HAVE_GETIPINFO
+# and HAVE_UNWINDTRAIL.
+#
 # Some C drivers leave the unwinder to the application. Test a real link,
 # even with a toolchain that normally checks by building a static archive.
 # Each set of libraries needs its own cache entries for both checks.
@@ -17,8 +26,30 @@ function(libstacktrail_find_unwinder)
   set(libs_CXXABI c++abi)
   set(libs_CXXABI_PTHREAD c++abi pthread)
   set(keys DEFAULT GCC_S UNWIND CXXABI CXXABI_PTHREAD)
+  set(HAVE_UNWINDTRAIL OFF PARENT_SCOPE)
+  if(NOT LIBSTACKTRAIL_UNWINDER MATCHES "^(auto|unwindtrail|compiler)$")
+    message(FATAL_ERROR "LIBSTACKTRAIL_UNWINDER must be auto, unwindtrail or compiler, "
+                        "not '${LIBSTACKTRAIL_UNWINDER}'")
+  endif()
   if(NOT "$CACHE{LIBSTACKTRAIL_HAVE_UNWIND}" STREQUAL "" AND NOT $CACHE{LIBSTACKTRAIL_HAVE_UNWIND})
     set(keys "")
+  elseif(NOT LIBSTACKTRAIL_UNWINDER STREQUAL "compiler")
+    if(NOT TARGET unwindtrail::itanium)
+      if(LIBSTACKTRAIL_UNWINDER STREQUAL "unwindtrail")
+        find_package(libunwindtrail 0.4 CONFIG REQUIRED)
+      else()
+        find_package(libunwindtrail 0.4 CONFIG QUIET)
+      endif()
+    endif()
+    if(TARGET unwindtrail::itanium OR libunwindtrail_FOUND)
+      # Its own configuration has found the unwinder of the system. It always
+      # has _Unwind_GetIPInfo().
+      set(libstacktrail_unwind_libraries unwindtrail::itanium PARENT_SCOPE)
+      set(LIBSTACKTRAIL_HAVE_UNWIND ON PARENT_SCOPE)
+      set(HAVE_GETIPINFO ON PARENT_SCOPE)
+      set(HAVE_UNWINDTRAIL ON PARENT_SCOPE)
+      return()
+    endif()
   endif()
   foreach(key IN LISTS keys)
     set(CMAKE_REQUIRED_LIBRARIES "${libs_${key}}")

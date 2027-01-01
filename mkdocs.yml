@@ -83,6 +83,7 @@ nav:
       - "0002: platforms and consumers": decisions/0002-platforms-and-consumers.md
       - "0003: rename to stacktrail": decisions/0003-rename-to-stacktrail.md
       - "0004: a library for C++": decisions/0004-library-for-cpp.md
+      - "0005: unwindtrail": decisions/0005-unwindtrail.md
   # Copies of the documents that the branch upstream-fixes maintains.
   - Upstream:
       - Branch upstream-fixes: upstream/upstream-fixes.md

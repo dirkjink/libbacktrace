@@ -92,6 +92,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: recursive
 
       # Clang 20 of the Ubuntu archive (docs/spec/toolset.md), with the runtimes of
       # libFuzzer and the sanitizers, and clang-scan-deps for CMake's module

@@ -114,6 +114,15 @@ set_target_properties(libstacktrail PROPERTIES
   C_VISIBILITY_PRESET    hidden
   LIBSTACKTRAIL_HAS_UNWINDER "${LIBSTACKTRAIL_HAVE_UNWIND}")
 target_link_libraries(libstacktrail PRIVATE ${libstacktrail_unwind_libraries})
+# Installed as shared libraries, libunwindtrail lies beside this one. Windows
+# looks there by itself.
+if(HAVE_UNWINDTRAIL)
+  if(APPLE)
+    set_target_properties(libstacktrail PROPERTIES INSTALL_RPATH "@loader_path")
+  elseif(UNIX)
+    set_target_properties(libstacktrail PROPERTIES INSTALL_RPATH "$ORIGIN")
+  endif()
+endif()
 
 generate_export_header(libstacktrail
   BASE_NAME        libstacktrail
@@ -152,7 +161,8 @@ target_sources(libstacktrail
       libstacktrail/private/elf_decompress.h
       libstacktrail/private/filenames.h
       libstacktrail/private/internal.h
-      libstacktrail/private/platform_config.h)
+      libstacktrail/private/platform_config.h
+      libstacktrail/private/unwinder.h)
 
 # Not PUBLIC: the sources need C17, but the public headers only C99, which the
 # functional tests check. A program chooses its standard itself (decision 0002).

@@ -23,6 +23,7 @@ says why it was renamed.
 | [Decision 0001](decisions/0001-adopt-cmake-canonical.md) | why the project follows the template, and where it differs |
 | [Decision 0003](decisions/0003-rename-to-stacktrail.md) | why the library is no longer called libbacktrace |
 | [Decision 0004](decisions/0004-library-for-cpp.md) | why there is a second library for C++, and how it differs from `std::stacktrace` |
+| [Decision 0005](decisions/0005-unwindtrail.md) | why unwindtrail walks the stack, and when the unwinder of the compiler does |
 | [Upstream fixes](upstream/upstream-fixes.md) | the bug fixes added to upstream, and the assessment of its open [pull requests](upstream/pull-requests.md) and [issues](upstream/issues.md) |
 | [Security policy](project/SECURITY.md) | how to report a vulnerability; security measures in place |
 | [Specification](https://dirkjink.github.io/cmake-canonical/spec/) and [guide](https://dirkjink.github.io/cmake-canonical/guide/) | the rules of the template and their explanation |

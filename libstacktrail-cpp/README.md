@@ -62,7 +62,11 @@ it can put another directory before the path of a file.
 Install the C library first, then this one to the same place. In the root directory of the repository:
 
 ```sh
-cmake -S libstacktrail -B build/libstacktrail -DCMAKE_BUILD_TYPE=Release
+cmake -S external/unwindtrail/libunwindtrail -B build/libunwindtrail -DCMAKE_BUILD_TYPE=Release -DLIBUNWINDTRAIL_BUILD_TESTS=OFF
+cmake --build build/libunwindtrail
+cmake --install build/libunwindtrail --prefix <prefix>
+
+cmake -S libstacktrail -B build/libstacktrail -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<prefix>
 cmake --build build/libstacktrail
 cmake --install build/libstacktrail --prefix <prefix>
 

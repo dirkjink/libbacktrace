@@ -16,6 +16,10 @@ not by a section title. The most important ones on one page:
 [docs/guide/](https://dirkjink.github.io/cmake-canonical/guide/). Adding a source file, a directory or a
 package: [docs/guide/adding-a-package.md](https://dirkjink.github.io/cmake-canonical/guide/adding-a-package/).
 
+**Clone** with `git clone --recurse-submodules`, and run
+`git config submodule.recurse true` once, so that `git switch` and `git pull` move
+the submodule too.
+
 **Before a pull request**, run at least:
 
 ```sh

@@ -2,13 +2,14 @@
 # SPDX-FileCopyrightText: 2026 dirkjink
 #
 # SPDX-License-Identifier: BSD-3-Clause
-"""Write the SBOM of the workspace: its packages and their vcpkg dependencies.
+"""Write the SBOM of the workspace: its packages, submodules and vcpkg dependencies.
 
 The root package is the workspace (stacktrail), versioned by the
 project() call in the top-level CMakeLists.txt. It CONTAINS every package of
 the repository, those of nested workspaces (workspaces/<name>/) included,
 in build order as the layout discovery finds them (layout.py), each with the
-version of its own project() call, and DEPENDS_ON every vcpkg port. The root
+version of its own project() call, and DEPENDS_ON every submodule, at the
+commit that HEAD records, and every vcpkg port. The root
 manifest is a superset of the nested ones (checked by check-layout.cmake),
 so its install holds every shipped port.
 
@@ -39,6 +40,7 @@ Usage: python3 .github/scripts/vcpkg-sbom.py <installed>/<triplet> <output.spdx.
            [--feature <name>]...
 """
 
+import configparser
 import hashlib
 import json
 import os
@@ -107,6 +109,51 @@ def own_package(name: str, version: str, spdx_id: str) -> dict:
         "copyrightText": COPYRIGHT if name in WITHOUT_UPSTREAM_CODE else f"{UPSTREAM_COPYRIGHT}\n{COPYRIGHT}",
         "filesAnalyzed": False,
     }
+
+
+def submodule_url(url: str) -> str:
+    """The absolute form of a URL in .gitmodules: a relative one (rule
+    DEP-16) starts at the URL of this repository."""
+    base = REPO_URL
+    if not url.startswith("../"):
+        return url.removesuffix(".git")
+    while url.startswith("../"):
+        base = base.rpartition("/")[0]
+        url = url.removeprefix("../")
+    return f"{base}/{url}".removesuffix(".git")
+
+
+def submodule_packages() -> list[dict]:
+    """The submodules of HEAD. Name, version and license come from their
+    vcpkg.json, so they must be checked out."""
+    if not Path(".gitmodules").is_file():
+        return []
+    config = configparser.ConfigParser()
+    # git indents the keys, which configparser takes for continued lines.
+    lines = Path(".gitmodules").read_text(encoding="utf-8").splitlines()
+    config.read_string("\n".join(line.strip() for line in lines))
+    packages = []
+    for section in config.sections():
+        path = Path(config[section]["path"])
+        manifest = path / "vcpkg.json"
+        if not manifest.is_file():
+            sys.exit(f"error: {manifest} not found; run: git submodule update --init --recursive")
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        commit = subprocess.run(
+            ["git", "rev-parse", f"HEAD:{path.as_posix()}"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        packages.append({
+            "name": data["name"],
+            "SPDXID": "SPDXRef-submodule-" + SPDX_ID_INVALID.sub("-", data["name"]),
+            "versionInfo": data.get("version-semver") or data["version"],
+            # With the commit: osv-scan.py asks for the advisories by it.
+            "downloadLocation": f"git+{submodule_url(config[section]['url'])}@{commit}",
+            "licenseConcluded": data["license"],
+            "licenseDeclared": data["license"],
+            "copyrightText": "NOASSERTION",
+            "filesAnalyzed": False,
+        })
+    return packages
 
 
 def requested_ports(manifest: dict, features: list[str]) -> set[str]:
@@ -187,6 +234,12 @@ def main() -> None:
             {"spdxElementId": root_id, "relationshipType": "CONTAINS", "relatedSpdxElement": package_id}
         )
 
+    for package in submodule_packages():
+        packages.append(package)
+        relationships.append(
+            {"spdxElementId": root_id, "relationshipType": "DEPENDS_ON", "relatedSpdxElement": package["SPDXID"]}
+        )
+
     # The triplet directory exists only once a port is installed; its
     # parent, the install root, always has vcpkg's own vcpkg/ directory. A
     # path that is no install root at all is a mistake, not "no ports".
@@ -252,7 +305,7 @@ def main() -> None:
     output.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     own = sum(1 for r in relationships if r["relationshipType"] == "CONTAINS")
     shipped = sum(1 for r in relationships if r["relationshipType"] == "DEPENDS_ON")
-    print(f"wrote {output}: {own} workspace packages, {shipped} shipped vcpkg ports, {len(packages)} packages")
+    print(f"wrote {output}: {own} workspace packages, {shipped} shipped dependencies, {len(packages)} packages")
 
 
 if __name__ == "__main__":

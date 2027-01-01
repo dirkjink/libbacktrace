@@ -182,6 +182,10 @@ typedef int (*stacktrail_full_callback)(void *data, uintptr_t pc,
 /// desired. This function will make at least one call to either \p callback or
 /// \p error_callback. It requires debug info for the executable, and a state
 /// without the FILE_ONLY flag.
+///
+/// If the library was built with unwindtrail, a trace has at most about 4096
+/// physical frames. \p error_callback is then called after the last frame, with
+/// "the backtrace is incomplete", also if the unwinder failed.
 /// \param state The state from stacktrail_create_state().
 /// \param skip The number of frames to skip; passing 0 will start the trace
 /// with the function calling stacktrail_full(). Skipping all frames is an
@@ -206,6 +210,7 @@ typedef int (*stacktrail_simple_callback)(void *data, uintptr_t pc);
 /// If any call to \p callback returns a non-zero value, the stack backtrace
 /// stops. This function will make at least one call to either \p callback or
 /// \p error_callback. It does not require any debug info for the executable.
+/// An incomplete trace is reported as by stacktrail_full().
 /// \param state The state from stacktrail_create_state().
 /// \param skip The number of frames to skip, as in stacktrail_full().
 /// \param callback Called for each frame.

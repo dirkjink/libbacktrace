@@ -176,6 +176,11 @@ class SbomTests(unittest.TestCase):
         # perhaps by one with "_".
         self.assertEqual(sbom.spdx_id("libplain"), "SPDXRef-package-libplain")
 
+    def test_a_relative_submodule_url_starts_at_this_repository(self):
+        owner = sbom.REPO_URL.rpartition("/")[0]
+        self.assertEqual(sbom.submodule_url("../other.git"), f"{owner}/other")
+        self.assertEqual(sbom.submodule_url("https://example.org/a/b.git"), "https://example.org/a/b")
+
     MANIFEST = {
         "name": "app",
         "dependencies": ["fmt", {"name": "winreg", "platform": "windows"}],

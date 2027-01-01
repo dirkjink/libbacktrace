@@ -22,7 +22,7 @@
 # every value must build and pass here; a directory that cannot is code no
 # supported platform tests. A workspace without a switch passes.
 #
-# Needs VCPKG_ROOT, CMake and Ninja. Build trees go to
+# Needs VCPKG_ROOT, CMake, Ninja and jq. Build trees go to
 # <build root>/<switch>-<value>.
 #
 # Usage: .github/scripts/check-platforms.sh [build root]
@@ -47,7 +47,10 @@ endgroup
 # Read into an array first, not by a loop on a pipe: every cmake, ctest and
 # test program in the loop would inherit the list as its stdin
 # (.github/scripts/standalone-build.sh).
-switch_list=$(sed -n 's/^\([A-Z][A-Z0-9_]*_PLATFORM\)-STRINGS:INTERNAL=\(.*\)$/\1\t\2/p' \
+# Only the switches of our packages: a submodule in external/ has its own CI.
+layout=$(cmake -P .github/scripts/discover-layout.cmake)
+prefixes=$(jq -r '[.packages[].name | ascii_upcase | gsub("[^A-Z0-9]"; "_")] | join("\\|")' <<<"$layout")
+switch_list=$(sed -n "s/^\(\($prefixes\)_PLATFORM\)-STRINGS:INTERNAL=\(.*\)\$/\1\t\3/p" \
   "$trees/discover/CMakeCache.txt")
 mapfile -t switches < <(printf '%s' "$switch_list" | sed '/^$/d')
 if [ "${#switches[@]}" -eq 0 ]; then

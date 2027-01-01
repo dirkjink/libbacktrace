@@ -7,11 +7,11 @@
 
 #include <libstacktrail/private/config.h>
 #include <libstacktrail/private/internal.h>
+#include <libstacktrail/private/unwinder.h>
 #include <libstacktrail/stacktrail.h>
 
 #include <limits.h>
 #include <stdint.h>
-#include <unwind.h>
 
 // The stacktrail_simple routine.
 
@@ -75,6 +75,7 @@ int __attribute__((noinline)) stacktrail_simple(
     stacktrail_simple_callback callback,
     stacktrail_error_callback error_callback, void *data) {
   struct stacktrail_simple_data bdata;
+  _Unwind_Reason_Code result;
 
   if (error_callback == NULL) {
     error_callback = stacktrail_ignore_error;
@@ -88,9 +89,11 @@ int __attribute__((noinline)) stacktrail_simple(
   bdata.data = data;
   bdata.ret = 0;
   bdata.found = 0;
-  _Unwind_Backtrace(simple_unwind, &bdata);
+  result = _Unwind_Backtrace(simple_unwind, &bdata);
   if (!bdata.found) {
     error_callback(data, "no frame left in the backtrace", 0);
+  } else if (bdata.ret == 0 && stacktrail_is_cut_off(result)) {
+    error_callback(data, "the backtrace is incomplete", 0);
   }
   return bdata.ret;
 }

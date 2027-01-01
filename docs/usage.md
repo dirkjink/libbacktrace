@@ -38,8 +38,11 @@ program after an update.
 Without CMake:
 
 ```sh
-cc -g main.c -I<prefix>/include -L<prefix>/lib -lstacktrail -o app
+cc -g main.c -I<prefix>/include -L<prefix>/lib -lstacktrail -lunwindtrail -o app
 ```
+
+Leave out `-lunwindtrail` if the library was built without
+[unwindtrail](decisions/0005-unwindtrail.md).
 
 Compile the program with `-g`. File names and line numbers come from the
 DWARF debug information, and optimized code can have it too (`-O2 -g`).
@@ -523,7 +526,7 @@ The header and its classes are named after the standard header `<stacktrace>`, o
 library and the namespace are called *stacktrail*.
 
 Install `libstacktrail` first, then `libstacktrail-cpp` in the same way. Without CMake, link
-`-lstacktrail-cpp -lstacktrail`, in this order. Build the library with the same C++
+`-lstacktrail-cpp -lstacktrail -lunwindtrail`, in this order. Build the library with the same C++
 standard library as the program, libstdc++ or libc++, because its functions return
 `std::string` and `std::vector`; the compiler may be another one. A program moves over from
 `std::stacktrace` by changing the header and the namespace.
@@ -865,4 +868,5 @@ neither run nor looked up for this page; see the manual of the tool.
 | An error such as "unrecognized DWARF version", but other functions have lines | A part of the program was built by a compiler whose debug information the library cannot read. Only this part has no lines. |
 | Every call reports "failed to read executable information" | The first attempt failed, and the state remembers that. The error of the first call names the cause. |
 | A function is missing | The compiler turned its last call into a jump. Compile with `-fno-optimize-sibling-calls` to see it. |
+| The error "the backtrace is incomplete" | The stack has more than 4096 frames, usually because of an endless recursion, or the unwinder failed. The innermost frames were reported. A library built with `-DLIBSTACKTRAIL_UNWINDER=compiler` has no such limit, but does not report a failure either. |
 | The trace ends too early or is empty | A function has no unwind tables. Compile C code, and on Apple silicon also C++ code with `-fno-exceptions`, with `-funwind-tables` where that is not the default. |

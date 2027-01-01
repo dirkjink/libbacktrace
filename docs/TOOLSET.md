@@ -67,7 +67,7 @@ Not supported:
 | CMake presets schema | 6 | 6 | Workflow presets (`cmake --workflow`) |
 | Ninja | 1.11 or newer | 1.11.1 (local), 1.13.2; samurai 1.2 on Alpine | Not determined; 1.11 is the bound of the template |
 | Make | – | the one of macOS 15 | Only the macOS job uses it; the presets need Ninja |
-| vcpkg | the tested version only | tool 2026-11-30, registry commit `0e54c56` | Not determined. Only the presets use it; the library has no dependencies |
+| vcpkg | the tested version only | tool 2026-11-30, registry commit `0e54c56` | Not determined. Only the presets use it; no dependency comes from there |
 | Git | 2.43 or newer | 2.43.0 (local), 2.56.1 | Not determined below |
 
 ## Compilers {#compilers}
@@ -82,6 +82,10 @@ attributes of GCC and Clang.
 | Clang | 18, 20, 23 | 18.1.3, 20.1.2, 23.1.7 (CLANGARM64) | The versions between them were not run |
 | Apple Clang | 17, see [macOS](#platforms) | 17.0.0 | Xcode 16.4 |
 | MSVC, and Clang for MSVC (clang-cl) | not supported | – | `private/platform_config.h` stops the build with an error |
+
+The library [unwindtrail](decisions/0005-unwindtrail.md), which walks the stack, is C23
+and needs GCC 13 or Clang 18. With an older compiler, and on 32-bit systems, stacktrail uses
+the unwinder of the compiler directly. That was tested with GCC 12.2 (local, Debian 12).
 
 Older compilers may work, since the code needs nothing newer than C17, but none
 was tested.

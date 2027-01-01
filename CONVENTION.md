@@ -22,6 +22,7 @@ specification, and why:
 │   ├── cmake/  docs/  tools/
 │   └── tests/                # functional tests: a project of their own
 ├── libstacktrail-cpp/             # the second package, in C++17; needs libstacktrail
+├── external/                 # submodules: unwindtrail
 ├── workspaces/               # nested workspaces, one level deep
 └── build/                    # everything a build creates; ignored
 ```

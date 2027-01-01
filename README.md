@@ -50,11 +50,21 @@ Not supported: MSVC and its PDB files, AIX (XCOFF), HP-UX, OS/2, MS-DOS and s390
 Build, test and install the library; it needs CMake 3.28 or newer and a C17 compiler ([tested versions](docs/TOOLSET.md)):
 
 ```sh
-cmake -S libstacktrail -B build/libstacktrail -DCMAKE_BUILD_TYPE=Release
+git clone --recurse-submodules https://github.com/dirkjink/stacktrail.git && cd stacktrail
+
+cmake -S external/unwindtrail/libunwindtrail -B build/libunwindtrail -DCMAKE_BUILD_TYPE=Release -DLIBUNWINDTRAIL_BUILD_TESTS=OFF
+cmake --build build/libunwindtrail
+cmake --install build/libunwindtrail --prefix <prefix>
+
+cmake -S libstacktrail -B build/libstacktrail -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<prefix>
 cmake --build build/libstacktrail
 ctest --test-dir build/libstacktrail
 cmake --install build/libstacktrail --prefix <prefix>
 ```
+
+The first library, [unwindtrail](https://github.com/dirkjink/unwindtrail), walks the stack. It needs a 64-bit system and
+GCC 13, Clang 18 or newer. Leave it out elsewhere: stacktrail then uses the unwinder of the compiler directly
+([decision 0005](docs/decisions/0005-unwindtrail.md)).
 
 Or install it with vcpkg: the [vcpkg registry of dirkjink](https://github.com/dirkjink/vcpkg-registry) has the ports
 `libstacktrail` and `libstacktrail-cpp`, for Linux, macOS, and Windows with MinGW. The
@@ -125,7 +135,7 @@ It is built and installed like the C library, after it, and linked as `stacktrai
 The [usage guide](docs/usage.md) shows how to print backtraces, handle crashes and ship without debug information.
 
 For work on the library itself, the presets add the compiler warnings, the sanitizers and clang-tidy. They need
-[vcpkg](https://dirkjink.github.io/cmake-canonical/guide/vcpkg/), although the library has no dependencies:
+[vcpkg](https://dirkjink.github.io/cmake-canonical/guide/vcpkg/), although no dependency comes from there:
 
 ```sh
 export VCPKG_ROOT=~/vcpkg
@@ -198,9 +208,10 @@ The code for targets with the FDPIC ABI is not tested.
 The library is written to make it straightforward to add support for
 other object file and debugging formats.
 
-The library relies on the C++ unwind API defined at
+The library walks the stack with [unwindtrail](https://github.com/dirkjink/unwindtrail), or, where that is not
+available, directly with the C++ unwind API defined at
 https://itanium-cxx-abi.github.io/cxx-abi/abi-eh.html
-This API is provided by GCC and clang.
+This API is provided by GCC and clang. `-DLIBSTACKTRAIL_UNWINDER=<auto|unwindtrail|compiler>` chooses one of the two.
 
 ## Layout
 
@@ -210,6 +221,7 @@ This API is provided by GCC and clang.
 ├── CMakePresets.json         # includes the policy; the preset docs with the packages' options
 ├── CMakePresets.policy.json  # build policy: warnings, static/shared, tidy, asan
 ├── vcpkg.json                # vcpkg manifest (no dependencies)
+├── external/unwindtrail/     # submodule: the library that walks the stack
 ├── CONVENTION.md             # the most important conventions on one page, with their rule IDs
 ├── CONTRIBUTING.md  SECURITY.md  LICENSE  LICENSES/  REUSE.toml
 ├── docs/                     # start page of the docs site, decision records, reports on upstream

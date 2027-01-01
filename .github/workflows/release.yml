@@ -75,6 +75,7 @@ jobs:
         with:
           ref: ${{ steps.meta.outputs.tag }}
           persist-credentials: false
+          submodules: recursive
 
       # The tag names the version; the workspace's project() call in the
       # top-level CMakeLists.txt and vcpkg.json must state the same (a

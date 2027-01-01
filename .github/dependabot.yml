@@ -31,6 +31,13 @@ updates:
         # every tag up to 2026.10.16 is older than the baseline 0e54c56 of
         # 2026-12-05
         versions: ["<= 2026.10.16"]
+  # The submodules (external/). Dependabot proposes the newest commit; take the
+  # one of a release tag (rule DEP-15) and update the register in
+  # docs/decisions/0005-unwindtrail.md with it.
+  - package-ecosystem: gitsubmodule
+    directory: /
+    schedule:
+      interval: weekly
   # The SHA-pinned actions of the workflows and of the composite actions
   # under .github/actions. The steps of codeql-action (init, autobuild,
   # analyze, upload-sarif) come in one pull request: merged one at a time,

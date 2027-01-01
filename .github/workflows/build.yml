@@ -134,6 +134,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: recursive
 
       # The runner image ships Clang 16 to 18 only; 20 comes from the Ubuntu
       # archive. With C++20, CMake scans the sources for modules (CMP0155);
@@ -164,9 +165,12 @@ jobs:
         with:
           cache-key: ${{ matrix.compiler.name }}
 
-      # The workflow preset keeps the cached value.
+      # The workflow preset keeps the cached values. Without "unwindtrail", a
+      # failed check would silently choose the compiler's unwinder; the i386 jobs
+      # test that one.
       - name: Configure, build and test
         run: |
+          cmake --preset ci -DLIBSTACKTRAIL_UNWINDER=unwindtrail
           if [ -n "$TOOLS" ]; then cmake --preset ci -DLIBSTACKTRAIL_REQUIRE_ALL_TESTS=ON; fi
           if [ "$CC" != "${CC#gcc}" ]; then cmake --preset ci -DLIBSTACKTRAIL_CPP_REQUIRE_STD_STACKTRACE=ON; fi
           cmake --workflow --preset ci
@@ -214,6 +218,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: recursive
 
       # dwz and the compression libraries enable tests that are skipped
       # without them. So do Clang, LLD, LLVM and MinGW: they build a program for
@@ -257,6 +262,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: recursive
 
       - name: Configure, build and test
         run: |
@@ -284,11 +290,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: recursive
 
       - name: Configure, build and test
         run: |
           sw_vers && uname -m && cc --version && cmake --version
-          cmake -S . -B build/platform -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake -S . -B build/platform -DCMAKE_BUILD_TYPE=Debug -DLIBSTACKTRAIL_UNWINDER=unwindtrail -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           cmake --build build/platform -j4
           ctest --test-dir build/platform --output-on-failure --no-tests=error -j4
 
@@ -321,6 +328,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: recursive
 
       - name: Set up MSYS2
         uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
@@ -330,7 +338,7 @@ jobs:
 
       - name: Configure, build and test
         run: |
-          cmake -S . -B build/platform -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake -S . -B build/platform -G Ninja -DCMAKE_BUILD_TYPE=Debug -DLIBSTACKTRAIL_UNWINDER=unwindtrail -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           cmake --build build/platform
           ctest --test-dir build/platform --output-on-failure --no-tests=error -j4
 
@@ -371,6 +379,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: ${{ (matrix.preset == 'tidy' && github.event_name == 'pull_request') && '0' || '1' }}
+          submodules: recursive
 
       # clang-tidy 20 from the Ubuntu archive, as tested in docs/spec/toolset.md; the
       # preset calls the unversioned name, which the image may not provide.
@@ -491,6 +500,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: recursive
 
       - name: Set up vcpkg
         uses: ./.github/actions/setup-vcpkg
@@ -532,6 +542,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: recursive
 
       - name: Set up vcpkg
         uses: ./.github/actions/setup-vcpkg
@@ -571,6 +582,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: recursive
 
       - name: Set up vcpkg
         uses: ./.github/actions/setup-vcpkg
@@ -615,6 +627,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: recursive
 
       - name: Install the compiler
         if: matrix.compiler.packages
@@ -726,6 +739,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: recursive
 
       - name: Set up vcpkg
         uses: ./.github/actions/setup-vcpkg

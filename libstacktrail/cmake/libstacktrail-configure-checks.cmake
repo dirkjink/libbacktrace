@@ -163,5 +163,12 @@ if(LIBSTACKTRAIL_HAVE_NO_FDPIC)
 else()
   set(STACKTRAIL_SUPPORTS_FILE_ONLY 0)
 endif()
-message(STATUS "libstacktrail: platform ${libstacktrail_platform}, sources ${libstacktrail_unwind_sources} "
+if(HAVE_UNWINDTRAIL)
+  set(libstacktrail_unwinder unwindtrail)
+elseif(LIBSTACKTRAIL_HAVE_UNWIND)
+  set(libstacktrail_unwinder compiler)
+else()
+  set(libstacktrail_unwinder none)
+endif()
+message(STATUS "libstacktrail: unwinder ${libstacktrail_unwinder}, platform ${libstacktrail_platform}, sources ${libstacktrail_unwind_sources} "
                "${libstacktrail_view_sources} ${libstacktrail_alloc_sources}")

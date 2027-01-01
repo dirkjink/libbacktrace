@@ -117,9 +117,10 @@ set(libstacktrail_object_file_sources
   ${PROJECT_SOURCE_DIR}/libstacktrail/testing/dwarf_unit.c
   ${PROJECT_SOURCE_DIR}/libstacktrail/testing/object_file.c)
 
-# What is tested: the choice of a provider when the C driver does not
-#   supply an unwinder, and the optional check with that same provider.
-# Success criteria: use the first working set of libraries, keep its
+# What is tested: the choice between unwindtrail and the compiler's unwinder,
+#   the choice of a provider when the C driver does not supply one, and the
+#   optional check with that same provider.
+# Success criteria: use unwindtrail if it is there and not switched off; else the first working set of libraries, keep its
 #   GetIPInfo result and select no unwinder if every link fails or
 #   LIBSTACKTRAIL_HAVE_UNWIND is set to OFF.
 # Why it matters: the C++ driver can link programs that the C driver cannot.
@@ -537,6 +538,9 @@ libstacktrail_add_unit_test(libstacktrail/publish.test.c SOURCES ${libstacktrail
 if(HAVE_GETIPINFO AND NOT WIN32 AND NOT CYGWIN)
   # Signals of POSIX, and an unwinder that knows an interrupted frame.
   libstacktrail_add_unit_test(libstacktrail/signal.test.c)
+endif()
+if(LIBSTACKTRAIL_HAVE_UNWIND)
+  libstacktrail_add_unit_test(libstacktrail/long_stack.test.c)
 endif()
 libstacktrail_add_unit_test(libstacktrail/skip.test.c SOURCES ${libstacktrail_object_file_sources})
 libstacktrail_add_unit_test(libstacktrail/skip.test.c VARIANT alloc

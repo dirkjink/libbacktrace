@@ -36,3 +36,6 @@
 #cmakedefine HAVE_KERN_PROC_ARGS 1
 #cmakedefine HAVE_LSTAT 1
 #cmakedefine HAVE_READLINK 1
+
+// Whether <unwind.h> is the one of unwindtrail, not of the compiler.
+#cmakedefine HAVE_UNWINDTRAIL 1

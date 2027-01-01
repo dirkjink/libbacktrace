@@ -9,11 +9,11 @@
 
 #include <libstacktrail/private/config.h>
 #include <libstacktrail/private/internal.h>
+#include <libstacktrail/private/unwinder.h>
 
 #include <stdint.h>
 #include <string.h>
 #include <sys/types.h>
-#include <unwind.h>
 
 // The main stacktrail_full routine.
 
@@ -140,6 +140,7 @@ int __attribute__((noinline)) stacktrail_full(
     struct stacktrail_state *state, int skip, stacktrail_full_callback callback,
     stacktrail_error_callback error_callback, void *data) {
   struct stacktrail_data bdata;
+  _Unwind_Reason_Code result;
   void *p;
 
   if (error_callback == NULL) {
@@ -174,9 +175,11 @@ int __attribute__((noinline)) stacktrail_full(
 
   bdata.missing = 0;
   bdata.found = 0;
-  _Unwind_Backtrace(unwind, &bdata);
+  result = _Unwind_Backtrace(unwind, &bdata);
   if (!bdata.found) {
     error_callback(data, "no frame left in the backtrace", 0);
+  } else if (bdata.ret == 0 && stacktrail_is_cut_off(result)) {
+    error_callback(data, "the backtrace is incomplete", 0);
   }
   return bdata.ret;
 }

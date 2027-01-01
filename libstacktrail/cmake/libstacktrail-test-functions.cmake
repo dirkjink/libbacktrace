@@ -60,6 +60,7 @@ function(libstacktrail_configure_variant target)
   target_compile_definitions(${target}
     PUBLIC LIBSTACKTRAIL_STATIC_DEFINE
     PRIVATE ${libstacktrail_feature_macros})
+  target_link_libraries(${target} PRIVATE ${libstacktrail_unwind_libraries})
   if(LIBSTACKTRAIL_HAVE_UNWIND_TABLES)
     target_compile_options(${target} PRIVATE -funwind-tables)
   endif()
@@ -90,7 +91,6 @@ function(libstacktrail_add_variant name)
   endforeach()
   add_library(libstacktrail_${name} STATIC ${sources})
   libstacktrail_configure_variant(libstacktrail_${name})
-  target_link_libraries(libstacktrail_${name} PRIVATE ${libstacktrail_unwind_libraries})
   # Without a source of its own, CMake does not know the language.
   set_target_properties(libstacktrail_${name} PROPERTIES LINKER_LANGUAGE C)
 endfunction()

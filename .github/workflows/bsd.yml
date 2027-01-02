@@ -10,14 +10,14 @@
 name: BSD
 
 on:
-  push:
-    branches: [master]
-    paths-ignore: ['**.md', mkdocs.yml]
   pull_request:
     paths-ignore: ['**.md', mkdocs.yml]
-  # Weekly: the packages of the systems change without a commit here.
+  # master is checked at night and not on every push, like in build.yml. On
+  # Mondays also without a new commit: the packages of the systems change on
+  # their own.
   schedule:
-    - cron: "47 4 * * 1"
+    - cron: "7 21 * * 0,2-6"
+    - cron: "7 21 * * 1" # the job "Changes" compares this text
   workflow_dispatch:
 
 permissions:
@@ -28,8 +28,43 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Whether there is something to do: a nightly run skips the other jobs if its
+  # commit was already checked.
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # to find earlier runs
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for an earlier run
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          code=true
+          if [ "$EVENT" = schedule ] && [ "$SCHEDULE" != "7 21 * * 1" ] \
+            && [ "$(.github/scripts/already-checked.sh bsd.yml)" = true ]; then
+            echo "This commit was already checked."
+            code=false
+          fi
+          echo "code: $code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   test:
     name: ${{ matrix.name }} ${{ matrix.version }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:

@@ -11,7 +11,8 @@ it does not support everything that stacktrail does:
 
 - It needs a target that it knows and a compiler with C23 (GCC 13 or Clang 18). CI also
   tests stacktrail with GCC 12 on NetBSD and DragonFly BSD. 32-bit systems were missing
-  at first; since the update of 2027-01-01 it supports i386 and ARM.
+  at first; since the update of 2027-01-01 it supports i386 (on Linux only with GCC) and
+  ARM (armhf).
 - It ends a walk after 4096 frames, with an error. The unwinder of a compiler has no limit.
 
 ## Decision
@@ -59,4 +60,4 @@ template. An update of the submodule changes this table in the same commit.
 
 | Path | Version | Commit | License | Upstream | Linked by |
 | --- | --- | --- | --- | --- | --- |
-| `external/unwindtrail` | 0.4.0, not released | `50a089f9ac88ceee6487cacc30f364570bd2259c` | MIT | <https://github.com/dirkjink/unwindtrail> | `libstacktrail` (PRIVATE) |
+| `external/unwindtrail` | 0.4.0, not released | `5f84fb9829fff65e328fed42578468bd91fa863e` | MIT | <https://github.com/dirkjink/unwindtrail> | `libstacktrail` (PRIVATE) |

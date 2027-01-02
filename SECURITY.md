@@ -29,7 +29,8 @@ time for a fix before you disclose the vulnerability.
 - **Dependencies are checked continuously.** The Build workflow generates an
   SBOM (SPDX 2.3) of the workspace and its shipped vcpkg dependencies and
   fails when one of them is affected by an advisory known to
-  [OSV](https://osv.dev/), on every change and weekly. The SBOM is attached
+  [OSV](https://osv.dev/), on every pull request with code, in the night after a
+  change of `master`, and weekly. The SBOM is attached
   to every run as an artifact (`docs/guide/vcpkg.md`, "The SBOM" and
   "Vulnerability scan"). Dependabot proposes updates of the vcpkg registry baseline, the
   SHA-pinned actions and the hash-pinned Python tools

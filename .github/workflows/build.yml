@@ -17,7 +17,7 @@
 # for "master". A pull request that changes only documentation skips the jobs
 # that build, test or scan the code (job "Changes"); in a pull request "tidy"
 # analyzes only the files the change can affect
-# (.github/scripts/tidy-changed.py), a push to master and the scheduled run
+# (.github/scripts/tidy-changed.py), a scheduled and a manual run
 # every file. Every job that configures gets vcpkg at the registry baseline
 # (.github/actions/setup-vcpkg, docs/guide/vcpkg.md).
 #
@@ -28,15 +28,18 @@
 name: Build
 
 on:
-  push:
-    branches: [master]
   pull_request:
-  # Weekly, so that a change outside the repository surfaces even when
+  # master is checked at night and not on every push, so that its runs do not
+  # compete with pull requests for runners. A night without a new commit skips
+  # the jobs that build, test or scan (job "Changes"). GitHub uses UTC and
+  # starts scheduled runs up to half a day late, mostly about 7 hours: hence
+  # the evening. On Mondays everything runs, so that a change outside the repository surfaces even when
   # nothing was committed: a newly published advisory for a dependency, a
   # new runner image, compiler or CMake release, or a vcpkg package that no
   # longer builds from the binary cache.
   schedule:
-    - cron: "17 4 * * 1"
+    - cron: "37 20 * * 0,2-6"
+    - cron: "37 20 * * 1" # the job "Changes" compares this text
   workflow_dispatch:
 
 permissions:
@@ -62,16 +65,19 @@ jobs:
   # configuration and requirements. A project whose
   # build reads a Markdown file, or that keeps vcpkg overlay ports (their
   # files are part of a port's vcpkg hash), lists that directory as code. A
-  # push to master, the weekly run and a manual one always run every job.
+  # nightly run counts as one without code if its commit was already checked;
+  # the run on Mondays and a manual one always run every job.
   changes:
     name: Changes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # to find earlier runs
     outputs:
       code: ${{ steps.classify.outputs.code }}
     steps:
       - name: Check out
-        if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -83,8 +89,15 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          SCHEDULE: ${{ github.event.schedule }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           code=true
+          if [ "$EVENT" = schedule ] && [ "$SCHEDULE" != "37 20 * * 1" ] \
+            && [ "$(.github/scripts/already-checked.sh build.yml Build)" = true ]; then
+            echo "This commit was already checked."
+            code=false
+          fi
           if [ "$EVENT" = pull_request ]; then
             # A failing git diff ends the step (bash -e), and an empty list
             # keeps code=true: when in doubt, every job runs.
@@ -356,7 +369,7 @@ jobs:
   # file of a program package adds the package's files, one of a tests/
   # tree that tree's files; one of a workspace or a library, .clang-tidy,
   # the presets or vcpkg build the whole preset; changed comments in CMake files count for
-  # nothing; rule QA-4). A push to master, the weekly and a
+  # nothing; rule QA-4). A scheduled and a
   # manual run build the whole preset, so what the selection misses
   # surfaces there.
   presets:

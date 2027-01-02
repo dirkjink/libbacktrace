@@ -8,7 +8,7 @@ include(CMakeFindDependencyMacro)
 # Not part of the interface, but a static library needs it when a program is
 # linked.
 if("@HAVE_UNWINDTRAIL@")
-  find_dependency(libunwindtrail 0.4 CONFIG)
+  find_dependency(libunwindtrail 1.0 CONFIG)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/libstacktrail-targets.cmake")

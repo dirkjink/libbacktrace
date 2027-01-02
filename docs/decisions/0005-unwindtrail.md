@@ -60,4 +60,4 @@ template. An update of the submodule changes this table in the same commit.
 
 | Path | Version | Commit | License | Upstream | Linked by |
 | --- | --- | --- | --- | --- | --- |
-| `external/unwindtrail` | 0.4.0, not released | `9455280a1488faec7deee9e65e84d62955e128b4` | MIT | <https://github.com/dirkjink/unwindtrail> | `libstacktrail` (PRIVATE) |
+| `external/unwindtrail` | 1.0.0 | `09a3ea05421ab2548c6273220040eee34a6e1612` | MIT | <https://github.com/dirkjink/unwindtrail> | `libstacktrail` (PRIVATE) |
